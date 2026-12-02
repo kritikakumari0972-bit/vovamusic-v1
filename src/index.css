@@ -1,0 +1,771 @@
+@import "tailwindcss";
+
+@layer base {
+  * {
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+  
+  body {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: #08090e;
+    color: #f3f4f6;
+    overflow-x: hidden;
+  }
+}
+
+/* Custom modern scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(139, 92, 246, 0.4);
+}
+
+/* Range input styling for player seekbar and volume */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 12px;
+  width: 12px;
+  background-color: #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 0 12px rgba(192, 132, 252, 0.9);
+  margin-top: -4px;
+  opacity: 0;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.group:hover input[type="range"]::-webkit-slider-thumb,
+input[type="range"]:active::-webkit-slider-thumb {
+  opacity: 1;
+  transform: scale(1.2);
+}
+
+/* Equalizer bounce & up-down flowing wave animations for live audio visualizer */
+@keyframes eqBarBounce {
+  0%, 100% {
+    transform: scaleY(0.22);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes flowingWaveBar {
+  0%, 100% {
+    transform: scaleY(0.32);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes singleLineSweep {
+  0% {
+    transform: translate3d(-100%, 0, 0) scaleX(0.75);
+  }
+  50% {
+    transform: translate3d(85%, 0, 0) scaleX(1.15);
+  }
+  100% {
+    transform: translate3d(240%, 0, 0) scaleX(0.75);
+  }
+}
+
+.single-line-sweep {
+  width: 45%;
+  height: 100%;
+  border-radius: 9999px;
+  will-change: transform;
+  animation: singleLineSweep 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-eq-1, .eq-bar-1 {
+  height: 100%;
+  transform-origin: bottom;
+  will-change: transform, opacity;
+  animation: eqBarBounce 0.72s ease-in-out infinite alternate;
+}
+.animate-eq-2, .eq-bar-2 {
+  height: 100%;
+  transform-origin: bottom;
+  will-change: transform, opacity;
+  animation: eqBarBounce 0.58s ease-in-out infinite alternate 0.12s;
+}
+.animate-eq-3, .eq-bar-3 {
+  height: 100%;
+  transform-origin: bottom;
+  will-change: transform, opacity;
+  animation: eqBarBounce 0.82s ease-in-out infinite alternate 0.22s;
+}
+.animate-eq-4, .eq-bar-4 {
+  height: 100%;
+  transform-origin: bottom;
+  will-change: transform, opacity;
+  animation: eqBarBounce 0.52s ease-in-out infinite alternate 0.16s;
+}
+.animate-eq-5 {
+  height: 100%;
+  transform-origin: bottom;
+  will-change: transform, opacity;
+  animation: eqBarBounce 0.92s ease-in-out infinite alternate 0.3s;
+}
+.animate-eq-6 {
+  height: 100%;
+  transform-origin: bottom;
+  will-change: transform, opacity;
+  animation: eqBarBounce 0.64s ease-in-out infinite alternate 0.06s;
+}
+
+.wave-bar-flow {
+  height: 100%;
+  transform-origin: center;
+  will-change: transform, opacity;
+  animation: flowingWaveBar 1.1s ease-in-out infinite;
+}
+
+@keyframes singleWaveFlowX {
+  0% {
+    transform: translate3d(-7.6923077%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0%, 0, 0);
+  }
+}
+
+.single-wave-flow {
+  width: 108.3333333%;
+  will-change: transform;
+  animation: singleWaveFlowX 0.9s linear infinite;
+}
+
+/* Cyberpunk Neon Glow Effects */
+.neon-glow-purple {
+  box-shadow: 0 0 25px rgba(147, 51, 234, 0.45), inset 0 0 15px rgba(147, 51, 234, 0.2);
+}
+
+.neon-glow-cyan {
+  box-shadow: 0 0 25px rgba(6, 182, 212, 0.45), inset 0 0 15px rgba(6, 182, 212, 0.2);
+}
+
+.neon-glow-button {
+  box-shadow: 0 0 20px rgba(168, 85, 247, 0.6);
+}
+
+/* Full Player Highly-Blurred Song Logo Animated Gradient Aura */
+@keyframes playerAuraDriftA {
+  0% {
+    transform: translate3d(-4%, -3%, 0) scale(1.28) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(4%, 3%, 0) scale(1.42) rotate(8deg);
+  }
+  100% {
+    transform: translate3d(-4%, -3%, 0) scale(1.28) rotate(0deg);
+  }
+}
+
+@keyframes playerAuraDriftB {
+  0% {
+    transform: translate3d(5%, 4%, 0) scale(1.38) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(-5%, -4%, 0) scale(1.22) rotate(-10deg);
+  }
+  100% {
+    transform: translate3d(5%, 4%, 0) scale(1.38) rotate(0deg);
+  }
+}
+
+@keyframes playerGradientBreathe {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.06);
+  }
+}
+
+.player-aura-a {
+  animation: playerAuraDriftA 22s ease-in-out infinite;
+  will-change: transform;
+}
+
+.player-aura-b {
+  animation: playerAuraDriftB 28s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes playerAuraFadedDrift {
+  0% {
+    transform: translate3d(-2%, -1.5%, 0) scale(1.06);
+  }
+  50% {
+    transform: translate3d(2%, 1.5%, 0) scale(1.12);
+  }
+  100% {
+    transform: translate3d(-2%, -1.5%, 0) scale(1.06);
+  }
+}
+
+@keyframes miniPlayerAuraDrift {
+  0%, 100% {
+    transform: translate3d(-2%, -1%, 0) scale(1.08);
+  }
+  50% {
+    transform: translate3d(2%, 1%, 0) scale(1.14);
+  }
+}
+
+@keyframes fullPlayerReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.full-player-reveal {
+  animation: fullPlayerReveal 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.player-aura-faded-drift {
+  will-change: transform;
+  animation: playerAuraFadedDrift 22s ease-in-out infinite;
+}
+
+.mini-player-aura-drift {
+  animation: miniPlayerAuraDrift 16s ease-in-out infinite;
+  will-change: transform;
+}
+
+.player-gradient-breathe {
+  animation: playerGradientBreathe 10s ease-in-out infinite;
+}
+
+/* Smooth Lyrics Session Fetching & Reveal Animations (GPU Compositor Only) */
+@keyframes lyricsCadenceBreath {
+  0%, 100% {
+    opacity: 0.28;
+    transform: scaleX(0.96) translateZ(0);
+  }
+  50% {
+    opacity: 0.72;
+    transform: scaleX(1) translateZ(0);
+  }
+}
+
+@keyframes lyricsShimmerSweep {
+  0% {
+    transform: translate3d(-110%, 0, 0);
+  }
+  100% {
+    transform: translate3d(110%, 0, 0);
+  }
+}
+
+@keyframes lyricsContentReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.lyrics-cadence-bar {
+  will-change: transform, opacity;
+  animation: lyricsCadenceBreath 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.lyrics-shimmer-glint {
+  will-change: transform;
+  animation: lyricsShimmerSweep 1.85s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.lyrics-reveal {
+  animation: lyricsContentReveal 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes miniPlayerDockReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.sonic-enter {
+  animation: lyricsContentReveal 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.mini-player-enter {
+  animation: miniPlayerDockReveal 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Home Anime Dark Violet Banner Smooth GPU Motion */
+@keyframes bannerKenBurnsDrift {
+  0%, 100% {
+    transform: scale(1.015) translate3d(-0.6%, -0.3%, 0);
+  }
+  50% {
+    transform: scale(1.055) translate3d(0.8%, 0.4%, 0);
+  }
+}
+
+@keyframes bannerAuroraViolet {
+  0%, 100% {
+    transform: translate3d(-2%, -1.5%, 0);
+  }
+  50% {
+    transform: translate3d(2.5%, 1.5%, 0);
+  }
+}
+
+.banner-ken-burns-drift {
+  will-change: transform;
+  animation: bannerKenBurnsDrift 26s ease-in-out infinite;
+}
+
+.banner-aurora-violet {
+  will-change: transform;
+  animation: bannerAuroraViolet 18s ease-in-out infinite;
+}
+
+.font-editorial-serif {
+  font-family: 'Fraunces', Georgia, serif;
+  font-variation-settings: 'SOFT' 45, 'WONK' 1;
+}
+
+@keyframes headlineLineGlide {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.95;
+  }
+  75% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(220%, 0, 0);
+    opacity: 0;
+  }
+}
+
+.banner-headline-glint {
+  will-change: transform, opacity;
+  animation: headlineLineGlide 5.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes bannerLightBeam {
+  0%, 100% {
+    opacity: 0.32;
+    transform: translate3d(2%, -2%, 0) scale(1);
+  }
+  50% {
+    opacity: 0.62;
+    transform: translate3d(-3%, 2%, 0) scale(1.08);
+  }
+}
+
+.banner-light-beam {
+  will-change: transform, opacity;
+  animation: bannerLightBeam 11s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .player-aura-a,
+  .player-aura-b,
+  .player-aura-faded-drift,
+  .mini-player-aura-drift,
+  .player-gradient-breathe,
+  .full-player-reveal,
+  .wave-bar-flow,
+  .single-wave-flow,
+  .lyrics-cadence-bar,
+  .lyrics-shimmer-glint,
+  .lyrics-reveal,
+  .single-line-sweep,
+  .sonic-enter,
+  .mini-player-enter,
+  .banner-ken-burns-drift,
+  .banner-ken-burns-lateral,
+  .banner-aurora-violet,
+  .banner-aurora-secondary,
+  .banner-sheen-sweep,
+  .banner-headline-glint,
+  .banner-light-beam,
+  .animate-eq-1,
+  .animate-eq-2,
+  .animate-eq-3,
+  .animate-eq-4,
+  .animate-eq-5,
+  .animate-eq-6,
+  .eq-bar-1,
+  .eq-bar-2,
+  .eq-bar-3,
+  .eq-bar-4,
+  .nova-loader-dot,
+  .nova-loader-orbit,
+  .nova-loader-spin-rev,
+  .romantic-orb-a,
+  .romantic-orb-b,
+  .romantic-orb-c,
+  .romantic-corner-spin,
+  .romantic-corner-ring,
+  .romantic-corner-float,
+  .companion-bob-idle,
+  .companion-bob-play,
+  .companion-bubble-in,
+  .companion-act-fly,
+  .companion-act-walk,
+  .companion-act-sit,
+  .companion-act-laugh,
+  .companion-wing-l,
+  .companion-wing-r,
+  .companion-emoji-burst {
+    animation: none;
+  }
+}
+
+/* Intro Cosmic Waveform Loader (LoadingScreen only) */
+@keyframes novaLoaderTwinkle {
+  0%, 100% {
+    opacity: 0.7;
+  }
+  50% {
+    opacity: 0.1;
+  }
+}
+
+@keyframes novaLoaderSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.nova-loader-dot {
+  animation: novaLoaderTwinkle 3s ease-in-out infinite;
+}
+
+.nova-loader-orbit {
+  transform-origin: 256px 256px;
+  animation: novaLoaderSpin 10s linear infinite;
+}
+
+.nova-loader-spin-rev {
+  transform-origin: 256px 256px;
+  animation: novaLoaderSpin 10s linear infinite reverse;
+}
+
+/* Cool Romantic Animated Background Aurora Orbs */
+@keyframes romanticOrbFloatA {
+  0%, 100% {
+    transform: translate3d(-4%, -3%, 0) scale(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translate3d(6%, 5%, 0) scale(1.12);
+    opacity: 0.96;
+  }
+}
+
+@keyframes romanticOrbFloatB {
+  0%, 100% {
+    transform: translate3d(5%, 4%, 0) scale(1.06);
+    opacity: 0.68;
+  }
+  50% {
+    transform: translate3d(-6%, -5%, 0) scale(0.95);
+    opacity: 0.92;
+  }
+}
+
+@keyframes romanticOrbFloatC {
+  0%, 100% {
+    transform: translate3d(-3%, 4%, 0) scale(0.98);
+    opacity: 0.55;
+  }
+  50% {
+    transform: translate3d(4%, -4%, 0) scale(1.1);
+    opacity: 0.85;
+  }
+}
+
+.romantic-orb-a {
+  will-change: transform, opacity;
+  animation: romanticOrbFloatA 18s ease-in-out infinite;
+}
+
+.romantic-orb-b {
+  will-change: transform, opacity;
+  animation: romanticOrbFloatB 23s ease-in-out infinite;
+}
+
+.romantic-orb-c {
+  will-change: transform, opacity;
+  animation: romanticOrbFloatC 27s ease-in-out infinite;
+}
+
+/* Bottom-Right 3D Character Actions, Wings & Floating Emoji Animations */
+@keyframes romanticCornerSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes romanticCornerRingPulse {
+  0% {
+    transform: scale(0.76);
+    opacity: 0.55;
+  }
+  70% {
+    transform: scale(1.26);
+    opacity: 0.08;
+  }
+  100% {
+    transform: scale(1.34);
+    opacity: 0;
+  }
+}
+
+@keyframes romanticCornerNoteRise {
+  0% {
+    transform: translate3d(0, 12px, 0) scale(0.65) rotate(-8deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.9;
+  }
+  70% {
+    transform: translate3d(-10px, -42px, 0) scale(1.05) rotate(8deg);
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(6px, -78px, 0) scale(0.75) rotate(-6deg);
+    opacity: 0;
+  }
+}
+
+@keyframes companionBobIdle {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0) rotate(-1deg);
+  }
+}
+
+@keyframes companionBobPlay {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotateY(-8deg) rotateZ(-2deg) scale(1);
+  }
+  25% {
+    transform: translate3d(0, -6px, 8px) rotateY(8deg) rotateZ(2deg) scale(1.04);
+  }
+  50% {
+    transform: translate3d(0, -1px, 0) rotateY(4deg) rotateZ(2deg) scale(1);
+  }
+  75% {
+    transform: translate3d(0, -6px, 8px) rotateY(-8deg) rotateZ(-2deg) scale(1.04);
+  }
+}
+
+@keyframes companionActFly {
+  0%, 100% {
+    transform: translate3d(-4px, -12px, 14px) rotateX(10deg) rotateY(-12deg) rotateZ(-4deg) scale(1.04);
+  }
+  50% {
+    transform: translate3d(5px, -22px, 22px) rotateX(-8deg) rotateY(12deg) rotateZ(5deg) scale(1.08);
+  }
+}
+
+@keyframes companionActWalk {
+  0%, 100% {
+    transform: translate3d(-10px, 0px, 6px) rotateY(-10deg) rotateZ(-5deg);
+  }
+  25% {
+    transform: translate3d(-2px, -7px, 12px) rotateY(0deg) rotateZ(2deg) scale(1.03);
+  }
+  50% {
+    transform: translate3d(10px, 0px, 6px) rotateY(10deg) rotateZ(5deg);
+  }
+  75% {
+    transform: translate3d(2px, -7px, 12px) rotateY(0deg) rotateZ(-2deg) scale(1.03);
+  }
+}
+
+@keyframes companionActSit {
+  0%, 100% {
+    transform: translate3d(0, 4px, 4px) rotateX(6deg) rotateZ(-1.5deg) scale(0.98, 0.96);
+  }
+  50% {
+    transform: translate3d(0, 1px, 6px) rotateX(2deg) rotateZ(1.5deg) scale(1, 0.98);
+  }
+}
+
+@keyframes companionActLaugh {
+  0%, 100% {
+    transform: translate3d(0, 0, 10px) rotateZ(0deg) scale(1.04, 0.95);
+  }
+  20% {
+    transform: translate3d(-2px, -8px, 18px) rotateZ(-6deg) scale(0.97, 1.07);
+  }
+  40% {
+    transform: translate3d(2px, 1px, 10px) rotateZ(5deg) scale(1.06, 0.94);
+  }
+  60% {
+    transform: translate3d(-2px, -7px, 18px) rotateZ(-5deg) scale(0.98, 1.06);
+  }
+  80% {
+    transform: translate3d(2px, -2px, 12px) rotateZ(4deg) scale(1.03, 0.97);
+  }
+}
+
+@keyframes companionWingLeft {
+  0%, 100% {
+    transform: rotateY(18deg) rotateZ(-8deg) scale(0.96);
+  }
+  50% {
+    transform: rotateY(48deg) rotateZ(-24deg) scale(1.08);
+  }
+}
+
+@keyframes companionWingRight {
+  0%, 100% {
+    transform: rotateY(-18deg) rotateZ(8deg) scale(0.96);
+  }
+  50% {
+    transform: rotateY(-48deg) rotateZ(24deg) scale(1.08);
+  }
+}
+
+@keyframes companionEmojiBurst {
+  0% {
+    transform: translate3d(0, 8px, 10px) scale(0.3) rotate(-14deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(var(--ex-mid, -8px), -26px, 34px) scale(1.2) rotate(10deg);
+  }
+  100% {
+    transform: translate3d(var(--ex-end, 10px), -86px, 50px) scale(0.72) rotate(-10deg);
+    opacity: 0;
+  }
+}
+
+@keyframes companionBubbleIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.romantic-corner-spin {
+  will-change: transform;
+  animation: romanticCornerSpin 14s linear infinite;
+}
+
+.romantic-corner-ring {
+  will-change: transform, opacity;
+  animation: romanticCornerRingPulse 3.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.romantic-corner-float {
+  will-change: transform, opacity;
+  animation: romanticCornerNoteRise 5.2s ease-in-out infinite;
+}
+
+.companion-bob-idle {
+  will-change: transform;
+  animation: companionBobIdle 4.2s ease-in-out infinite;
+}
+
+.companion-bob-play {
+  will-change: transform;
+  animation: companionBobPlay 1.8s ease-in-out infinite;
+}
+
+.companion-act-fly {
+  will-change: transform;
+  animation: companionActFly 2.8s ease-in-out infinite;
+}
+
+.companion-act-walk {
+  will-change: transform;
+  animation: companionActWalk 1.35s ease-in-out infinite;
+}
+
+.companion-act-sit {
+  will-change: transform;
+  animation: companionActSit 3.4s ease-in-out infinite;
+}
+
+.companion-act-laugh {
+  will-change: transform;
+  animation: companionActLaugh 0.95s ease-in-out infinite;
+}
+
+.companion-wing-l {
+  transform-origin: right center;
+  will-change: transform;
+  animation: companionWingLeft 1.2s ease-in-out infinite;
+}
+
+.companion-wing-r {
+  transform-origin: left center;
+  will-change: transform;
+  animation: companionWingRight 1.2s ease-in-out infinite;
+}
+
+.companion-emoji-burst {
+  will-change: transform, opacity;
+  animation: companionEmojiBurst 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.companion-bubble-in {
+  animation: companionBubbleIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+

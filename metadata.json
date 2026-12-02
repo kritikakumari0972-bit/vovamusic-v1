@@ -1,0 +1,10 @@
+{
+  "name": "NovaMusic",
+  "description": "NovaMusic is an advanced music streaming and discovery platform featuring multi-source audio, official music video playback, synchronized lyrics, offline downloads, and personalized recommendations.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
