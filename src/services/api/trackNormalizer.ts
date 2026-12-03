@@ -1,4 +1,5 @@
 import { Track, Artist, Album, PlaybackSource, MusicSource } from '../../types/music';
+import { normalizeArtworkUrl } from '../../utils/artworkHelper';
 
 export class TrackNormalizer {
   /**
@@ -44,6 +45,8 @@ export class TrackNormalizer {
     const cleanTitle = this.cleanText(params.title);
     const cleanArtist = this.cleanText(params.artist);
     const cleanAlbum = params.album ? this.cleanText(params.album) : undefined;
+    const cleanArtwork = normalizeArtworkUrl(params.artworkUrl);
+    const cleanHighRes = normalizeArtworkUrl(params.highResArtworkUrl) || cleanArtwork;
 
     return {
       id: params.id,
@@ -53,8 +56,8 @@ export class TrackNormalizer {
       album: cleanAlbum,
       albumId: params.albumId,
       durationSeconds: Math.max(15, params.durationSeconds || 180),
-      artworkUrl: params.artworkUrl || '/icon.svg',
-      highResArtworkUrl: params.highResArtworkUrl || params.artworkUrl || '/icon.svg',
+      artworkUrl: cleanArtwork,
+      highResArtworkUrl: cleanHighRes,
       releaseDate: params.releaseDate,
       genre: params.genre || 'Music',
       language: params.language,
@@ -84,7 +87,7 @@ export class TrackNormalizer {
     return {
       id: params.id,
       name: this.cleanText(params.name),
-      imageUrl: params.imageUrl || '/icon.svg',
+      imageUrl: normalizeArtworkUrl(params.imageUrl),
       genre: params.genre || 'Popular Artist',
       fanCount: params.fanCount,
       totalAlbums: params.totalAlbums,
@@ -106,13 +109,15 @@ export class TrackNormalizer {
     totalTracks?: number;
     genre?: string;
   }): Album {
+    const cleanArtwork = normalizeArtworkUrl(params.artworkUrl);
+    const cleanHighRes = normalizeArtworkUrl(params.highResArtworkUrl) || cleanArtwork;
     return {
       id: params.id,
       title: this.cleanText(params.title),
       artist: this.cleanText(params.artist),
       artistId: params.artistId,
-      artworkUrl: params.artworkUrl || '/icon.svg',
-      highResArtworkUrl: params.highResArtworkUrl || params.artworkUrl || '/icon.svg',
+      artworkUrl: cleanArtwork,
+      highResArtworkUrl: cleanHighRes,
       releaseDate: params.releaseDate || '',
       totalTracks: params.totalTracks || 1,
       genre: params.genre || 'Music',

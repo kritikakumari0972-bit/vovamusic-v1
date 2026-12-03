@@ -1,5 +1,6 @@
 import { Track, PlaybackSource } from '../../types/music';
 import { TrackNormalizer } from './trackNormalizer';
+import { normalizeArtworkUrl } from '../../utils/artworkHelper';
 
 const AUDIUS_APP_NAME = 'novamusic';
 const AUDIUS_BASE = 'https://discoveryprovider.audius.co/v1';
@@ -59,9 +60,12 @@ export class AudiusAdapter {
 
   private static mapAudiusTrack(item: any): Track {
     const streamUrl = `${AUDIUS_BASE}/tracks/${item.id}/stream?app_name=${AUDIUS_APP_NAME}`;
-    const artwork = item.artwork
-      ? item.artwork['1000x1000'] || item.artwork['480x480'] || item.artwork['150x150']
-      : '/icon.svg';
+    const artwork = normalizeArtworkUrl(
+      item.artwork
+        ? item.artwork['1000x1000'] || item.artwork['480x480'] || item.artwork['150x150']
+        : ''
+    );
+    const highResArtwork = normalizeArtworkUrl(item.artwork?.['1000x1000']) || artwork;
 
     const duration = typeof item.duration === 'number' ? Math.round(item.duration) : 180;
     const isDownloadable = Boolean(item.downloadable || item.is_downloadable);
@@ -84,7 +88,7 @@ export class AudiusAdapter {
       artistId: item.user?.id ? `audius-user-${item.user.id}` : undefined,
       durationSeconds: duration,
       artworkUrl: artwork,
-      highResArtworkUrl: item.artwork?.['1000x1000'] || artwork,
+      highResArtworkUrl: highResArtwork,
       releaseDate: item.release_date || (item.created_at ? item.created_at.slice(0, 10) : undefined),
       genre: item.genre || 'Electronic',
       primarySource: 'audius',

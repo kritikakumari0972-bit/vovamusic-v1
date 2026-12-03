@@ -1,5 +1,6 @@
 import { Track, PlaybackSource } from '../../types/music';
 import { TrackNormalizer } from './trackNormalizer';
+import { normalizeArtworkUrl } from '../../utils/artworkHelper';
 
 export class ITunesAdapter {
   private static async fetchWithTimeout(url: string, timeoutMs = 7000): Promise<Response> {
@@ -38,8 +39,8 @@ export class ITunesAdapter {
   }
 
   private static mapITunesTrack(item: any): Track {
-    const artwork100 = item.artworkUrl100 || '';
-    const highRes = artwork100.replace('100x100bb', '600x600bb');
+    const artwork100 = normalizeArtworkUrl(item.artworkUrl100 || '');
+    const highRes = artwork100;
     const duration = item.trackTimeMillis ? Math.round(item.trackTimeMillis / 1000) : 210;
 
     const fullStreamUrl = `/api/stream/audio?title=${encodeURIComponent(item.trackName || '')}&artist=${encodeURIComponent(item.artistName || '')}`;

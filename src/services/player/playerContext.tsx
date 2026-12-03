@@ -1286,6 +1286,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     setIsBuffering(true);
     audioEqualizerEngine.resumeIfNeeded();
+    try {
+      audio.pause();
+      audio.currentTime = 0;
+    } catch {}
     audio.src = chosenStreamUrl;
     audio.playbackRate = playbackSpeedRef.current;
     audio.defaultPlaybackRate = playbackSpeedRef.current;

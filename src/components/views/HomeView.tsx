@@ -22,7 +22,8 @@ import { Track } from '../../types/music';
 import { usePlayer } from '../../services/player/playerContext';
 import { dbService } from '../../services/storage/indexedDbService';
 import { ActiveNavTab } from '../layout/Sidebar';
-import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
+import { getTrackArtwork, generateDistinctiveArtworkUrl, getArtistAvatarUrl, normalizeArtworkUrl } from '../../utils/artworkHelper';
+import { MatchingEngine } from '../../services/api/matchingEngine';
 import { SonicFetchingAnimation, SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
 
 import bannerVioletMainImg from '../../assets/images/anime_couple_violet_1795010896657.jpg';
@@ -155,9 +156,10 @@ const HomeTrackCard: React.FC<HomeTrackCardProps> = React.memo(({
     setIsFav(next);
   };
 
-  const isCurrent =
-    currentTrack?.id === track.id ||
-    currentTrack?.title.toLowerCase().trim() === track.title.toLowerCase().trim();
+  const isCurrent = Boolean(
+    currentTrack &&
+      (currentTrack.id === track.id || MatchingEngine.isSameRecording(currentTrack, track))
+  );
   const isThisPlaying = isCurrent && isPlaying;
   const isThisBuffering = isCurrent && isBuffering;
 
@@ -478,20 +480,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const mergeUniqueAppend = (existing: Track[], incoming: Track[]): Track[] => {
     const seenIds = new Set(existing.map((t) => t.id));
-    const seenTitles = new Set(existing.map((t) => t.title.toLowerCase().trim()));
-    const seenArtworks = new Set(
-      existing
-        .map((t) => String(t.artworkUrl || '').split('?')[0].toLowerCase())
-        .filter(Boolean)
+    const seenKeys = new Set(
+      existing.map(
+        (t) =>
+          `${MatchingEngine.extractCoreTitle(t.title)}:::${MatchingEngine.extractPrimaryArtist(t.artist)}`
+      )
     );
     const additions: Track[] = [];
     for (const item of incoming) {
-      const tk = item.title.toLowerCase().trim();
-      const ak = String(item.artworkUrl || '').split('?')[0].toLowerCase();
-      if (seenIds.has(item.id) || seenTitles.has(tk) || (ak && seenArtworks.has(ak))) continue;
+      const tk = `${MatchingEngine.extractCoreTitle(item.title)}:::${MatchingEngine.extractPrimaryArtist(item.artist)}`;
+      if (seenIds.has(item.id) || (tk !== ':::' && seenKeys.has(tk))) continue;
       seenIds.add(item.id);
-      seenTitles.add(tk);
-      if (ak) seenArtworks.add(ak);
+      seenKeys.add(tk);
       additions.push(item);
     }
     return [...existing, ...additions];
@@ -553,7 +553,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
       const k = art.name.toLowerCase().replace(/[^a-z0-9]/g, '');
       if (!k || LABEL_IGNORE.test(art.name.trim())) continue;
       if (!byKey.has(k)) {
-        byKey.set(k, art);
+        byKey.set(k, {
+          ...art,
+          imageUrl: normalizeArtworkUrl(art.imageUrl),
+        });
       }
     }
 
@@ -573,7 +576,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           byKey.set(k, {
             id: `track-artist-${k}`,
             name: n,
-            imageUrl: getTrackArtwork(t),
+            imageUrl: '',
             genre: genreLabel,
             region,
             popularTrack: t.title,
@@ -853,8 +856,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
             {displayedHomeArtists.map((artist, idx) => {
-              const portrait =
-                artist.imageUrl || generateDistinctiveArtworkUrl(artist.name, 'Artist');
+              const portrait = getArtistAvatarUrl(artist.name, artist.imageUrl);
               const compactFans = formatCompactFans(artist.fanCount);
               const subText = artist.genre || compactFans || 'Verified Artist';
               return (
@@ -871,7 +873,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       referrerPolicy="no-referrer"
                       loading="lazy"
                       onError={(e) => {
-                        const fb = generateDistinctiveArtworkUrl(artist.name, 'Artist');
+                        const fb = getArtistAvatarUrl(artist.name);
                         if ((e.target as HTMLImageElement).src !== fb) {
                           (e.target as HTMLImageElement).src = fb;
                         }

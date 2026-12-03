@@ -55,8 +55,8 @@ export class RankingEngine {
     const album = MatchingEngine.normalize(track.album || '');
     const version = MatchingEngine.classifyVersion(track.title, track.artist);
 
-    // Severe penalty for detected junk, karaoke, instrumental, nightcore, 9d, or amateur versions
-    if (MatchingEngine.isJunkTrack(track.title, track.artist, rawNormalized)) {
+    // Severe penalty for detected junk, karaoke, instrumental, nightcore, 9d, bootleg, or amateur versions
+    if (MatchingEngine.isJunkTrack(track.title, track.artist, rawNormalized, track.album)) {
       return -1000;
     }
 
@@ -80,56 +80,100 @@ export class RankingEngine {
         score -= 800;
       }
     } else {
-      // 0. Dual Intent: Does the query contain BOTH the song's title AND the song's artist?
-      // e.g. Query: "starboy the weeknd", Title: "Starboy", Artist: "The Weeknd"
+      const qPhon = MatchingEngine.phoneticNormalizePhrase(cleanNormalized);
+      const tPhon = MatchingEngine.phoneticNormalizePhrase(coreTitle);
+      const aPhon = MatchingEngine.phoneticNormalizePhrase(primaryArtist);
+
+      // 0. Dual Intent: Does the query contain BOTH the song's title AND the song's artist (including typos/phonetic)?
       const artistTokens = primaryArtist.split(' ').filter((w) => w.length > 2);
       const titleTokens = coreTitle.split(' ').filter((w) => w.length > 2);
-      const hasArtistInQuery = artistTokens.length > 0 && artistTokens.some((tok) => cleanNormalized.includes(tok));
-      const hasTitleInQuery = titleTokens.length > 0 && titleTokens.some((tok) => cleanNormalized.includes(tok));
+      const titleCov = MatchingEngine.phraseTokenCoverage(coreTitle, cleanNormalized);
+      const artistCov = MatchingEngine.phraseTokenCoverage(primaryArtist, cleanNormalized);
+
+      const hasArtistInQuery =
+        (artistTokens.length > 0 && artistTokens.some((tok) => cleanNormalized.includes(tok))) ||
+        artistCov >= 0.72;
+      const hasTitleInQuery =
+        (titleTokens.length > 0 && titleTokens.some((tok) => cleanNormalized.includes(tok))) ||
+        titleCov >= 0.72;
 
       if (hasTitleInQuery && hasArtistInQuery) {
         score += 1500; // Undisputed authentic master match!
       }
 
-      // 1. Exact title match
+      // 1. Exact & Phonetic title match
       if (coreTitle === cleanNormalized || coreTitle === rawNormalized) {
-        score += 1000;
+        score += 1050;
+      } else if (tPhon && qPhon && tPhon === qPhon) {
+        score += 920;
       } else if (coreTitle.startsWith(cleanNormalized) || cleanNormalized.startsWith(coreTitle)) {
         score += 500;
       } else if (cleanNormalized.length >= 6 && coreTitle.includes(cleanNormalized)) {
-        score += 300;
+        score += 320;
       }
 
-      // 2. Exact artist match
+      // 2. Exact & Phonetic artist match
       if (primaryArtist === cleanNormalized || primaryArtist === rawNormalized) {
-        score += 800;
+        score += 850;
+      } else if (aPhon && qPhon && aPhon === qPhon) {
+        score += 740;
       } else if (fullArtist.includes(cleanNormalized) || cleanNormalized.includes(fullArtist)) {
-        score += 400;
+        score += 420;
       }
 
-      // 3. Token coverage across title and artist
+      // 3. Typo-tolerant & phonetic token coverage across title and artist
       let matchedTokens = 0;
+      const combinedCandidates = [
+        ...coreTitle.split(' ').filter(Boolean),
+        ...fullTitle.split(' ').filter(Boolean),
+      ];
+      const artistCandidates = [
+        ...primaryArtist.split(' ').filter(Boolean),
+        ...fullArtist.split(' ').filter(Boolean),
+      ];
+      const albumCandidates = album.split(' ').filter(Boolean);
+
+      let unmatchedQueryTokens = 0;
       for (const token of queryTokens) {
-        if (coreTitle.includes(token) || fullTitle.includes(token)) {
-          matchedTokens += 1;
-          score += 40;
-        } else if (primaryArtist.includes(token) || fullArtist.includes(token)) {
-          matchedTokens += 1;
-          score += 35;
-        } else if (album.includes(token)) {
-          score += 15;
+        let bestTitleSim = 0;
+        for (const tc of combinedCandidates) {
+          const s = MatchingEngine.wordFuzzySimilarity(token, tc);
+          if (s > bestTitleSim) bestTitleSim = s;
+          if (bestTitleSim >= 0.98) break;
         }
+        let bestArtistSim = 0;
+        for (const ac of artistCandidates) {
+          const s = MatchingEngine.wordFuzzySimilarity(token, ac);
+          if (s > bestArtistSim) bestArtistSim = s;
+          if (bestArtistSim >= 0.98) break;
+        }
+
+        if (bestTitleSim >= 0.76) {
+          matchedTokens += bestTitleSim >= 0.9 ? 1 : bestTitleSim;
+          score += Math.round(45 * bestTitleSim);
+        } else if (bestArtistSim >= 0.76) {
+          matchedTokens += bestArtistSim >= 0.9 ? 1 : bestArtistSim;
+          score += Math.round(40 * bestArtistSim);
+        } else if (albumCandidates.some((al) => MatchingEngine.wordFuzzySimilarity(token, al) >= 0.85)) {
+          score += 15;
+        } else {
+          unmatchedQueryTokens++;
+        }
+      }
+
+      // Penalize soundalikes when user asked for Title + Artist (extra tokens present) and artist doesn't match
+      if (unmatchedQueryTokens > 0 && queryTokens.length >= 2 && !hasArtistInQuery && matchedTokens < queryTokens.length) {
+        score -= Math.min(350, unmatchedQueryTokens * 120);
       }
 
       // High token match ratio bonus
       if (queryTokens.length > 0) {
         const matchRatio = matchedTokens / queryTokens.length;
-        if (matchRatio >= 1.0) {
-          score += 400;
+        if (matchRatio >= 0.95) {
+          score += 420;
         } else if (matchRatio >= 0.6) {
           score += 200;
         } else if (matchRatio < 0.35 && queryTokens.length >= 3) {
-          // Penalty for irrelevant songs that only match 1 trivial word
           score -= 400;
         }
       }
@@ -137,34 +181,38 @@ export class RankingEngine {
 
     // 4. Version preference & authenticity
     if (version === 'original') {
-      score += intent.isCategorySearch ? 300 : 200; // strong preference for authentic originals
+      score += intent.isCategorySearch ? 300 : 220;
     } else if (version === 'remix') {
       if (prefs.userWantsRemix) {
         score += 200;
       } else {
-        score -= 400; // Demote unwanted DJ remixes
+        score -= 450;
       }
     } else if (version === 'slowed') {
       if (prefs.userWantsSlowed) {
         score += 200;
       } else {
-        score -= 400; // Demote unwanted slowed/reverb edits
+        score -= 450;
       }
     } else if (version === 'cover') {
       if (prefs.userWantsCover) {
         score += 200;
       } else {
-        score -= 500; // Demote unofficial/amateur covers
+        score -= 550;
       }
     } else if (version === 'instrumental') {
       if (prefs.userWantsInstrumental) {
         score += 200;
       } else {
-        score -= 500; // Demote instrumentals unless requested
+        score -= 550;
       }
     }
 
-    // 5. Playback & Official Video availability
+    // 5. Playback, multi-provider consensus & Official Video availability
+    const uniqueProviders = new Set(track.availableSources.map((s) => s.provider)).size;
+    if (uniqueProviders >= 2) {
+      score += 140 * Math.min(uniqueProviders - 1, 2);
+    }
     if (track.playbackType === 'full') {
       score += 60;
     }
@@ -173,9 +221,6 @@ export class RankingEngine {
     }
     if (track.youtubeVideoId) {
       score += 50;
-    }
-    if (track.views && (track.views.includes('M') || track.views.includes('B') || track.views.includes('crore'))) {
-      score += 60; // Popular verified video bonus
     }
 
     // 6. Intent-specific category boosts
@@ -208,13 +253,17 @@ export class RankingEngine {
 
     // 8. Popularity / play count signal (JioSaavn / streaming plays)
     if (track.playCount && track.playCount > 0) {
-      const playBoost = Math.min(350, Math.floor(Math.log10(track.playCount) * 50));
+      const playBoost = Math.min(420, Math.floor(Math.log10(track.playCount) * 58));
       score += playBoost;
+      // Demote obscure low-play amateur reuploads vs multi-million-play studio hits
+      if (track.playCount < 25000 && uniqueProviders <= 1 && (track.rank || 0) < 250000) {
+        score -= 420;
+      }
     }
 
     // 9. Official Video views bonus (e.g. 500M+ views)
     if (track.views && (track.views.includes('M') || track.views.includes('B') || track.views.includes('crore'))) {
-      score += 200;
+      score += 220;
     }
 
     return score;

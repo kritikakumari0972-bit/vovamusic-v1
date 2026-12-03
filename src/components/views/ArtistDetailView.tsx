@@ -4,7 +4,7 @@ import { Track, Album } from '../../types/music';
 import { SearchEngine } from '../../services/api/searchEngine';
 import { usePlayer } from '../../services/player/playerContext';
 import { TrackRow } from '../track/TrackRow';
-import { generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
+import { generateDistinctiveArtworkUrl, getArtistAvatarUrl, normalizeArtworkUrl } from '../../utils/artworkHelper';
 import { SonicFetchingAnimation } from '../common/SonicFetchingAnimation';
 
 interface ArtistDetailViewProps {
@@ -54,13 +54,10 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
           return;
         }
 
-        // Fallback to SearchEngine
+        // Fallback to SearchEngine (never replace verified artist portrait with song artwork)
         SearchEngine.search(artistName).then(({ tracks: results }) => {
           if (mounted) {
             setTracks(results);
-            if (!fetchedAvatar && results[0]?.highResArtworkUrl) {
-              setArtistAvatar(results[0].highResArtworkUrl);
-            }
             setLoading(false);
           }
         });
@@ -70,9 +67,6 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
         SearchEngine.search(artistName).then(({ tracks: results }) => {
           if (mounted) {
             setTracks(results);
-            if (results[0]?.highResArtworkUrl) {
-              setArtistAvatar(results[0].highResArtworkUrl);
-            }
             setLoading(false);
           }
         });
@@ -90,11 +84,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
     }
   };
 
-  const rawAvatar = artistAvatar || tracks[0]?.highResArtworkUrl || tracks[0]?.artworkUrl;
-  const avatar =
-    rawAvatar && !rawAvatar.includes('icon.svg') && !rawAvatar.includes('images.unsplash.com')
-      ? rawAvatar
-      : generateDistinctiveArtworkUrl(artistName, 'Artist');
+  const avatar = getArtistAvatarUrl(artistName, artistAvatar);
 
   return (
     <div className="space-y-8 pb-28 md:pb-24 max-w-6xl mx-auto">
@@ -115,7 +105,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
             alt={artistName}
             referrerPolicy="no-referrer"
             onError={(e) => {
-              const fallback = generateDistinctiveArtworkUrl(artistName, 'Artist');
+              const fallback = getArtistAvatarUrl(artistName);
               if ((e.target as HTMLImageElement).src !== fallback) {
                 (e.target as HTMLImageElement).src = fallback;
               }
@@ -169,7 +159,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
                 <div>
                   <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-neutral-800 mb-2 shadow-md">
                     <img
-                      src={alb.artworkUrl}
+                      src={normalizeArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl) || generateDistinctiveArtworkUrl(alb.title, alb.artist)}
                       alt={alb.title}
                       referrerPolicy="no-referrer"
                       onError={(e) => {

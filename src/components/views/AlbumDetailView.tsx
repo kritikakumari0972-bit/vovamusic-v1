@@ -3,7 +3,7 @@ import { ArrowLeft, Play, Shuffle, Disc, Clock } from 'lucide-react';
 import { Album, Track } from '../../types/music';
 import { usePlayer } from '../../services/player/playerContext';
 import { TrackRow } from '../track/TrackRow';
-import { generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
+import { generateDistinctiveArtworkUrl, normalizeArtworkUrl } from '../../utils/artworkHelper';
 import { SonicFetchingAnimation } from '../common/SonicFetchingAnimation';
 
 interface AlbumDetailViewProps {
@@ -28,11 +28,12 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({ album, onBack,
       .then((data) => {
         if (!mounted) return;
         if (data.tracks && data.tracks.length > 0) {
+          const fallbackAlbArt = normalizeArtworkUrl(album.highResArtworkUrl || album.artworkUrl);
           const mapped = data.tracks.map((t: Track) => ({
             ...t,
             album: album.title,
-            artworkUrl: t.artworkUrl || album.artworkUrl,
-            highResArtworkUrl: t.highResArtworkUrl || album.highResArtworkUrl || album.artworkUrl,
+            artworkUrl: normalizeArtworkUrl(t.artworkUrl) || fallbackAlbArt,
+            highResArtworkUrl: normalizeArtworkUrl(t.highResArtworkUrl) || fallbackAlbArt,
           }));
           setTracks(mapped);
           setLoading(false);
@@ -49,7 +50,7 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({ album, onBack,
               const songs = itunesData.results
                 .filter((item: any) => item.wrapperType === 'track')
                 .map((item: any) => {
-                  const artwork = (item.artworkUrl100 || album.artworkUrl).replace('100x100bb', '600x600bb');
+                  const artwork = normalizeArtworkUrl(item.artworkUrl100 || album.artworkUrl);
                   const duration = item.trackTimeMillis ? Math.round(item.trackTimeMillis / 1000) : 210;
 
                   return {
@@ -125,7 +126,7 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({ album, onBack,
       <div className="flex flex-col sm:flex-row items-center sm:items-end gap-6 p-6 sm:p-8 rounded-3xl bg-gradient-to-r from-violet-950/40 via-neutral-900/40 to-black border border-white/10 shadow-2xl">
         <div className="w-44 h-44 sm:w-52 sm:h-52 rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 shadow-2xl shrink-0">
           <img
-            src={album.artworkUrl}
+            src={normalizeArtworkUrl(album.highResArtworkUrl || album.artworkUrl) || generateDistinctiveArtworkUrl(album.title, album.artist)}
             alt={album.title}
             referrerPolicy="no-referrer"
             onError={(e) => {

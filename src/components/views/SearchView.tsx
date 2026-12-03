@@ -20,7 +20,7 @@ import { MatchingEngine } from '../../services/api/matchingEngine';
 import { TrackRow } from '../track/TrackRow';
 import { AddToPlaylistModal } from '../track/AddToPlaylistModal';
 import { usePlayer } from '../../services/player/playerContext';
-import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
+import { getTrackArtwork, generateDistinctiveArtworkUrl, getArtistAvatarUrl, normalizeArtworkUrl } from '../../utils/artworkHelper';
 import { SonicFetchingAnimation } from '../common/SonicFetchingAnimation';
 
 interface SearchTrigger {
@@ -565,7 +565,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     <div>
                       <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-neutral-800 mb-2 shadow-md">
                         <img
-                          src={alb.artworkUrl}
+                          src={normalizeArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl) || generateDistinctiveArtworkUrl(alb.title, alb.artist)}
                           alt={alb.title}
                           referrerPolicy="no-referrer"
                           onError={(e) => {
@@ -596,7 +596,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
             detectedIntent?.isArtistQuery &&
             (detectedIntent.detectedPrimaryArtist || artists[0]) && (() => {
               const primaryArt = detectedIntent.detectedPrimaryArtist || artists[0];
-              const artImg = primaryArt.imageUrl || generateDistinctiveArtworkUrl(primaryArt.name, 'Artist');
+              const artImg = getArtistAvatarUrl(primaryArt.name, primaryArt.imageUrl);
               const artistTracks = results.filter((t) =>
                 t.artist.toLowerCase().includes(primaryArt.name.toLowerCase())
               );
@@ -614,7 +614,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                         alt={primaryArt.name}
                         referrerPolicy="no-referrer"
                         onError={(e) => {
-                          const fb = generateDistinctiveArtworkUrl(primaryArt.name, 'Artist');
+                          const fb = getArtistAvatarUrl(primaryArt.name);
                           if ((e.target as HTMLImageElement).src !== fb) {
                             (e.target as HTMLImageElement).src = fb;
                           }
@@ -689,11 +689,11 @@ export const SearchView: React.FC<SearchViewProps> = ({
                   >
                     <div className="w-20 h-20 rounded-full overflow-hidden bg-neutral-800 mb-2 border border-white/10 group-hover:scale-105 transition-transform shadow-md">
                       <img
-                        src={art.imageUrl || generateDistinctiveArtworkUrl(art.name, 'Artist')}
+                        src={getArtistAvatarUrl(art.name, art.imageUrl)}
                         alt={art.name}
                         referrerPolicy="no-referrer"
                         onError={(e) => {
-                          const fb = generateDistinctiveArtworkUrl(art.name, 'Artist');
+                          const fb = getArtistAvatarUrl(art.name);
                           if ((e.target as HTMLImageElement).src !== fb) {
                             (e.target as HTMLImageElement).src = fb;
                           }

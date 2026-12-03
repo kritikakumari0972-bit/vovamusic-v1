@@ -4,6 +4,7 @@ import { RankingEngine } from '../services/api/rankingEngine';
 import { SearchOrchestrator } from '../services/api/searchOrchestrator';
 import { TrackNormalizer } from '../services/api/trackNormalizer';
 import { classifyTrackVibe, filterQueueForTrackVibe } from '../utils/vibeClassifier';
+import { normalizeArtworkUrl, getTrackArtwork, getArtistAvatarUrl } from '../utils/artworkHelper';
 import { Track } from '../types/music';
 
 describe('Search & Natural Language Query Understanding', () => {
@@ -238,7 +239,8 @@ describe('Playback & Preview Integrity', () => {
 
     expect(track.title).toBe('"Kesariya" & Love');
     expect(track.artist).toBe('Pritam & Arijit');
-    expect(track.artworkUrl).toBe('/icon.svg');
+    expect(track.artworkUrl).toBe('');
+    expect(getTrackArtwork(track)).toMatch(/^data:image\/svg\+xml/);
   });
 
   it('15. Prevents preview-only sources from being classified as unverified full streams', () => {
@@ -306,7 +308,8 @@ describe('Playback & Preview Integrity', () => {
     const detected = SearchOrchestrator.detectAndMergeArtists([], sampleTracks, 'songs by Arijit Singh');
     expect(detected.isArtistQuery).toBe(true);
     expect(detected.primaryArtist?.name).toBe('Arijit Singh');
-    expect(detected.primaryArtist?.imageUrl).toBe('https://example.com/kesariya.jpg');
+    // Never leaks song cover art onto artist portraits when no verified artist photo exists
+    expect(detected.primaryArtist?.imageUrl).toBe('');
     expect(detected.artists.some((a) => a.name === 'Pritam')).toBe(true);
   });
 
@@ -486,3 +489,178 @@ describe('Category Search & Vibe Isolation Engine', () => {
   });
 });
 
+describe('100x Search Engine, Bootleg Shield & Artwork Purity', () => {
+  it('25. Ranks Hinglish & typo queries ("arjit sing kesriya") directly to the authentic master track', () => {
+    const masterTrack = TrackNormalizer.createTrack({
+      id: 'arijit-kesariya',
+      title: 'Kesariya',
+      artist: 'Arijit Singh, Pritam',
+      album: 'Brahmastra',
+      durationSeconds: 268,
+      artworkUrl: 'https://example.com/kesariya.jpg',
+      primarySource: 'saavn',
+      availableSources: [
+        { provider: 'saavn', providerTrackId: 's1', isFullTrack: true, isDownloadable: true },
+        { provider: 'deezer', providerTrackId: 'd1', isFullTrack: true, isDownloadable: true },
+      ],
+      playbackType: 'full',
+      playCount: 150000000,
+    });
+
+    const unrelatedTrack = TrackNormalizer.createTrack({
+      id: 'unrelated-1',
+      title: 'Sing Along',
+      artist: 'Someone Else',
+      durationSeconds: 180,
+      artworkUrl: 'https://example.com/other.jpg',
+      primarySource: 'itunes',
+      availableSources: [{ provider: 'itunes', providerTrackId: 'i1', isFullTrack: true, isDownloadable: true }],
+      playbackType: 'full',
+    });
+
+    const intent = SearchOrchestrator.parseIntent('arjit sing kesriya');
+    const ranked = RankingEngine.rank([unrelatedTrack, masterTrack], intent, 'arjit sing kesriya');
+    expect(ranked[0].id).toBe('arijit-kesariya');
+  });
+
+  it('26. Rejects bootlegs, acapellas, and spam compilations without false-flagging "Lover" or "Alive"', () => {
+    expect(MatchingEngine.isJunkTrack('Lover', 'Diljit Dosanjh', 'Lover')).toBe(false);
+    expect(MatchingEngine.isJunkTrack('Lover', 'Taylor Swift', 'Lover')).toBe(false);
+    expect(MatchingEngine.isJunkTrack('Stayin Alive', 'Bee Gees', 'Stayin Alive')).toBe(false);
+
+    expect(MatchingEngine.isJunkTrack('Kesariya (Vocals Only)', 'Bootleg Channel', 'Kesariya')).toBe(true);
+    expect(MatchingEngine.isJunkTrack('Believer (8-Bit Chiptune)', 'Synth Tribute', 'Believer')).toBe(true);
+    expect(MatchingEngine.isJunkTrack('Song Name', 'Various Artists', 'Bollywood', 'Top Hits 2026 - Hindi')).toBe(true);
+  });
+
+  it('27. Prevents cross-song merging between distinct artists sharing the same song title', () => {
+    const diljitLover = TrackNormalizer.createTrack({
+      id: 'saavn-diljit-lover',
+      title: 'Lover',
+      artist: 'Diljit Dosanjh',
+      album: 'MoonChild Era',
+      durationSeconds: 190,
+      artworkUrl: 'https://example.com/diljit.jpg',
+      primarySource: 'saavn',
+      availableSources: [],
+      playbackType: 'full',
+    });
+
+    const taylorLover = TrackNormalizer.createTrack({
+      id: 'itunes-taylor-lover',
+      title: 'Lover',
+      artist: 'Taylor Swift',
+      album: 'Lover',
+      durationSeconds: 221,
+      artworkUrl: 'https://example.com/taylor.jpg',
+      primarySource: 'itunes',
+      availableSources: [],
+      playbackType: 'full',
+    });
+
+    const merged = MatchingEngine.deduplicateAndMerge([diljitLover, taylorLover], 'Lover');
+    expect(merged.length).toBe(2);
+  });
+
+  it('28. Sanitizes fake/screenshot artwork URLs and upgrades low-res provider thumbnails', () => {
+    expect(normalizeArtworkUrl('/icon.svg')).toBe('');
+    expect(normalizeArtworkUrl('/assets/ui/now_playing_cover.png')).toBe('');
+    expect(normalizeArtworkUrl('https://images.unsplash.com/photo-123')).toBe('');
+    expect(normalizeArtworkUrl('https://i.ytimg.com/vi/abc12345678/maxresdefault.jpg')).toBe(
+      'https://i.ytimg.com/vi/abc12345678/hqdefault.jpg'
+    );
+    expect(normalizeArtworkUrl('http://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg')).toBe(
+      'https://is1-ssl.mzstatic.com/image/thumb/600x600bb.jpg'
+    );
+    expect(normalizeArtworkUrl('https://c.saavncdn.com/123/art-150x150.jpg')).toBe(
+      'https://c.saavncdn.com/123/art-500x500.jpg'
+    );
+  });
+
+  it('29. Preserves verified artist portraits and generates clean monogram portrait SVGs otherwise', () => {
+    const verifiedArt = getArtistAvatarUrl('Arijit Singh', 'https://cdn-images.dzcdn.net/images/artist/abc/500x500.jpg');
+    expect(verifiedArt).toBe('https://cdn-images.dzcdn.net/images/artist/abc/500x500.jpg');
+
+    const fallbackArt = getArtistAvatarUrl('Arijit Singh', '/assets/ui/now_playing_cover.png');
+    expect(fallbackArt).toMatch(/^data:image\/svg\+xml/);
+    expect(decodeURIComponent(fallbackArt)).toContain('>AS</text>');
+  });
+});
+
+describe('Regression Guards: Stylized Tokens, Fake AI Albums & Metadata Purity', () => {
+  it('30. Normalizes stylized song tokens such as FE!N, G.O.A.T., and Sma$her consistently', () => {
+    expect(MatchingEngine.normalize('FE!N Travis Scott')).toBe('fein travis scott');
+    expect(MatchingEngine.normalize('G.O.A.T. Diljit Dosanjh')).toBe('goat diljit dosanjh');
+    expect(MatchingEngine.normalize('Baila Lento - Sma$her')).toBe('baila lento smasher');
+  });
+
+  it('31. Blocks fake AI albums, Christmas spam, and soundalike cover ensembles', () => {
+    expect(MatchingEngine.isJunkTrack('Espresso', 'Sabrina Carpenter', '', 'GTAVI: The Album')).toBe(true);
+    expect(MatchingEngine.isJunkTrack('Be Alright', 'Your Anxiety Buddy', '', 'Sad Hours')).toBe(true);
+    expect(MatchingEngine.isJunkTrack('Blinding Lights', 'The Northern Lights Quintet', '', 'Synth Nights')).toBe(true);
+    expect(MatchingEngine.isJunkTrack('Tere Mere Pyar Ke Charche (Recreated)', 'Artist', '', 'Single')).toBe(true);
+    expect(MatchingEngine.isJunkTrack('Remember the Name', 'Melody Fall', '', 'Rock')).toBe(true);
+    expect(MatchingEngine.isJunkTrack('Chaiyya Chaiyya - Reprise', 'Super Cassettes Industries Private Limited', '', 'Dil Se')).toBe(true);
+  });
+
+  it('32. Keeps exact devotional song titles as song search while expanding devotional categories', () => {
+    const exactSong = SearchOrchestrator.parseIntent('Hanuman Chalisa');
+    expect(exactSong.isDevotional).toBe(true);
+    expect(exactSong.isCategorySearch).toBe(false);
+
+    const devotionalCategory = SearchOrchestrator.parseIntent('bhajans devotional songs');
+    expect(devotionalCategory.isDevotional).toBe(true);
+    expect(devotionalCategory.isCategorySearch).toBe(true);
+  });
+
+  it('33. Rejects corporate labels, movie titles, and song titles from appearing as artists', () => {
+    const sampleTracks: Track[] = [
+      TrackNormalizer.createTrack({
+        id: 'ed-shape',
+        title: 'Shape of You',
+        artist: 'Ed Sheeran',
+        album: 'Divide',
+        durationSeconds: 233,
+        artworkUrl: 'https://example.com/shape.jpg',
+        primarySource: 'deezer',
+        availableSources: [],
+        playbackType: 'full',
+      }),
+    ];
+    const noisyArtists = [
+      { id: 'c1', name: 'Super Cassettes Industries Private Limited', imageUrl: '', verified: true, fanCount: 500000 },
+      { id: 'c2', name: 'Revere Records', imageUrl: '', verified: true, fanCount: 100000 },
+      { id: 'm1', name: 'Bhediya', imageUrl: '', verified: true, fanCount: 20000 },
+      { id: 's1', name: 'Shape of You', imageUrl: '', verified: true, fanCount: 50000 },
+    ];
+    const detected = SearchOrchestrator.detectAndMergeArtists(noisyArtists, sampleTracks, 'Shape of You');
+    const names = detected.artists.map((a) => a.name);
+    expect(names).toContain('Ed Sheeran');
+    expect(names).not.toContain('Super Cassettes Industries Private Limited');
+    expect(names).not.toContain('Revere Records');
+    expect(names).not.toContain('Bhediya');
+    expect(names).not.toContain('Shape of You');
+  });
+
+  it('34. SaavnAdapter never leaks song titles or Super Cassettes corporate labels as artist', async () => {
+    const { SaavnAdapter } = await import('../services/api/saavnAdapter');
+    const mapped = SaavnAdapter.mapSaavnItem({
+      id: '999',
+      title: 'Hanuman Chalisa',
+      subtitle: 'Hanuman Chalisa - Gulshan Kumar',
+      image: 'https://c.saavncdn.com/123/art-150x150.jpg',
+      more_info: {
+        duration: '580',
+        album: 'Hanuman Chalisa',
+        artistMap: {
+          primary_artists: [{ name: 'Super Cassettes Industries Private Limited' }],
+        },
+        singers: 'Hariharan',
+      },
+    });
+    expect(mapped.artist).toBe('Hariharan');
+    expect(mapped.artist).not.toContain('Super Cassettes');
+    expect(mapped.artist).not.toBe('Hanuman Chalisa');
+    expect(mapped.availableSources[0]?.streamUrl).toContain('saavnId=999');
+  });
+});

@@ -4,6 +4,7 @@ import { SaavnAdapter } from './saavnAdapter';
 import { AudiusAdapter } from './audiusAdapter';
 import { MatchingEngine } from './matchingEngine';
 import { RankingEngine } from './rankingEngine';
+import { normalizeArtworkUrl } from '../../utils/artworkHelper';
 
 export interface ComprehensiveSearchResults {
   intent: SearchIntent;
@@ -13,7 +14,10 @@ export interface ComprehensiveSearchResults {
 }
 
 const GENERIC_LABEL_REGEX =
-  /\b(t[\s-]?series|sony music|zee music|saregama|yrf|yash raj|tips official|speed records|eros now|vevo|universal music|warner music|atlantic records|columbia records|various artists|unknown artist|official artist|nova music)\b/i;
+  /\b(t[\s-]?series|sony music|zee music|saregama|yrf|yash raj|tips official|speed records|eros now|vevo|universal music|warner music|atlantic records|columbia records|super cassettes|private limited|pvt\.?\s*ltd\.?|various artists|unknown artist|official artist|nova music|revere records|white hill|geet mp3|goldmines|des[iy] melodies)\b|\b\w+\s+(?:records|creations?|entertainment|films|productions?|music company)\b/i;
+
+const MOVIE_TITLE_NOISE_REGEX =
+  /^(?:bhediya|brahmastra|aashiqui\s*2|dil\s*se|stree\s*2|jawan|pathaan|animal|kabir\s*singh|shershaah|rockstar|yeh\s*jawaani\s*hai\s*deewani|tamasha|ae\s*dil\s*hai\s*mushkil|kapoor\s*&\s*sons)$/i;
 
 const ARTIST_INTENT_CUE_REGEX =
   /^(?:all\s+|best\s+of\s+|top\s+|latest\s+|popular\s+|hit\s+|hits\s+(?:of|by)\s+|songs?\s+(?:of|by)\s+|tracks?\s+(?:of|by)\s+|music\s+(?:of|by)\s+)+/i;
@@ -81,16 +85,27 @@ export class SearchOrchestrator {
     type CandidateArtist = Artist & { _score: number };
     const artistMap = new Map<string, CandidateArtist>();
 
+    const songTitleSet = new Set(
+      (tracks || []).slice(0, 12).map((t) => MatchingEngine.extractCoreTitle(t.title)).filter(Boolean)
+    );
+    const albumNameSet = new Set(
+      (tracks || []).slice(0, 12).map((t) => MatchingEngine.normalize(t.album || '')).filter(Boolean)
+    );
+
     const upsertArtist = (incoming: Partial<Artist> & { name: string }, bonusScore = 0) => {
       const cleanName = incoming.name.trim();
-      if (!cleanName || GENERIC_LABEL_REGEX.test(cleanName)) return;
+      if (!cleanName || GENERIC_LABEL_REGEX.test(cleanName) || MOVIE_TITLE_NOISE_REGEX.test(cleanName)) return;
       const key = MatchingEngine.normalize(cleanName);
       if (!key) return;
+      // Reject movie/album tags or song titles accidentally leaked into artist credits (e.g. "Bhediya", "Shape of You")
+      if (songTitleSet.has(key) && key !== qNorm && (incoming.matchedTrackCount || 0) === 0) return;
+      if (albumNameSet.has(key) && key !== qNorm && key.length >= 4 && !incoming.fanCount) return;
 
+      const sanitizedIncomingArt = normalizeArtworkUrl(incoming.imageUrl);
       const existing = artistMap.get(key);
       if (existing) {
-        if ((!existing.imageUrl || existing.imageUrl.includes('icon.svg')) && incoming.imageUrl) {
-          existing.imageUrl = incoming.imageUrl;
+        if (!normalizeArtworkUrl(existing.imageUrl) && sanitizedIncomingArt) {
+          existing.imageUrl = sanitizedIncomingArt;
         }
         if (!existing.totalAlbums && incoming.totalAlbums) {
           existing.totalAlbums = incoming.totalAlbums;
@@ -110,7 +125,7 @@ export class SearchOrchestrator {
         artistMap.set(key, {
           id: incoming.id || `detected-artist-${encodeURIComponent(key)}`,
           name: cleanName,
-          imageUrl: incoming.imageUrl || '',
+          imageUrl: sanitizedIncomingArt,
           genre: incoming.genre || 'Artist',
           fanCount: incoming.fanCount,
           totalAlbums: incoming.totalAlbums,
@@ -133,7 +148,8 @@ export class SearchOrchestrator {
             qNorm &&
             (cNorm === qNorm ||
               (qNorm.length >= 4 && cNorm.includes(qNorm)) ||
-              (cNorm.length >= 4 && qNorm.includes(cNorm)))
+              (cNorm.length >= 4 && qNorm.includes(cNorm)) ||
+              MatchingEngine.phraseTokenCoverage(qNorm, cNorm) >= 0.78)
         );
       })
     );
@@ -144,7 +160,8 @@ export class SearchOrchestrator {
           qNorm &&
           (coreTitle === qNorm ||
             (qNorm.length >= 4 && coreTitle.startsWith(qNorm)) ||
-            (coreTitle.length >= 4 && qNorm.startsWith(coreTitle)))
+            (coreTitle.length >= 4 && qNorm.startsWith(coreTitle)) ||
+            MatchingEngine.phraseTokenCoverage(qNorm, coreTitle) >= 0.85)
       );
     });
     const isSongTitleSearch = Boolean(!hasArtistCue && hasExactSongTitleMatch && !queryMatchesTrackPerformer);
@@ -165,10 +182,9 @@ export class SearchOrchestrator {
       }
     }
 
-    // 3. Extract performing artists from the top matched tracks & backfill artwork
+    // 3. Extract performing artists from the top matched tracks (strictly NEVER leak song covers into artist portraits)
     for (let idx = 0; idx < topTracks.length; idx++) {
       const tr = topTracks[idx];
-      const trackArt = tr.highResArtworkUrl || tr.artworkUrl || '';
       const credits = this.splitArtistCredits(tr.artist);
 
       for (let cIdx = 0; cIdx < credits.length; cIdx++) {
@@ -185,7 +201,7 @@ export class SearchOrchestrator {
         upsertArtist(
           {
             name: credit,
-            imageUrl: trackArt,
+            imageUrl: '',
             genre: tr.genre && tr.genre !== 'Music' ? tr.genre : 'Artist',
             matchedTrackCount: 1,
             verified: tr.primarySource === 'saavn' || tr.primarySource === 'deezer' || tr.primarySource === 'itunes',
@@ -209,7 +225,7 @@ export class SearchOrchestrator {
       const artTokens = artNorm.split(' ').filter((w) => w.length >= 2);
       let matchedTokens = 0;
       for (const tok of qTokens) {
-        if (artTokens.some((at) => at === tok || (tok.length >= 4 && at.startsWith(tok)))) {
+        if (artTokens.some((at) => MatchingEngine.wordFuzzySimilarity(at, tok) >= 0.78)) {
           matchedTokens++;
         }
       }
@@ -229,12 +245,15 @@ export class SearchOrchestrator {
       }
 
       let score = art._score;
+      const fuzzyArtistCov = qNorm ? MatchingEngine.phraseTokenCoverage(qNorm, artNorm) : 0;
 
       if (qNorm && (!isSongTitleSearch || hasArtistCue)) {
         if (artNorm === qNorm) {
           score += 5000;
         } else if (artNorm.startsWith(qNorm) || (qNorm.length >= 4 && qNorm.startsWith(artNorm))) {
           score += 2600;
+        } else if (fuzzyArtistCov >= 0.85) {
+          score += 2100;
         } else if (qNorm.length >= 4 && artNorm.includes(qNorm)) {
           score += 1700;
         } else if (artNorm.length >= 4 && qNorm.includes(artNorm)) {
@@ -256,7 +275,7 @@ export class SearchOrchestrator {
       if (art.totalAlbums && art.totalAlbums > 0) {
         score += Math.min(250, art.totalAlbums * 12);
       }
-      if (art.imageUrl && !art.imageUrl.includes('icon.svg')) {
+      if (normalizeArtworkUrl(art.imageUrl)) {
         score += 200;
       }
 
@@ -273,7 +292,8 @@ export class SearchOrchestrator {
       const exactOrStrongPrefix =
         pNorm === qNorm ||
         pNorm.startsWith(qNorm) ||
-        (qNorm.length >= 4 && qNorm.includes(pNorm));
+        (qNorm.length >= 4 && qNorm.includes(pNorm)) ||
+        MatchingEngine.phraseTokenCoverage(qNorm, pNorm) >= 0.84;
 
       if (
         exactOrStrongPrefix ||
@@ -312,8 +332,18 @@ export class SearchOrchestrator {
         'i'
       );
 
-    // Category / mood detection (supports both pure category phrases and descriptive queries, plus Devanagari)
-    if (/(bhajan|bhajans|bhakti|aarti|chalisa|mantra|stotra|stotram|kirtan|devotional|peaceful morning|morning prayer|भजन|आरती|चालीसा|हनुमान)/i.test(q)) {
+    // Category / mood detection: specific devotional titles like "Hanuman Chalisa" stay in exact song search mode
+    const SPECIFIC_DEVOTIONAL_SONG_REGEX =
+      /\b(?:hanuman\s+chalisa|shree?\s+hanuman\s+chalisa|shiv\s+tandav|gayatri\s+mantra|achyutam\s+keshavam|mera\s+bhola|mere\s+ghar\s+ram|ram\s+siya\s+ram|om\s+jai\s+jagdish|sukhkarta\s+dukhaharta|mahishasura\s+mardini|hanuman\s+ashtak|sankat\s+mochan|bajrang\s+baan)\b|(?:हनुमान\s+चालीसा|श्री\s+हनुमान\s+चालीसा|शिव\s+तांडव|गायत्री\s+मंत्र|अच्युतम\s+केशवम|राम\s+सिया\s+राम|ओम\s+जय\s+जगदीश)/i;
+
+    if (SPECIFIC_DEVOTIONAL_SONG_REGEX.test(q)) {
+      intent.isDevotional = true;
+      intent.isCategorySearch = false;
+      intent.genre = 'Devotional';
+    } else if (
+      categoryPhrase('(?:bhajan|bhajans|bhakti|kirtan|devotional|gurbani|shabad|morning\\s+prayer|arti|aarti|bhajans?)').test(q) ||
+      /\b(?:bhajan|bhajans|bhakti|devotional|kirtan|aarti|chalisa|mantra|stotra)\s+(?:songs?|hits?|tracks?|music|geet|playlist|collection)\b|(?:morning\s+prayer|peaceful\s+morning|भजन|आरती|भक्ति|कीर्तन)/i.test(q)
+    ) {
       intent.isDevotional = true;
       intent.isCategorySearch = true;
       intent.genre = 'Devotional';
@@ -473,8 +503,19 @@ export class SearchOrchestrator {
         }
       }
 
-      // Automatic fallback AI detection when short query yielded very few tracks
-      if (!options?.skipAiDetect && !intent.isCategorySearch && !aiResult && rawTracks.length === 0 && trimmed.length >= 4 && !signal?.aborted) {
+      // Automatic fallback AI detection when catalog search returns no results or weak relevance
+      const hasStrongCatalogHit = rawTracks.slice(0, 5).some((tr) => {
+        const comb = `${MatchingEngine.extractCoreTitle(tr.title)} ${MatchingEngine.normalize(tr.artist)}`;
+        return MatchingEngine.phraseTokenCoverage(trimmed, comb) >= 0.7;
+      });
+      if (
+        !options?.skipAiDetect &&
+        !intent.isCategorySearch &&
+        !aiResult &&
+        (rawTracks.length === 0 || !hasStrongCatalogHit) &&
+        trimmed.length >= 4 &&
+        !signal?.aborted
+      ) {
         aiResult = await this.detectWithAi(trimmed, signal);
       }
 

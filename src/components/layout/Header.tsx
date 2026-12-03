@@ -1,5 +1,17 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Search, X, TrendingUp, AudioLines, Mic, MicOff } from 'lucide-react';
+import {
+  Search,
+  X,
+  TrendingUp,
+  AudioLines,
+  Mic,
+  MicOff,
+  Sparkles,
+  Link2,
+  Quote,
+  Radio,
+  ArrowRight,
+} from 'lucide-react';
 import { ActiveNavTab } from './Sidebar';
 import { SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
 
@@ -39,7 +51,7 @@ interface SpeechRecognitionInstance {
   abort: () => void;
 }
 
-type VoiceState = 'idle' | 'listening' | 'transcribing';
+type VoiceState = 'idle' | 'listening';
 
 interface HeaderProps {
   activeTab: ActiveNavTab;
@@ -51,6 +63,13 @@ interface HeaderProps {
   onAiSearch?: (query: string) => void;
   isAiSearching?: boolean;
 }
+
+const DETECTOR_EXAMPLE_CLUES = [
+  { label: 'hum tere bin ab reh nahi sakte', tag: 'Hindi Lyric' },
+  { label: "i said ooh i'm blinded by the lights", tag: 'English Lyric' },
+  { label: 'black suit Punjabi song', tag: 'Scene Clue' },
+  { label: 'stranger things season 4 song', tag: 'Movie / Show' },
+];
 
 export const Header: React.FC<HeaderProps> = ({
   activeTab,
@@ -65,16 +84,20 @@ export const Header: React.FC<HeaderProps> = ({
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [isSuggesting, setIsSuggesting] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [showDetectorPanel, setShowDetectorPanel] = useState(false);
+  const [detectorInput, setDetectorInput] = useState('');
   const [voiceState, setVoiceState] = useState<VoiceState>('idle');
+  const [liveSpeechPreview, setLiveSpeechPreview] = useState('');
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
+  const [audioBars, setAudioBars] = useState<number[]>(() => Array(14).fill(18));
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const detectorInputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
-  const recordMaxTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const meterFrameRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestTranscriptRef = useRef<string>('');
   const voiceCancelledRef = useRef<boolean>(false);
@@ -88,30 +111,79 @@ export const Header: React.FC<HeaderProps> = ({
     if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     noticeTimerRef.current = setTimeout(() => {
       setVoiceNotice(null);
-    }, 4000);
+    }, 4500);
   }, []);
 
-  const stopMediaTracks = useCallback(() => {
-    if (recordMaxTimerRef.current) {
-      clearTimeout(recordMaxTimerRef.current);
-      recordMaxTimerRef.current = null;
+  const stopAudioMeter = useCallback(() => {
+    if (meterFrameRef.current) {
+      cancelAnimationFrame(meterFrameRef.current);
+      meterFrameRef.current = null;
     }
     if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
       mediaStreamRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    setAudioBars(Array(14).fill(18));
+  }, []);
+
+  const startLiveAudioMeter = useCallback(async () => {
+    if (!navigator.mediaDevices?.getUserMedia) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      if (voiceCancelledRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      mediaStreamRef.current = stream;
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      audioCtxRef.current = ctx;
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 64;
+      source.connect(analyser);
+      const bins = new Uint8Array(analyser.frequencyBinCount);
+
+      let lastTick = 0;
+      const tick = (ts: number) => {
+        if (!mediaStreamRef.current) return;
+        if (ts - lastTick >= 65) {
+          lastTick = ts;
+          analyser.getByteFrequencyData(bins);
+          const nextBars: number[] = [];
+          for (let i = 0; i < 14; i++) {
+            const val = bins[Math.min(bins.length - 1, i + 1)] || 0;
+            nextBars.push(Math.max(16, Math.min(100, Math.round((val / 255) * 100))));
+          }
+          setAudioBars(nextBars);
+        }
+        meterFrameRef.current = requestAnimationFrame(tick);
+      };
+      meterFrameRef.current = requestAnimationFrame(tick);
+    } catch {
+      // Soft ambient bar pulse if Web Audio meter isn't permitted
     }
   }, []);
 
-  const executeVoiceQuery = useCallback(
-    (spokenText: string) => {
-      const cleaned = spokenText.trim();
+  const executeSongDetection = useCallback(
+    (rawQuery: string) => {
+      const cleaned = rawQuery.trim();
       if (!cleaned) {
-        showTimedVoiceNotice('Could not hear a song or query. Please try again.');
+        showTimedVoiceNotice('Enter lyrics, a song clue, or paste a music link to detect.');
         return;
       }
       setVoiceNotice(null);
+      setLiveSpeechPreview('');
       setSearchValue(cleaned);
       setShowSuggestions(false);
+      setShowDetectorPanel(false);
       if (onSearchQueryChange) onSearchQueryChange(cleaned);
       if (onAiSearch) {
         onAiSearch(cleaned);
@@ -131,15 +203,10 @@ export const Header: React.FC<HeaderProps> = ({
       try {
         recognitionRef.current?.abort();
       } catch {}
-      try {
-        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-          mediaRecorderRef.current.stop();
-        }
-      } catch {}
-      stopMediaTracks();
+      stopAudioMeter();
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     };
-  }, [stopMediaTracks]);
+  }, [stopAudioMeter]);
 
   // Global Ctrl+K / Cmd+K shortcut to focus search bar
   useEffect(() => {
@@ -154,11 +221,11 @@ export const Header: React.FC<HeaderProps> = ({
     return () => window.removeEventListener('keydown', handleGlobalKey);
   }, [onOpenSearch]);
 
-  // Fetch light text search suggestions only (don't distract while speaking into mic)
+  // Fetch fast text search suggestions
   useEffect(() => {
-    if (voiceState !== 'idle') return;
+    if (voiceState !== 'idle' || showDetectorPanel) return;
     const trimmed = searchValue.trim();
-    if (!trimmed || trimmed.length < 2) {
+    if (!trimmed || trimmed.length < 2 || /^https?:\/\//i.test(trimmed)) {
       setSuggestions([]);
       setShowSuggestions(false);
       setIsSuggesting(false);
@@ -197,281 +264,184 @@ export const Header: React.FC<HeaderProps> = ({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [searchValue, voiceState]);
+  }, [searchValue, voiceState, showDetectorPanel]);
 
-  // Click outside to close suggestions dropdown
+  // Click outside to close suggestions / detector popover
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setShowSuggestions(false);
+        if (voiceState === 'idle') {
+          setShowDetectorPanel(false);
+        }
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+  }, [voiceState]);
 
-  const blobToBase64 = (blob: Blob): Promise<string> =>
-    new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const res = typeof reader.result === 'string' ? reader.result : '';
-        const commaIdx = res.indexOf(',');
-        resolve(commaIdx >= 0 ? res.slice(commaIdx + 1) : res);
-      };
-      reader.onerror = () => reject(new Error('Failed to encode audio recording'));
-      reader.readAsDataURL(blob);
-    });
-
-  const startMediaRecorderFallback = useCallback(async () => {
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+  const stopVoiceCapture = useCallback(
+    (cancel = false) => {
+      voiceCancelledRef.current = cancel;
+      if (recognitionRef.current) {
+        try {
+          if (cancel) recognitionRef.current.abort();
+          else recognitionRef.current.stop();
+        } catch {}
+      }
+      stopAudioMeter();
       setVoiceState('idle');
-      showTimedVoiceNotice('Microphone voice input is not supported in this browser.');
-      return;
-    }
+    },
+    [stopAudioMeter]
+  );
 
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
-      if (voiceCancelledRef.current) {
-        stream.getTracks().forEach((t) => t.stop());
-        setVoiceState('idle');
+  const startLiveVoiceDetect = useCallback(
+    (openPanelOnStart = true) => {
+      if (voiceState === 'listening') {
+        const pending = (liveSpeechPreview || latestTranscriptRef.current).trim();
+        stopVoiceCapture(false);
+        if (pending) {
+          latestTranscriptRef.current = '';
+          executeSongDetection(pending);
+        }
         return;
       }
 
-      mediaStreamRef.current = stream;
-      audioChunksRef.current = [];
-
-      const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
-      const chosenMimeType = preferredTypes.find((t) => {
-        try {
-          return MediaRecorder.isTypeSupported(t);
-        } catch {
-          return false;
-        }
-      });
-
-      const recorder = chosenMimeType
-        ? new MediaRecorder(stream, { mimeType: chosenMimeType })
-        : new MediaRecorder(stream);
-      mediaRecorderRef.current = recorder;
-      setVoiceState('listening');
+      voiceCancelledRef.current = false;
+      setVoiceNotice(null);
+      latestTranscriptRef.current = '';
+      setLiveSpeechPreview('');
       setShowSuggestions(false);
+      if (openPanelOnStart) setShowDetectorPanel(true);
 
-      recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) {
-          audioChunksRef.current.push(ev.data);
-        }
-      };
+      const SpeechRecCtor =
+        (window as unknown as { SpeechRecognition?: new () => SpeechRecognitionInstance; webkitSpeechRecognition?: new () => SpeechRecognitionInstance })
+          .SpeechRecognition ||
+        (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognitionInstance }).webkitSpeechRecognition;
 
-      recorder.onstop = async () => {
-        stopMediaTracks();
-        mediaRecorderRef.current = null;
-        if (voiceCancelledRef.current) {
-          setVoiceState('idle');
-          return;
-        }
-
-        const recordedBlob = new Blob(audioChunksRef.current, {
-          type: recorder.mimeType || chosenMimeType || 'audio/webm',
-        });
-        audioChunksRef.current = [];
-
-        if (recordedBlob.size < 300) {
-          setVoiceState('idle');
-          showTimedVoiceNotice('No voice audio captured. Try speaking closer to your mic.');
-          return;
-        }
-
-        setVoiceState('transcribing');
-        try {
-          const audioBase64 = await blobToBase64(recordedBlob);
-          const res = await fetch('/api/ai/transcribe-voice', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              audioBase64,
-              mimeType: recordedBlob.type || 'audio/webm',
-            }),
-          });
-
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok || !data?.success) {
-            throw new Error(data?.error || 'Could not transcribe voice recording.');
-          }
-          executeVoiceQuery(data.transcript || '');
-        } catch (err: any) {
-          showTimedVoiceNotice(err?.message || 'Voice search could not process audio.');
-        } finally {
-          setVoiceState('idle');
-        }
-      };
-
-      recorder.start(250);
-      recordMaxTimerRef.current = setTimeout(() => {
-        try {
-          if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
-            mediaRecorderRef.current.stop();
-          }
-        } catch {}
-      }, 5500);
-    } catch (err: any) {
-      stopMediaTracks();
-      setVoiceState('idle');
-      if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
-        showTimedVoiceNotice('Microphone permission blocked. Allow microphone access and retry.');
-      } else if (err?.name === 'NotFoundError' || err?.name === 'DevicesNotFoundError') {
-        showTimedVoiceNotice('No microphone detected on this device.');
-      } else {
-        showTimedVoiceNotice('Unable to access microphone.');
+      if (!SpeechRecCtor) {
+        setShowDetectorPanel(true);
+        showTimedVoiceNotice('Type or paste any lyrics, song clue, or link below for instant unlimited detection.');
+        setTimeout(() => detectorInputRef.current?.focus(), 60);
+        return;
       }
-    }
-  }, [executeVoiceQuery, showTimedVoiceNotice, stopMediaTracks]);
 
-  const stopVoiceCapture = useCallback((cancel = false) => {
-    voiceCancelledRef.current = cancel;
-    if (recognitionRef.current) {
       try {
-        if (cancel) recognitionRef.current.abort();
-        else recognitionRef.current.stop();
-      } catch {}
-    }
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
-      try {
-        mediaRecorderRef.current.stop();
-      } catch {}
-    } else if (cancel) {
-      stopMediaTracks();
-      setVoiceState('idle');
-    }
-  }, [stopMediaTracks]);
+        const recognition = new SpeechRecCtor();
+        recognition.continuous = false;
+        recognition.interimResults = true;
+        recognition.maxAlternatives = 1;
+        recognition.lang = navigator.language || 'en-IN';
+        recognitionRef.current = recognition;
 
-  const handleMicClick = () => {
-    if (voiceState === 'transcribing') return;
-    if (voiceState === 'listening') {
-      // Stop capture early; if live speech already captured interim text, submit it cleanly
-      const pendingTranscript = latestTranscriptRef.current.trim();
-      if (recognitionRef.current) {
-        stopVoiceCapture(false);
-        if (pendingTranscript) {
-          latestTranscriptRef.current = '';
-          executeVoiceQuery(pendingTranscript);
-        }
-      } else {
-        // MediaRecorder stop triggers onstop -> transcription -> search
-        stopVoiceCapture(false);
-      }
-      return;
-    }
+        let submittedFinal = false;
+        setVoiceState('listening');
+        startLiveAudioMeter();
 
-    voiceCancelledRef.current = false;
-    setVoiceNotice(null);
-    latestTranscriptRef.current = '';
-    setShowSuggestions(false);
-    if (activeTab !== 'search') onOpenSearch();
-
-    const SpeechRecCtor =
-      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-
-    if (!SpeechRecCtor) {
-      startMediaRecorderFallback();
-      return;
-    }
-
-    try {
-      const recognition: SpeechRecognitionInstance = new SpeechRecCtor();
-      recognition.continuous = false;
-      recognition.interimResults = true;
-      recognition.maxAlternatives = 1;
-      recognition.lang = navigator.language || 'en-IN';
-      recognitionRef.current = recognition;
-
-      let submittedFinal = false;
-      setVoiceState('listening');
-
-      recognition.onresult = (event: SpeechRecognitionEventLike) => {
-        let interim = '';
-        let finalText = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const piece = event.results[i]?.[0]?.transcript || '';
-          if (event.results[i]?.isFinal) {
-            finalText += piece;
-          } else {
-            interim += piece;
+        recognition.onresult = (event: SpeechRecognitionEventLike) => {
+          let interim = '';
+          let finalText = '';
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const piece = event.results[i]?.[0]?.transcript || '';
+            if (event.results[i]?.isFinal) {
+              finalText += piece;
+            } else {
+              interim += piece;
+            }
           }
-        }
 
-        const combined = (finalText || interim).trim();
-        if (combined) {
-          latestTranscriptRef.current = combined;
-          setSearchValue(combined);
-          if (onSearchQueryChange) onSearchQueryChange(combined);
-        }
+          const combined = (finalText || interim).trim();
+          if (combined) {
+            latestTranscriptRef.current = combined;
+            setLiveSpeechPreview(combined);
+            setDetectorInput(combined);
+            setSearchValue(combined);
+            if (onSearchQueryChange) onSearchQueryChange(combined);
+          }
 
-        if (finalText.trim() && !submittedFinal) {
-          submittedFinal = true;
-          latestTranscriptRef.current = '';
-          setVoiceState('idle');
+          if (finalText.trim() && !submittedFinal) {
+            submittedFinal = true;
+            latestTranscriptRef.current = '';
+            stopAudioMeter();
+            setVoiceState('idle');
+            recognitionRef.current = null;
+            executeSongDetection(finalText.trim());
+          }
+        };
+
+        recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
           recognitionRef.current = null;
-          executeVoiceQuery(finalText.trim());
-        }
-      };
+          stopAudioMeter();
+          setVoiceState('idle');
+          if (voiceCancelledRef.current) return;
 
-      recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
+          const errCode = event?.error || '';
+          if (errCode === 'not-allowed' || errCode === 'permission-denied') {
+            setShowDetectorPanel(true);
+            showTimedVoiceNotice('Microphone blocked — paste or type lyrics, movie clues, or a link below.');
+          } else if (errCode === 'no-speech') {
+            showTimedVoiceNotice('No words detected. Speak/sing clearly or type lyrics below.');
+          } else if (errCode !== 'aborted') {
+            setShowDetectorPanel(true);
+            showTimedVoiceNotice('Live mic unavailable in this browser — type lyrics or paste a link below.');
+          }
+        };
+
+        recognition.onend = () => {
+          recognitionRef.current = null;
+          stopAudioMeter();
+          if (voiceCancelledRef.current) {
+            setVoiceState('idle');
+            return;
+          }
+          if (!submittedFinal && latestTranscriptRef.current.trim()) {
+            const fallbackQuery = latestTranscriptRef.current.trim();
+            latestTranscriptRef.current = '';
+            setVoiceState('idle');
+            executeSongDetection(fallbackQuery);
+            return;
+          }
+          setVoiceState('idle');
+        };
+
+        recognition.start();
+      } catch {
         recognitionRef.current = null;
-        if (voiceCancelledRef.current) {
-          setVoiceState('idle');
-          return;
-        }
-        const errCode = event?.error || '';
-        if (errCode === 'not-allowed' || errCode === 'permission-denied') {
-          setVoiceState('idle');
-          showTimedVoiceNotice('Microphone permission blocked. Allow mic access in browser settings.');
-          return;
-        }
-        if (errCode === 'network' || errCode === 'service-not-allowed' || errCode === 'audio-capture') {
-          // Automatically fall back to direct MediaRecorder + Gemini audio transcription
-          startMediaRecorderFallback();
-          return;
-        }
+        stopAudioMeter();
         setVoiceState('idle');
-        if (errCode === 'no-speech') {
-          showTimedVoiceNotice('No speech heard. Tap the mic and speak a song or artist.');
-        } else if (errCode !== 'aborted') {
-          startMediaRecorderFallback();
-        }
-      };
+        setShowDetectorPanel(true);
+        showTimedVoiceNotice('Type or paste any lyrics, song clue, or link below.');
+      }
+    },
+    [
+      executeSongDetection,
+      liveSpeechPreview,
+      onSearchQueryChange,
+      showTimedVoiceNotice,
+      startLiveAudioMeter,
+      stopAudioMeter,
+      stopVoiceCapture,
+      voiceState,
+    ]
+  );
 
-      recognition.onend = () => {
-        recognitionRef.current = null;
-        if (voiceCancelledRef.current) {
-          setVoiceState('idle');
-          return;
-        }
-        if (!submittedFinal && latestTranscriptRef.current.trim()) {
-          const fallbackQuery = latestTranscriptRef.current.trim();
-          latestTranscriptRef.current = '';
-          setVoiceState('idle');
-          executeVoiceQuery(fallbackQuery);
-          return;
-        }
-        setVoiceState((prev) => (prev === 'listening' ? 'idle' : prev));
-      };
-
-      recognition.start();
-    } catch {
-      recognitionRef.current = null;
-      startMediaRecorderFallback();
+  const handleToggleDetectorPanel = () => {
+    const trimmed = searchValue.trim();
+    if (!showDetectorPanel) {
+      setDetectorInput(trimmed);
+      setShowSuggestions(false);
+      setShowDetectorPanel(true);
+      setTimeout(() => detectorInputRef.current?.focus(), 60);
+    } else {
+      if (voiceState === 'listening') stopVoiceCapture(true);
+      setShowDetectorPanel(false);
     }
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
     setSearchValue(val);
+    if (showDetectorPanel) setDetectorInput(val);
     if (activeTab === 'search' && onSearchQueryChange) {
       onSearchQueryChange(val);
     }
@@ -480,8 +450,11 @@ export const Header: React.FC<HeaderProps> = ({
   const handleSelectSuggestion = (suggestionText: string) => {
     setSearchValue(suggestionText);
     setShowSuggestions(false);
+    setShowDetectorPanel(false);
     if (onSearchQueryChange) onSearchQueryChange(suggestionText);
-    if (onSearchSubmit) {
+    if (onAiSearch) {
+      onAiSearch(suggestionText);
+    } else if (onSearchSubmit) {
       onSearchSubmit(suggestionText);
     } else {
       onOpenSearch();
@@ -492,29 +465,40 @@ export const Header: React.FC<HeaderProps> = ({
     if (e) e.preventDefault();
     const q = searchValue.trim();
     setShowSuggestions(false);
+    setShowDetectorPanel(false);
     if (q) {
-      if (onSearchSubmit) {
-        onSearchSubmit(q);
-      } else if (onAiSearch) {
+      if (onAiSearch) {
         onAiSearch(q);
+      } else if (onSearchSubmit) {
+        onSearchSubmit(q);
       } else {
         onOpenSearch();
       }
     } else {
-      onOpenSearch();
-      inputRef.current?.focus();
+      handleToggleDetectorPanel();
     }
   };
 
+  const handleSubmitDetectorForm = (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = (detectorInput || searchValue).trim();
+    if (voiceState === 'listening') {
+      stopVoiceCapture(false);
+    }
+    executeSongDetection(target);
+  };
+
   return (
-    <header className="sticky top-0 z-30 h-16 bg-[#080516]/94 border-b border-white/8 px-4 md:px-8 flex items-center justify-center select-none">
-      {/* Centered Wide Unified Search Input with Voice Mic & Single Search Button */}
+    <header className="sticky top-0 z-30 h-16 bg-[#080516]/94 border-b border-white/8 px-3 sm:px-6 md:px-8 flex items-center justify-center select-none">
+      {/* Centered Unified Search Bar + Built-in Unlimited AI Song Detector */}
       <div ref={containerRef} className="w-full max-w-3xl relative">
         <form
           onSubmit={handleSubmitSearch}
-          className={`relative flex items-center w-full rounded-2xl bg-[#100a24]/85 border transition-colors shadow-inner pr-1.5 ${
+          className={`relative flex items-center w-full rounded-2xl bg-[#100a24]/88 border transition-colors shadow-inner pr-1.5 ${
             voiceState === 'listening'
               ? 'border-rose-400/70 ring-1 ring-rose-400/30'
+              : showDetectorPanel
+              ? 'border-violet-400/60 ring-1 ring-violet-500/25'
               : 'border-white/10 hover:border-white/20 focus-within:border-white/25'
           }`}
         >
@@ -527,19 +511,20 @@ export const Header: React.FC<HeaderProps> = ({
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 setShowSuggestions(false);
+                setShowDetectorPanel(false);
                 if (voiceState === 'listening') stopVoiceCapture(true);
               }
             }}
             onFocus={() => {
               if (activeTab !== 'search') onOpenSearch();
-              if (suggestions.length > 0 && voiceState === 'idle') setShowSuggestions(true);
+              if (suggestions.length > 0 && voiceState === 'idle' && !showDetectorPanel) {
+                setShowSuggestions(true);
+              }
             }}
             placeholder={
               voiceState === 'listening'
-                ? 'Listening... Speak song, artist, or category'
-                : voiceState === 'transcribing'
-                ? 'Transcribing voice...'
-                : 'Search songs, artists, lyrics, or mood...'
+                ? 'Listening... Sing lyrics or speak a song clue'
+                : 'Search songs, lyrics, movie clues, or paste YouTube/Spotify link...'
             }
             className="w-full min-w-0 bg-transparent px-3 py-2 text-xs md:text-sm text-white placeholder-neutral-400 focus:outline-none"
           />
@@ -549,6 +534,7 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={() => {
                 setSearchValue('');
+                setDetectorInput('');
                 setSuggestions([]);
                 setShowSuggestions(false);
                 if (onSearchQueryChange) onSearchQueryChange('');
@@ -562,42 +548,43 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           )}
 
-          {/* Voice Mic Search Button */}
+          {/* Live Voice / Sing Mic Button */}
           <button
             type="button"
-            onClick={handleMicClick}
-            disabled={voiceState === 'transcribing'}
+            onClick={() => startLiveVoiceDetect(true)}
             className={`relative p-2 rounded-xl transition mr-1 shrink-0 cursor-pointer flex items-center justify-center ${
               voiceState === 'listening'
                 ? 'bg-rose-500/20 text-rose-400 border border-rose-500/40'
-                : voiceState === 'transcribing'
-                ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 opacity-80'
                 : 'text-neutral-300 hover:text-white hover:bg-white/[0.08]'
             }`}
-            title={
-              voiceState === 'listening'
-                ? 'Stop listening & search'
-                : voiceState === 'transcribing'
-                ? 'Transcribing your voice...'
-                : 'Search with voice microphone'
-            }
-            aria-label={
-              voiceState === 'listening' ? 'Stop voice search' : 'Start voice search'
-            }
+            title={voiceState === 'listening' ? 'Stop listening & detect song' : 'Sing or speak lyrics to detect song'}
+            aria-label={voiceState === 'listening' ? 'Stop voice detection' : 'Start voice song detection'}
           >
-            {voiceState === 'transcribing' ? (
-              <SonicBufferingIndicator size="xs" variant="dark" label="Transcribing voice" />
-            ) : voiceState === 'listening' ? (
+            {voiceState === 'listening' ? (
               <>
-                <span
-                  aria-hidden="true"
-                  className="absolute inset-0 rounded-xl bg-rose-500/25 animate-ping"
-                />
+                <span aria-hidden="true" className="absolute inset-0 rounded-xl bg-rose-500/25 animate-ping" />
                 <MicOff className="w-4 h-4 relative z-10" />
               </>
             ) : (
               <Mic className="w-4 h-4" />
             )}
+          </button>
+
+          {/* AI Song Detector Toggle Button */}
+          <button
+            type="button"
+            onClick={handleToggleDetectorPanel}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition mr-1 shrink-0 cursor-pointer border ${
+              showDetectorPanel
+                ? 'bg-violet-600 text-white border-violet-400/60 shadow-md shadow-violet-900/40'
+                : 'bg-violet-500/15 hover:bg-violet-500/25 text-violet-200 border-violet-400/30'
+            }`}
+            title="AI Song Detector (Lyrics, Voice, Links & Clues — Free & Unlimited)"
+            aria-label="Open AI Song Detector"
+            aria-expanded={showDetectorPanel}
+          >
+            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">AI Detect</span>
           </button>
 
           <div className="hidden lg:flex items-center gap-1 mr-1.5 px-2 py-0.5 rounded-md bg-white/5 border border-white/10 text-[10px] text-neutral-400 font-mono shrink-0">
@@ -609,11 +596,11 @@ export const Header: React.FC<HeaderProps> = ({
             type="submit"
             disabled={isAiSearching}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-neutral-950 hover:bg-neutral-200 text-xs font-semibold transition whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] disabled:opacity-75"
-            title="AI Search songs, artists, albums, lyrics & mood"
-            aria-label="AI Search"
+            title="Search & Detect Song"
+            aria-label="Search"
           >
             {isAiSearching ? (
-              <SonicBufferingIndicator size="xs" variant="light" label="Searching with AI" />
+              <SonicBufferingIndicator size="xs" variant="light" label="Detecting song" />
             ) : (
               <AudioLines className="w-3.5 h-3.5 text-violet-700 shrink-0" />
             )}
@@ -621,23 +608,171 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         </form>
 
-        {/* Inline Voice Feedback Notice */}
-        {voiceNotice && (
+        {/* Inline Notice Banner */}
+        {voiceNotice && !showDetectorPanel && (
           <div className="absolute top-full left-0 right-0 mt-1.5 z-50 px-3.5 py-2 rounded-xl bg-[#0d0f24]/98 border border-white/15 text-xs text-neutral-200 flex items-center justify-between gap-2 shadow-xl">
             <span>{voiceNotice}</span>
             <button
               type="button"
               onClick={() => setVoiceNotice(null)}
               className="p-0.5 text-neutral-400 hover:text-white cursor-pointer"
-              aria-label="Dismiss voice notice"
+              aria-label="Dismiss notice"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
 
+        {/* Built-in Unlimited AI Song Detector Popover */}
+        {showDetectorPanel && (
+          <div className="absolute top-full left-0 right-0 mt-2 z-50 bg-[#0d0a22]/98 border border-violet-400/30 rounded-2xl shadow-2xl p-4 space-y-3.5 backdrop-blur-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-violet-400 shrink-0" />
+                  <h3 className="text-sm font-bold text-white">AI Song Detector</h3>
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-semibold text-emerald-300">
+                    Free & Unlimited
+                  </span>
+                </div>
+                <p className="text-[11px] text-neutral-400 mt-0.5">
+                  Identify any song from lyrics, misheard spellings, movie clues, voice singing, or music links.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (voiceState === 'listening') stopVoiceCapture(true);
+                  setShowDetectorPanel(false);
+                }}
+                className="p-1 text-neutral-400 hover:text-white rounded-lg hover:bg-white/5 cursor-pointer"
+                aria-label="Close AI Song Detector"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {voiceNotice && (
+              <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-400/25 text-[11px] text-amber-200 flex items-center justify-between gap-2">
+                <span>{voiceNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setVoiceNotice(null)}
+                  className="text-amber-300 hover:text-white cursor-pointer"
+                  aria-label="Dismiss message"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* Live Voice / Sing Listener Card */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3 rounded-xl bg-white/[0.03] border border-white/10">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={() => startLiveVoiceDetect(true)}
+                  className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition shrink-0 cursor-pointer ${
+                    voiceState === 'listening'
+                      ? 'bg-rose-500 text-white shadow-lg shadow-rose-900/40'
+                      : 'bg-violet-600 hover:bg-violet-500 text-white'
+                  }`}
+                >
+                  {voiceState === 'listening' ? (
+                    <>
+                      <Radio className="w-3.5 h-3.5 animate-pulse" />
+                      <span>Detect Now</span>
+                    </>
+                  ) : (
+                    <>
+                      <Mic className="w-3.5 h-3.5" />
+                      <span>Sing or Speak</span>
+                    </>
+                  )}
+                </button>
+
+                <div className="min-w-0 flex-1">
+                  {voiceState === 'listening' ? (
+                    <p className="text-xs text-rose-200 truncate font-medium">
+                      {liveSpeechPreview || 'Listening live... sing a line or say a song clue'}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-neutral-300 truncate">
+                      Tap to sing a chorus or speak any Hindi/English lyrics
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Reactive Audio Spectrum Bars */}
+              <div className="flex items-end gap-1 h-6 px-1 shrink-0" aria-hidden="true">
+                {audioBars.map((h, i) => (
+                  <span
+                    key={i}
+                    className={`w-1 rounded-sm transition-all duration-75 ${
+                      voiceState === 'listening' ? 'bg-rose-400' : 'bg-violet-400/35'
+                    }`}
+                    style={{ height: `${voiceState === 'listening' ? h : 22 + ((i * 17) % 35)}%` }}
+                  />
+                ))}
+              </div>
+            </div>
+
+            {/* Paste Lyrics, Movie Clue, or Song URL Form */}
+            <form onSubmit={handleSubmitDetectorForm} className="flex items-center gap-2">
+              <div className="flex-1 flex items-center gap-2 px-3 py-2 rounded-xl bg-black/40 border border-white/10 focus-within:border-violet-400/50">
+                <Quote className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                <input
+                  ref={detectorInputRef}
+                  type="text"
+                  value={detectorInput}
+                  onChange={(e) => {
+                    setDetectorInput(e.target.value);
+                    setSearchValue(e.target.value);
+                    if (activeTab === 'search' && onSearchQueryChange) {
+                      onSearchQueryChange(e.target.value);
+                    }
+                  }}
+                  placeholder="Paste lyrics, movie/actor clue, or YouTube / Spotify / JioSaavn URL..."
+                  className="w-full min-w-0 bg-transparent text-xs text-white placeholder-neutral-500 focus:outline-none"
+                />
+                <Link2 className="w-3.5 h-3.5 text-neutral-500 shrink-0 hidden sm:block" />
+              </div>
+
+              <button
+                type="submit"
+                disabled={isAiSearching || !(detectorInput || searchValue).trim()}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-neutral-200 disabled:opacity-50 text-neutral-950 text-xs font-bold transition shrink-0 cursor-pointer"
+              >
+                <span>Identify</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </form>
+
+            {/* Instant One-Tap Clue / Lyric Examples */}
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
+                Try Instant Clues
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {DETECTOR_EXAMPLE_CLUES.map((ex) => (
+                  <button
+                    key={ex.label}
+                    type="button"
+                    onClick={() => executeSongDetection(ex.label)}
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-violet-500/20 border border-white/8 hover:border-violet-400/40 text-[11px] text-neutral-200 hover:text-white transition cursor-pointer"
+                  >
+                    <span className="text-[10px] text-violet-300 font-semibold">{ex.tag}:</span>
+                    <span className="truncate max-w-[190px]">{ex.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Search Suggestions Dropdown */}
-        {!voiceNotice && showSuggestions && suggestions.length > 0 && (
+        {!voiceNotice && !showDetectorPanel && showSuggestions && suggestions.length > 0 && (
           <div className="absolute top-full left-0 right-0 mt-1.5 z-50 bg-[#0d0f24]/98 border border-white/15 rounded-2xl shadow-2xl overflow-hidden py-1.5">
             <div className="px-3 py-1 text-[10px] uppercase font-bold text-neutral-400 tracking-wider flex items-center justify-between gap-1.5">
               <span className="flex items-center gap-1.5">
