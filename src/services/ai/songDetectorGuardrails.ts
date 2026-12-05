@@ -342,6 +342,49 @@ export function isEmojiOrStylizedSpamCandidate(title: string, artist: string): b
   return false;
 }
 
+export function isTributeOrImpostorArtist(artist: string, rawQuery = ''): boolean {
+  const a = decodeBasicHtmlEntities(String(artist || '')).trim();
+  const q = String(rawQuery || '').toLowerCase();
+  if (!a) return false;
+  if (
+    /^(?:hello\s+i'?m|hi\s+i'?m|originally\s+performed\s+by|made\s+famous\s+by|tribute\s+to|in\s+the\s+style\s+of|cover(?:ed)?\s+by|sound[\s-]?alike)\b/i.test(
+      a
+    ) &&
+    !q.includes(a.toLowerCase())
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function stripWebsiteWatermarkTags(raw: string): string {
+  return String(raw || '')
+    .replace(/[\[\(]\s*[^\]\)]*\.(?:com|in|net|org|pk|co|io|me|vip|wap|cc)\s*[\]\)]/gi, ' ')
+    .replace(/\b(?:fusionbd|pagalworld|djpunjab|mr[\s-]?jatt|songspk|mp3mad)\.com\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function extractTrackVariantTag(title: string): string {
+  const raw = decodeBasicHtmlEntities(String(title || ''));
+  const t = raw.toLowerCase();
+  const parenTags: string[] = [];
+  const matches = raw.matchAll(/[\(\[]([^)\]]+)[\)\]]/g);
+  for (const m of matches) {
+    parenTags.push(m[1].toLowerCase());
+  }
+  const checkText = parenTags.length > 0 ? parenTags.join(' ') : t;
+  if (/\b(?:reloaded|reprise|recreated|remake)\b/i.test(checkText)) return 'reloaded';
+  if (/\b(?:acoustic|unplugged)\b/i.test(checkText)) return 'acoustic';
+  if (/\b(?:vers[ií]on\s+salsa|salsa(?:\s+version)?|vers[ií]on\s+cumbia|cumbia|merengue|bachata)\b/i.test(checkText)) return 'latin-alt';
+  if (/\b(?:remix|rework|bootleg|club\s*mix|extended\s*mix|vip\s*mix|dj\s+mix)\b/i.test(checkText)) return 'remix';
+  if (/\b(?:slowed|sped\s*up|speed\s*up|reverb|lofi|lo[\s-]?fi|nightcore|8d)\b/i.test(checkText)) return 'lofi-speed';
+  if (/\b(?:karaoke|instrumental)\b/i.test(checkText)) return 'instrumental';
+  if (/\b(?:live|concert)\b/i.test(checkText)) return 'live';
+  if (/\b(?:demo|alternate)\b/i.test(checkText)) return 'demo';
+  return '';
+}
+
 export function normalizeSourceFamily(sourceTag: string): string {
   const s = String(sourceTag || '').toLowerCase();
   if (s.startsWith('ytm')) return 'ytm';
@@ -519,6 +562,7 @@ export interface VerifiedTrackScoreInput {
 
 export function isVerifiedTrackRelevant(input: VerifiedTrackScoreInput): boolean {
   if (isEmojiOrStylizedSpamCandidate(input.trackTitle, input.trackArtist)) return false;
+  if (isTributeOrImpostorArtist(input.trackArtist)) return false;
 
   const coreT = extractCoreTitleStrict(input.trackTitle);
   const lookupT = cleanTitleForLookupStrict(input.trackTitle);

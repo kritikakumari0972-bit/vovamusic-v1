@@ -32,16 +32,76 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android 35 SDK & Accept Licenses
+      - name: Setup Android SDK & Build Tools 35
         run: |
-          SDKMGR="$(command -v sdkmanager || echo "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager")"
-          if [ -x "$SDKMGR" ]; then
-            yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
-            "$SDKMGR" "platforms;android-35" "build-tools;35.0.0"
+          set -e
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          mkdir -p "$SDK_ROOT"
+
+          if [ ! -w "$SDK_ROOT" ]; then
+            echo "Adjusting write permissions on $SDK_ROOT..."
+            sudo chown -R "$(id -u):$(id -g)" "$SDK_ROOT" 2>/dev/null || {
+              SDK_ROOT="$HOME/android-sdk"
+              mkdir -p "$SDK_ROOT"
+            }
           fi
+
+          find_sdkmanager() {
+            for candidate in \
+              "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+              "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager; do
+              if [ -n "$candidate" ] && [ -x "$candidate" ]; then
+                if "$candidate" --sdk_root="$SDK_ROOT" --version >/dev/null 2>&1; then
+                  echo "$candidate"
+                  return 0
+                fi
+              fi
+            done
+            return 1
+          }
+
+          SDKMGR="$(find_sdkmanager || true)"
+          if [ -z "$SDKMGR" ]; then
+            echo "Installing official Android commandlinetools-linux-11076708_latest..."
+            if ! command -v unzip >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
+              sudo apt-get update -qq && sudo apt-get install -y -qq unzip curl
+            fi
+            TMP_ZIP="/tmp/android-cmdline-tools.zip"
+            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o "$TMP_ZIP"
+            rm -rf "$SDK_ROOT/cmdline-tools/tmp" "$SDK_ROOT/cmdline-tools/latest"
+            mkdir -p "$SDK_ROOT/cmdline-tools/tmp"
+            unzip -q -o "$TMP_ZIP" -d "$SDK_ROOT/cmdline-tools/tmp"
+            mv "$SDK_ROOT/cmdline-tools/tmp/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+            rm -rf "$SDK_ROOT/cmdline-tools/tmp" "$TMP_ZIP"
+            chmod +x "$SDK_ROOT/cmdline-tools/latest/bin/"*
+            SDKMGR="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          echo "Using sdkmanager: $SDKMGR (ANDROID_HOME=$SDK_ROOT)"
+          {
+            echo "ANDROID_HOME=$SDK_ROOT"
+            echo "ANDROID_SDK_ROOT=$SDK_ROOT"
+          } >> "$GITHUB_ENV"
+          {
+            echo "$(dirname "$SDKMGR")"
+            echo "$SDK_ROOT/platform-tools"
+          } >> "$GITHUB_PATH"
+
+          yes 2>/dev/null | "$SDKMGR" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
+
+          MISSING_PKGS=""
+          [ -d "$SDK_ROOT/platform-tools" ] || MISSING_PKGS="$MISSING_PKGS platform-tools"
+          [ -d "$SDK_ROOT/platforms/android-35" ] || MISSING_PKGS="$MISSING_PKGS platforms;android-35"
+          [ -d "$SDK_ROOT/build-tools/35.0.0" ] || MISSING_PKGS="$MISSING_PKGS build-tools;35.0.0"
+
+          if [ -n "$MISSING_PKGS" ]; then
+            echo "Installing missing SDK packages:$MISSING_PKGS"
+            # shellcheck disable=SC2086
+            { yes 2>/dev/null || true; } | "$SDKMGR" --sdk_root="$SDK_ROOT" $MISSING_PKGS
+          fi
+
+          mkdir -p android
+          printf 'sdk.dir=%s\n' "$SDK_ROOT" > android/local.properties
 
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4

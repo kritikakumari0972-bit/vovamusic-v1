@@ -12,6 +12,8 @@ import {
   Check,
   RotateCcw,
   Server,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import {
   DEFAULT_APK_API_BASE,
@@ -58,6 +60,7 @@ export const SettingsView: React.FC = () => {
   const [downloadsCount, setDownloadsCount] = useState(0);
   const [activePlateId, setActivePlateId] = useState<ColorPlateId>(() => getStoredColorPlateId());
   const [plateModeFilter, setPlateModeFilter] = useState<'all' | 'dark' | 'light'>('all');
+  const [showAllPlates, setShowAllPlates] = useState(false);
   const [audioQuality, setAudioQuality] = useState<'320' | '160'>(() => {
     try {
       const saved =
@@ -182,30 +185,35 @@ export const SettingsView: React.FC = () => {
         </p>
       </div>
 
-      {/* Color Plates Selector (Changes Entire App Theme, Surfaces, Particles & Accents) */}
+      {/* Color Plates Selector (Compact Strip + Expandable Grid) */}
       <section
         aria-labelledby="color-plates-heading"
-        className="p-6 rounded-3xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-5 shadow-lg"
+        className="p-4 sm:p-5 rounded-3xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-3 shadow-lg"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="min-w-0">
             <h3 id="color-plates-heading" className="font-bold text-sm text-white flex items-center gap-2">
-              <Palette className="w-4 h-4 text-violet-400" />
+              <Palette className="w-4 h-4 text-violet-400 shrink-0" />
               <span>Color Plates</span>
             </h3>
-            <p className="text-[11px] text-neutral-400 mt-0.5">
-              Transforms backgrounds, sidebars, player controls, ambient aura, and accents across every screen
+            <p className="text-[11px] text-neutral-400 mt-0.5 truncate">
+              <span>{visiblePlates.length} themes</span>
+              <span aria-hidden="true"> · </span>
+              <span>Active: </span>
+              <span className="font-semibold text-neutral-200">
+                {COLOR_PLATES.find((p) => p.id === activePlateId)?.name || 'Midnight Violet'}
+              </span>
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="flex items-center p-1 rounded-xl bg-white/5 border border-white/10">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center p-0.5 rounded-xl bg-white/5 border border-white/10">
               {(['all', 'dark', 'light'] as const).map((mode) => (
                 <button
                   key={mode}
                   type="button"
                   onClick={() => setPlateModeFilter(mode)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold capitalize transition cursor-pointer ${
+                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold capitalize transition cursor-pointer ${
                     plateModeFilter === mode
                       ? 'bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] shadow-sm'
                       : 'text-neutral-400 hover:text-white'
@@ -216,11 +224,21 @@ export const SettingsView: React.FC = () => {
               ))}
             </div>
 
+            <button
+              type="button"
+              onClick={() => setShowAllPlates((v) => !v)}
+              aria-expanded={showAllPlates}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-semibold text-neutral-300 hover:text-white transition cursor-pointer"
+            >
+              <span>{showAllPlates ? 'Compact' : `All (${visiblePlates.length})`}</span>
+              {showAllPlates ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+            </button>
+
             {activePlateId !== DEFAULT_COLOR_PLATE_ID && (
               <button
                 type="button"
                 onClick={() => handleSelectColorPlate(DEFAULT_COLOR_PLATE_ID)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-semibold text-neutral-300 hover:text-white transition cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-semibold text-neutral-300 hover:text-white transition cursor-pointer"
                 title="Reset to Midnight Violet"
               >
                 <RotateCcw className="w-3 h-3" />
@@ -230,7 +248,13 @@ export const SettingsView: React.FC = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div
+          className={
+            showAllPlates
+              ? 'grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2'
+              : 'flex items-stretch gap-2 overflow-x-auto pb-1'
+          }
+        >
           {visiblePlates.map((plate) => {
             const isSelected = activePlateId === plate.id;
             const [bgHex, cardHex, primaryHex, secondaryHex] = plate.swatches;
@@ -240,78 +264,43 @@ export const SettingsView: React.FC = () => {
                 key={plate.id}
                 type="button"
                 aria-pressed={isSelected}
+                title={`${plate.name} (${plate.mode}) — ${plate.subtitle}`}
                 onClick={() => handleSelectColorPlate(plate.id)}
-                className={`group relative text-left rounded-2xl p-3 border transition-all duration-150 cursor-pointer flex flex-col gap-3 min-h-[124px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
+                className={`group relative text-left rounded-xl p-2 border transition-all duration-150 cursor-pointer flex flex-col justify-between gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
+                  showAllPlates ? 'w-full' : 'w-[138px] shrink-0'
+                } ${
                   isSelected
-                    ? 'bg-violet-500/15 border-violet-400 ring-1 ring-violet-400/40 shadow-md'
-                    : 'bg-white/[0.03] hover:bg-white/[0.07] border-[var(--nm-border)] hover:border-[var(--nm-border-strong)] hover:-translate-y-0.5'
+                    ? 'bg-violet-500/15 border-violet-400 ring-1 ring-violet-400/40 shadow-sm'
+                    : 'bg-white/[0.03] hover:bg-white/[0.07] border-[var(--nm-border)] hover:border-[var(--nm-border-strong)]'
                 }`}
               >
-                {/* Live Miniature UI Palette Preview */}
+                {/* Compact 4-tone Preview Bar */}
                 <div
                   aria-hidden="true"
-                  className="w-full h-14 rounded-xl p-2 flex items-center justify-between gap-2 border overflow-hidden relative"
+                  className="w-full h-5 rounded-md overflow-hidden flex border relative"
                   style={{
-                    backgroundColor: bgHex,
                     borderColor: plate.mode === 'light' ? 'rgba(15, 23, 42, 0.14)' : 'rgba(255, 255, 255, 0.12)',
                   }}
                 >
-                  <div
-                    className="h-full w-3 rounded-md shrink-0"
-                    style={{ backgroundColor: cardHex }}
-                  />
-                  <div
-                    className="flex-1 h-full rounded-lg p-1.5 flex flex-col justify-between"
-                    style={{ backgroundColor: cardHex }}
-                  >
-                    <div className="flex items-center gap-1">
-                      <span
-                        className="h-2 w-7 rounded-full"
-                        style={{ backgroundColor: primaryHex }}
-                      />
-                      <span
-                        className="h-2 w-3 rounded-full"
-                        style={{ backgroundColor: secondaryHex }}
-                      />
-                    </div>
-                    <div
-                      className="h-1.5 w-full rounded-full opacity-90"
-                      style={{
-                        background: `linear-gradient(90deg, ${primaryHex}, ${secondaryHex})`,
-                      }}
-                    />
-                  </div>
+                  <span className="flex-1 h-full" style={{ backgroundColor: bgHex }} />
+                  <span className="flex-1 h-full" style={{ backgroundColor: cardHex }} />
+                  <span className="flex-1 h-full" style={{ backgroundColor: primaryHex }} />
+                  <span className="flex-1 h-full" style={{ backgroundColor: secondaryHex }} />
 
                   {isSelected && (
                     <span
-                      className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full flex items-center justify-center shadow"
+                      className="absolute inset-y-0.5 right-0.5 w-4 h-4 rounded-full flex items-center justify-center shadow"
                       style={{ backgroundColor: primaryHex, color: '#ffffff' }}
                     >
-                      <Check className="w-3 h-3 stroke-[2.5]" />
+                      <Check className="w-2.5 h-2.5 stroke-[3]" />
                     </span>
                   )}
                 </div>
 
-                {/* Plate Label & Swatch Strip */}
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-white truncate">{plate.name}</span>
-                    <span className="flex items-center gap-1 shrink-0" aria-hidden="true">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full border border-black/20"
-                        style={{ backgroundColor: primaryHex }}
-                      />
-                      <span
-                        className="w-2.5 h-2.5 rounded-full border border-black/20"
-                        style={{ backgroundColor: secondaryHex }}
-                      />
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-neutral-400 leading-snug line-clamp-2">
-                    <span className="capitalize font-medium text-neutral-300">{plate.mode}</span>
-                    <span aria-hidden="true"> · </span>
-                    <span>{plate.subtitle}</span>
-                  </p>
+                {/* Single-line Plate Name & Mode */}
+                <div className="flex items-center justify-between gap-1.5 min-w-0">
+                  <span className="text-[11px] font-bold text-white truncate">{plate.name}</span>
+                  <span className="text-[10px] text-neutral-400 capitalize shrink-0">{plate.mode}</span>
                 </div>
               </button>
             );

@@ -15,15 +15,15 @@ describe('Color Plates Registry & Theme Applier', () => {
   });
 
   it('provides distinct dark and light color plates with complete surface and accent definitions', () => {
-    expect(COLOR_PLATES.length).toBeGreaterThanOrEqual(8);
+    expect(COLOR_PLATES.length).toBeGreaterThanOrEqual(20);
 
     const ids = new Set(COLOR_PLATES.map((p) => p.id));
     expect(ids.size).toBe(COLOR_PLATES.length);
 
     const darkPlates = COLOR_PLATES.filter((p) => p.mode === 'dark');
     const lightPlates = COLOR_PLATES.filter((p) => p.mode === 'light');
-    expect(darkPlates.length).toBeGreaterThanOrEqual(5);
-    expect(lightPlates.length).toBeGreaterThanOrEqual(2);
+    expect(darkPlates.length).toBeGreaterThanOrEqual(16);
+    expect(lightPlates.length).toBeGreaterThanOrEqual(4);
 
     for (const plate of COLOR_PLATES) {
       expect(plate.swatches).toHaveLength(4);

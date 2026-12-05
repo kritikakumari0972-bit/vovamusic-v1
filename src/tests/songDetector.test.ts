@@ -2,6 +2,9 @@ import { describe, it, expect } from 'vitest';
 import {
   measureLyricMatchQualityStrict,
   isEmojiOrStylizedSpamCandidate,
+  isTributeOrImpostorArtist,
+  stripWebsiteWatermarkTags,
+  extractTrackVariantTag,
   normalizeSourceFamily,
   hasGroundedQueryRelationship,
   isQualifiedDetectionWinner,
@@ -342,5 +345,32 @@ We found love in a hopeless place
         targetArtist: 'The Weeknd',
       })
     ).toBe(true);
+  });
+
+  it('8. Rejects tribute impostor artists, strips site watermarks, and separates studio originals from acoustic/reloaded/salsa variants', () => {
+    expect(isTributeOrImpostorArtist("Hello I'm Adele")).toBe(true);
+    expect(isTributeOrImpostorArtist('Originally Performed By Lata Mangeshkar')).toBe(true);
+    expect(isTributeOrImpostorArtist('Adele')).toBe(false);
+    expect(isTributeOrImpostorArtist('Pritam, Arijit Singh')).toBe(false);
+
+    expect(
+      isVerifiedTrackRelevant({
+        trackTitle: 'Someone Like You',
+        trackArtist: "Hello I'm Adele",
+        rawScore: 3400,
+        targetTitle: 'Someone Like You',
+        targetArtist: 'Adele',
+      })
+    ).toBe(false);
+
+    expect(stripWebsiteWatermarkTags('Pritam, Mohit Chauhan [FusionBD.Com]')).toBe('Pritam, Mohit Chauhan');
+    expect(stripWebsiteWatermarkTags('Alka Yagnik (PagalWorld.com)')).toBe('Alka Yagnik');
+
+    expect(extractTrackVariantTag('Pasoori')).toBe('');
+    expect(extractTrackVariantTag('Pasoori (Acoustic)')).toBe('acoustic');
+    expect(extractTrackVariantTag('Tum Se Hi (Reloaded) (From "Sadak 2")')).toBe('reloaded');
+    expect(extractTrackVariantTag('Despacito (Versión Salsa)')).toBe('latin-alt');
+    expect(extractTrackVariantTag('Channa Mereya (Lo-Fi Mix)')).toBe('lofi-speed');
+    expect(extractTrackVariantTag('Tum Hi Ho (DJ Remix)')).toBe('remix');
   });
 });
