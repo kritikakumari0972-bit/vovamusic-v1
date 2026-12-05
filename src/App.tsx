@@ -1,5 +1,6 @@
-import { useState, useRef } from 'react';
-import { PlayerProvider } from './services/player/playerContext';
+import { useState, useRef, useEffect } from 'react';
+import { PlayerProvider, usePlayer } from './services/player/playerContext';
+import { initCapacitorNativeBridge } from './utils/capacitorBridge';
 import { Sidebar, ActiveNavTab } from './components/layout/Sidebar';
 import { MobileNav } from './components/layout/MobileNav';
 import { Header } from './components/layout/Header';
@@ -37,6 +38,76 @@ function AppContent() {
   const [selectedArtist, setSelectedArtist] = useState<string | null>(null);
   const [selectedAlbum, setSelectedAlbum] = useState<Album | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
+  const {
+    showFullPlayer,
+    setShowFullPlayer,
+    showLyricsModal,
+    setShowLyricsModal,
+    showEqualizerModal,
+    setShowEqualizerModal,
+    showQueueDrawer,
+    setShowQueueDrawer,
+  } = usePlayer();
+
+  const backStateRef = useRef({
+    showEqualizerModal,
+    showLyricsModal,
+    showQueueDrawer,
+    showFullPlayer,
+    selectedArtist,
+    selectedAlbum,
+    selectedPlaylist,
+    activeTab,
+  });
+  backStateRef.current = {
+    showEqualizerModal,
+    showLyricsModal,
+    showQueueDrawer,
+    showFullPlayer,
+    selectedArtist,
+    selectedAlbum,
+    selectedPlaylist,
+    activeTab,
+  };
+
+  useEffect(() => {
+    return initCapacitorNativeBridge(() => {
+      const s = backStateRef.current;
+      if (s.showEqualizerModal) {
+        setShowEqualizerModal(false);
+        return true;
+      }
+      if (s.showLyricsModal) {
+        setShowLyricsModal(false);
+        return true;
+      }
+      if (s.showQueueDrawer) {
+        setShowQueueDrawer(false);
+        return true;
+      }
+      if (s.showFullPlayer) {
+        setShowFullPlayer(false);
+        return true;
+      }
+      if (s.selectedArtist) {
+        setSelectedArtist(null);
+        return true;
+      }
+      if (s.selectedAlbum) {
+        setSelectedAlbum(null);
+        return true;
+      }
+      if (s.selectedPlaylist) {
+        setSelectedPlaylist(null);
+        return true;
+      }
+      if (s.activeTab !== 'home') {
+        setActiveTab('home');
+        return true;
+      }
+      return false;
+    });
+  }, [setShowEqualizerModal, setShowLyricsModal, setShowQueueDrawer, setShowFullPlayer]);
 
   const scrollMainTop = () => {
     mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' });

@@ -3,8 +3,10 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { initColorPlate } from './services/theme/colorPlates';
+import { installNativeApiBridge } from './utils/apiBase';
 
 if (typeof window !== 'undefined') {
+  installNativeApiBridge();
   initColorPlate();
   try {
     if ('serviceWorker' in navigator) {

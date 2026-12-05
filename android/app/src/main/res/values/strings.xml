@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">NovaMusic</string>
+    <string name="title_activity_main">NovaMusic</string>
+    <string name="package_name">com.novamusic.app</string>
+    <string name="custom_url_scheme">com.novamusic.app</string>
+</resources>

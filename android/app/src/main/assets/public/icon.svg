@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="novaBg" x1="48" y1="32" x2="464" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#19133d"/>
+      <stop offset="55%" stop-color="#0e0b24"/>
+      <stop offset="100%" stop-color="#080716"/>
+    </linearGradient>
+    <linearGradient id="novaAccent" x1="96" y1="96" x2="416" y2="416" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22d3ee"/>
+      <stop offset="52%" stop-color="#818cf8"/>
+      <stop offset="100%" stop-color="#e879f9"/>
+    </linearGradient>
+    <radialGradient id="novaCoreGlow" cx="50%" cy="46%" r="54%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.32"/>
+      <stop offset="65%" stop-color="#8b5cf6" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#080716" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="128" fill="url(#novaBg)"/>
+  <rect x="6" y="6" width="500" height="500" rx="122" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="8"/>
+  <circle cx="256" cy="256" r="208" fill="url(#novaCoreGlow)"/>
+
+  <circle
+    cx="256"
+    cy="256"
+    r="172"
+    fill="none"
+    stroke="url(#novaAccent)"
+    stroke-width="14"
+    stroke-linecap="round"
+    stroke-dasharray="380 110 190 110"
+    stroke-opacity="0.85"
+  />
+
+  <rect x="140" y="216" width="28" height="80" rx="14" fill="url(#novaAccent)" opacity="0.85"/>
+  <rect x="188" y="160" width="28" height="192" rx="14" fill="url(#novaAccent)"/>
+  <rect x="242" y="116" width="28" height="280" rx="14" fill="#ffffff"/>
+  <rect x="296" y="168" width="28" height="176" rx="14" fill="url(#novaAccent)"/>
+  <rect x="344" y="212" width="28" height="88" rx="14" fill="url(#novaAccent)" opacity="0.85"/>
+
+  <path
+    d="M360 112L368.8 139.2L396 148L368.8 156.8L360 184L351.2 156.8L324 148L351.2 139.2L360 112Z"
+    fill="#67e8f9"
+  />
+</svg>

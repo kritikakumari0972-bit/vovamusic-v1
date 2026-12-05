@@ -42,6 +42,7 @@ import { WavyProgressBar } from './WavyProgressBar';
 import { RealYouTubeVideoPlayer } from './RealYouTubeVideoPlayer';
 import { SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
 import { LiveBeatVisualizer } from '../common/LiveBeatVisualizer';
+import { resolveApiUrl } from '../../utils/apiBase';
 
 const SPEED_OPTIONS = [0.75, 1.0, 1.25, 1.5];
 
@@ -208,7 +209,7 @@ export const FullPlayerModal: React.FC = () => {
   const hasNativeVideo = Boolean(
     currentTrack?.videoUrl &&
       (currentTrack.videoUrl.startsWith('blob:') ||
-        (/\.mp4(\?|$)/i.test(currentTrack.videoUrl) && !currentTrack.videoUrl.startsWith('/api/stream/video')))
+        (/\.mp4(\?|$)/i.test(currentTrack.videoUrl) && !currentTrack.videoUrl.includes('/api/stream/video')))
   );
 
   // When playing a local blob MP4 or direct MP4 video in Video Mode, suspend <audio> and let <video> own sound + timeline
@@ -544,7 +545,7 @@ export const FullPlayerModal: React.FC = () => {
                   <video
                     ref={nativeVideoRef}
                     key={currentTrack.videoUrl}
-                    src={currentTrack.videoUrl}
+                    src={resolveApiUrl(currentTrack.videoUrl || '')}
                     autoPlay={isPlaying}
                     muted={isMuted}
                     playsInline

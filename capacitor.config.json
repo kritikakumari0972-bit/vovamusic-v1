@@ -1,0 +1,22 @@
+{
+  "appId": "com.novamusic.app",
+  "appName": "NovaMusic",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https",
+    "allowNavigation": ["*"]
+  },
+  "android": {
+    "allowMixedContent": true,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#090a10",
+      "overlaysWebView": false
+    }
+  }
+}

@@ -11,7 +11,15 @@ import {
   Palette,
   Check,
   RotateCcw,
+  Server,
 } from 'lucide-react';
+import {
+  DEFAULT_APK_API_BASE,
+  getApiBaseUrl,
+  getCustomApiBaseUrl,
+  isNativeMobileRuntime,
+  setCustomApiBaseUrl,
+} from '../../utils/apiBase';
 import { dbService } from '../../services/storage/indexedDbService';
 import { PWAInstallButton } from '../layout/PWAInstallButton';
 import { usePlayer } from '../../services/player/playerContext';
@@ -72,6 +80,9 @@ export const SettingsView: React.FC = () => {
   });
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetNotice, setResetNotice] = useState<string | null>(null);
+  const isNativeMobile = isNativeMobileRuntime();
+  const [serverUrlInput, setServerUrlInput] = useState<string>(() => getCustomApiBaseUrl() || getApiBaseUrl() || DEFAULT_APK_API_BASE);
+  const [serverNotice, setServerNotice] = useState<string | null>(null);
 
   useEffect(() => {
     const syncPlate = (ev: Event) => {
@@ -576,6 +587,57 @@ export const SettingsView: React.FC = () => {
           NovaMusic is fully PWA-compliant with standalone display mode, background service worker caching, and offline IndexedDB support. You can install it on Android, iOS, Windows, macOS, or ChromeOS for a full native music streaming experience.
         </p>
       </div>
+
+      {/* Android APK Streaming Server Connection */}
+      {isNativeMobile && (
+        <div className="p-6 rounded-3xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-sm text-white flex items-center gap-2">
+              <Server className="w-4 h-4 text-violet-400" />
+              <span>Android Streaming Server</span>
+            </h3>
+          </div>
+          <p className="text-xs text-neutral-300 leading-relaxed">
+            Configure the NovaMusic backend server URL used for search, lyrics, and audio/video streaming.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="url"
+              value={serverUrlInput}
+              onChange={(e) => setServerUrlInput(e.target.value)}
+              placeholder={DEFAULT_APK_API_BASE}
+              className="flex-1 px-3.5 py-2 rounded-xl bg-black/30 border border-white/10 text-xs text-white focus:outline-none focus:border-violet-400"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const saved = setCustomApiBaseUrl(serverUrlInput);
+                setServerUrlInput(saved || DEFAULT_APK_API_BASE);
+                setServerNotice(saved ? 'Server URL updated.' : 'Reset to default cloud server.');
+                setTimeout(() => setServerNotice(null), 3500);
+              }}
+              className="nm-keep-white px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold transition cursor-pointer"
+            >
+              Save Server
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCustomApiBaseUrl('');
+                setServerUrlInput(DEFAULT_APK_API_BASE);
+                setServerNotice('Restored default NovaMusic cloud server.');
+                setTimeout(() => setServerNotice(null), 3500);
+              }}
+              className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-neutral-300 text-xs font-semibold transition cursor-pointer"
+            >
+              Default
+            </button>
+          </div>
+          {serverNotice && (
+            <p className="text-xs text-emerald-400 font-medium">{serverNotice}</p>
+          )}
+        </div>
+      )}
 
       {/* Storage & IndexedDB Management */}
       <div className="p-6 rounded-3xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-4">

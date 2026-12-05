@@ -18,6 +18,7 @@ import {
   savePersistedCrossfadeSeconds,
   shouldTriggerAutoCrossfade,
 } from './crossfadeUtils';
+import { resolveApiUrl } from '../../utils/apiBase';
 
 export interface ExternalVideoController {
   play: () => void;
@@ -440,7 +441,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       chosen = `/api/stream/audio?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}`;
       if (saavnTrackId) chosen += `&saavnId=${encodeURIComponent(saavnTrackId)}`;
     }
-    return chosen;
+    return resolveApiUrl(chosen);
   };
 
   // Hydrate recent listening memory on mount so even fresh sessions respect real user history & favorites
@@ -1020,7 +1021,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 : userInterestUpcomingRef.current[0];
             if (upcomingTrack) {
               const nextStreamUrl = resolveTrackAudioStreamUrl(upcomingTrack);
-              if (nextStreamUrl && nextStreamUrl.startsWith('/api/stream/audio')) {
+              if (nextStreamUrl && nextStreamUrl.includes('/api/stream/audio')) {
                 fetch(nextStreamUrl, {
                   headers: { Range: 'bytes=0-32767' },
                   signal: AbortSignal.timeout(8000),
@@ -1126,7 +1127,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
             let retryUrl = `/api/stream/audio?title=${encodeURIComponent(cur.title)}&artist=${encodeURIComponent(cur.artist)}`;
             if (saavnId) retryUrl += `&saavnId=${encodeURIComponent(saavnId)}`;
-            audio.src = retryUrl;
+            audio.src = resolveApiUrl(retryUrl);
             audio.playbackRate = playbackSpeedRef.current;
             audio.defaultPlaybackRate = playbackSpeedRef.current;
             audio.play().catch(() => {
@@ -1406,6 +1407,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         chosenStreamUrl += `&saavnId=${encodeURIComponent(saavnTrackId)}`;
       }
     }
+    chosenStreamUrl = resolveApiUrl(chosenStreamUrl);
 
     const bestSource = candidateSource || track.availableSources[0] || null;
     setActiveSource(
@@ -2118,10 +2120,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const switchPlaybackSource = (source: PlaybackSource) => {
     if (!audioElementRef.current || !source.streamUrl) return;
     errorRetryCountRef.current = 0;
-    const proxiedUrl =
+    const proxiedUrl = resolveApiUrl(
       source.streamUrl.startsWith('http') && currentTrackRef.current
         ? `/api/stream/audio?title=${encodeURIComponent(currentTrackRef.current.title)}&artist=${encodeURIComponent(currentTrackRef.current.artist)}&streamUrl=${encodeURIComponent(source.streamUrl)}`
-        : source.streamUrl;
+        : source.streamUrl
+    );
     setActiveSource({ ...source, streamUrl: proxiedUrl });
     const audio = audioElementRef.current;
     const prevTime = audio.currentTime || 0;
@@ -2177,6 +2180,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (artworkParam && artworkParam.startsWith('http') && !downloadTargetUrl.includes('artworkUrl=')) {
       downloadTargetUrl += `&artworkUrl=${encodeURIComponent(artworkParam)}`;
     }
+    downloadTargetUrl = resolveApiUrl(downloadTargetUrl);
 
     setDownloadProgressMap((prev) => ({
       ...prev,

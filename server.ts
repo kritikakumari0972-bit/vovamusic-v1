@@ -53,6 +53,21 @@ const isProd = process.env.NODE_ENV === 'production';
 
 app.use(express.json({ limit: '12mb' }));
 
+// Allow Capacitor Android APK WebView and cross-origin mobile clients to access /api endpoints & media ranges
+app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+  const origin = req.headers.origin;
+  res.setHeader('Access-Control-Allow-Origin', origin || '*');
+  res.setHeader('Vary', 'Origin');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS, HEAD');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Range, Accept, X-Requested-With');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, Content-Disposition');
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+  next();
+});
+
 // Initialize Gemini AI Client for AI Music Search & Detecting System
 const geminiApiKey = process.env.GEMINI_API_KEY || '';
 const ai = geminiApiKey
