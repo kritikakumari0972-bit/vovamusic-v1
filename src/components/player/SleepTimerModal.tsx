@@ -59,7 +59,7 @@ export const SleepTimerModal: React.FC<SleepTimerModalProps> = ({ onClose }) => 
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm rounded-3xl bg-[#121320] border border-white/10 shadow-2xl p-6 text-white space-y-5"
+        className="w-full max-w-sm rounded-3xl bg-[var(--nm-surface-modal)] border border-[var(--nm-border-strong)] shadow-2xl p-6 text-white space-y-5"
       >
         {/* Header */}
         <div className="flex items-center justify-between">

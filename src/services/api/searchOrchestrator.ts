@@ -4,20 +4,40 @@ import { SaavnAdapter } from './saavnAdapter';
 import { AudiusAdapter } from './audiusAdapter';
 import { MatchingEngine } from './matchingEngine';
 import { RankingEngine } from './rankingEngine';
-import { normalizeArtworkUrl } from '../../utils/artworkHelper';
+import {
+  normalizeArtworkUrl,
+  isPlaylistOrCompilationAlbum,
+  isCompilationArtworkUrl,
+} from '../../utils/artworkHelper';
 
 export interface ComprehensiveSearchResults {
   intent: SearchIntent;
   artists: Artist[];
   albums: Album[];
   tracks: Track[];
+  aiResult?: AiDetectionResult | null;
 }
 
 const GENERIC_LABEL_REGEX =
-  /\b(t[\s-]?series|sony music|zee music|saregama|yrf|yash raj|tips official|speed records|eros now|vevo|universal music|warner music|atlantic records|columbia records|super cassettes|private limited|pvt\.?\s*ltd\.?|various artists|unknown artist|official artist|nova music|revere records|white hill|geet mp3|goldmines|des[iy] melodies)\b|\b\w+\s+(?:records|creations?|entertainment|films|productions?|music company)\b/i;
+  /\b(t[\s-]?series|sony music|zee music|saregama|yrf|yash raj|tips official|speed records|eros now|vevo|universal music|warner music|atlantic records|columbia records|super cassettes|private limited|pvt\.?\s*ltd\.?|various artists|unknown artist|official artist|nova music|revere records|white hill|geet mp3|goldmines|des[iy] melodies|shemaroo|btunes|set india|malik al|music video)\b|\b\w+\s+(?:records|creations?|entertainment|films|productions?|music company)\b/i;
 
 const MOVIE_TITLE_NOISE_REGEX =
-  /^(?:bhediya|brahmastra|aashiqui\s*2|dil\s*se|stree\s*2|jawan|pathaan|animal|kabir\s*singh|shershaah|rockstar|yeh\s*jawaani\s*hai\s*deewani|tamasha|ae\s*dil\s*hai\s*mushkil|kapoor\s*&\s*sons)$/i;
+  /^(?:bhediya|brahmastra|aashiqui\s*2|dil\s*se|stree\s*2|jawan|pathaan|animal|kabir\s*singh|shershaah|rockstar|yeh\s*jawaani\s*hai\s*deewani|tamasha|ae\s*dil\s*hai\s*mushkil|adhm|kapoor\s*&\s*sons|jab\s*we\s*met|blackmail|sadak\s*2)$/i;
+
+const INTACT_DUO_SPLIT_PATTERNS: Array<{ re: RegExp; canonical: string }> = [
+  { re: /\bvishal\s*(?:&|and|-)\s*shekhar\b/gi, canonical: 'Vishal-Shekhar' },
+  { re: /\bsachin\s*(?:&|and|-)\s*jigar\b/gi, canonical: 'Sachin-Jigar' },
+  { re: /\bsachet\s*(?:&|and|-)\s*parampara\b/gi, canonical: 'Sachet-Parampara' },
+  { re: /\bnadeem\s*(?:&|and|-)\s*shravan\b/gi, canonical: 'Nadeem-Shravan' },
+  { re: /\bjatin\s*(?:&|and|-)\s*lalit\b/gi, canonical: 'Jatin-Lalit' },
+  { re: /\bajay\s*(?:&|and|-)\s*atul\b/gi, canonical: 'Ajay-Atul' },
+  { re: /\bshankar\s*[-]?\s*ehsaan\s*[-]?\s*loy\b/gi, canonical: 'Shankar-Ehsaan-Loy' },
+  { re: /\bkalyanji\s*(?:&|and|-)\s*anandji\b/gi, canonical: 'Kalyanji-Anandji' },
+  { re: /\blaxmikant\s*(?:&|and|-)\s*pyarelal\b/gi, canonical: 'Laxmikant-Pyarelal' },
+  { re: /\bsalim\s*(?:&|and|-)\s*sulaiman\b/gi, canonical: 'Salim-Sulaiman' },
+  { re: /\bmeet\s+bros\b/gi, canonical: 'Meet Bros' },
+  { re: /\bnikhil\s*(?:&|and|-)\s*vinay\b/gi, canonical: 'Nikhil-Vinay' },
+];
 
 const ARTIST_INTENT_CUE_REGEX =
   /^(?:all\s+|best\s+of\s+|top\s+|latest\s+|popular\s+|hit\s+|hits\s+(?:of|by)\s+|songs?\s+(?:of|by)\s+|tracks?\s+(?:of|by)\s+|music\s+(?:of|by)\s+)+/i;
@@ -56,15 +76,40 @@ export class SearchOrchestrator {
    */
   public static splitArtistCredits(artistField?: string): string[] {
     if (!artistField || typeof artistField !== 'string') return [];
-    const cleaned = artistField
+    let working = artistField
       .replace(/\(feat\.?[^)]+\)/gi, ' ')
-      .replace(/\[feat\.?[^\]]+\]/gi, ' ')
-      .replace(/\b(feat\.?|ft\.?|featuring|with)\b/gi, ',');
+      .replace(/\[feat\.?[^\]]+\]/gi, ' ');
 
-    return cleaned
+    const placeholders: Array<{ token: string; value: string }> = [];
+    INTACT_DUO_SPLIT_PATTERNS.forEach((duo, idx) => {
+      if (duo.re.test(working)) {
+        const token = `__DUO_${idx}__`;
+        working = working.replace(duo.re, token);
+        placeholders.push({ token, value: duo.canonical });
+      }
+    });
+
+    const parts = working
+      .replace(/\b(feat\.?|ft\.?|featuring|with)\b/gi, ',')
       .split(/[,;&\/]+|\s+\bx\b\s+/i)
-      .map((name) => name.replace(/\s+/g, ' ').trim())
-      .filter((name) => name.length >= 2 && !GENERIC_LABEL_REGEX.test(name));
+      .map((name) => {
+        let restored = name.replace(/\s+/g, ' ').trim();
+        for (const p of placeholders) {
+          if (restored.includes(p.token)) {
+            restored = restored.replace(new RegExp(p.token, 'g'), p.value);
+          }
+        }
+        return restored.replace(/^[\s.,;:|/\\-]+|[\s.,;:|/\\-]+$/g, '').trim();
+      })
+      .filter((name) => name.length >= 2 && !GENERIC_LABEL_REGEX.test(name) && !MOVIE_TITLE_NOISE_REGEX.test(name));
+
+    const seen = new Set<string>();
+    return parts.filter((p) => {
+      const k = p.toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
   }
 
   /**
@@ -176,7 +221,7 @@ export class SearchOrchestrator {
     for (let i = 0; i < aiArtistNames.length; i++) {
       for (const credit of this.splitArtistCredits(aiArtistNames[i])) {
         upsertArtist(
-          { name: credit, verified: true, genre: 'Detected Artist' },
+          { name: credit, verified: true, genre: 'Artist' },
           i === 0 ? 1200 : 650
         );
       }
@@ -461,9 +506,10 @@ export class SearchOrchestrator {
     const looksLikeLyricOrPrompt =
       !options?.skipAiDetect &&
       !intent.isCategorySearch &&
-      (wordCount >= 3 ||
+      (/^https?:\/\//i.test(trimmed) ||
+        wordCount >= 3 ||
         /^(lyrics?:|what song|who sings|find song|song where|song that)/i.test(trimmed) ||
-        /\b(lyrics?|movie|film|ost|theme|gaana|song about|sung by)\b/i.test(trimmed));
+        /\b(lyrics?|movie|film|season|ost|theme|gaana|song about|sung by)\b/i.test(trimmed));
 
     // 1. Query unified catalog search + merged AI song detection seamlessly
     try {
@@ -483,7 +529,12 @@ export class SearchOrchestrator {
       if (resSettled.status === 'fulfilled' && resSettled.value.ok) {
         const data = await resSettled.value.json();
         artists = data.artists || [];
-        albums = data.albums || [];
+        albums = (data.albums || []).filter(
+          (alb: Album) =>
+            alb?.title &&
+            !isPlaylistOrCompilationAlbum(alb.title, alb.artist, undefined, trimmed) &&
+            !isCompilationArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl)
+        );
         rawTracks = data.tracks || [];
 
         if (data.correctedQuery) {
@@ -519,8 +570,13 @@ export class SearchOrchestrator {
         aiResult = await this.detectWithAi(trimmed, signal);
       }
 
+      const aiHasValidMatch = Boolean(
+        aiResult?.success &&
+          aiResult?.verifiedTrack &&
+          (aiResult?.aiDetection?.confidencePercent || 0) >= 75
+      );
       const aiArtistNames: string[] = [];
-      if (aiResult?.success) {
+      if (aiHasValidMatch && aiResult) {
         const aiTracks: Track[] = [];
         if (aiResult.verifiedTrack) aiTracks.push(aiResult.verifiedTrack);
         if (Array.isArray(aiResult.relatedTracks)) aiTracks.push(...aiResult.relatedTracks);
@@ -532,22 +588,48 @@ export class SearchOrchestrator {
           aiArtistNames.push(...aiResult.aiDetection.featuredArtists);
         }
 
-        if (!intent.correctedQuery && aiResult.aiDetection?.canonicalTitle) {
-          const detectedLabel = aiResult.aiDetection.canonicalArtist
-            ? `${aiResult.aiDetection.canonicalTitle} ${aiResult.aiDetection.canonicalArtist}`
-            : aiResult.aiDetection.canonicalTitle;
-          if (detectedLabel.toLowerCase() !== trimmed.toLowerCase()) {
-            intent.correctedQuery = detectedLabel;
+        if (!intent.correctedQuery && aiResult.aiDetection?.canonicalTitle && aiResult.aiDetection?.detectedFromMode !== 'catalog' && aiResult.aiDetection?.detectedFromMode !== 'movie') {
+          const titleAlreadyInQuery = MatchingEngine.phraseTokenCoverage(trimmed, aiResult.aiDetection.canonicalTitle) >= 0.72;
+          if (!titleAlreadyInQuery || aiResult.aiDetection?.detectedFromMode === 'typo') {
+            const detectedLabel = aiResult.aiDetection.canonicalArtist
+              ? `${aiResult.aiDetection.canonicalTitle} ${aiResult.aiDetection.canonicalArtist}`
+              : aiResult.aiDetection.canonicalTitle;
+            if (detectedLabel.toLowerCase() !== trimmed.toLowerCase()) {
+              intent.correctedQuery = detectedLabel;
+            }
           }
         }
 
         // Merge verified AI detection tracks at top priority alongside catalog matches
-        rawTracks = [...aiTracks, ...rawTracks];
+        const mode = aiResult.aiDetection?.detectedFromMode;
+        const detTitle = aiResult.aiDetection?.canonicalTitle || '';
+        const coreDetTitle = detTitle ? MatchingEngine.extractCoreTitle(detTitle) : '';
+        const shouldFilterUnrelatedRaw =
+          detTitle &&
+          mode !== 'movie' &&
+          (mode === 'lyrics' || mode === 'clue' || mode === 'url') &&
+          aiTracks.length > 0;
+        const filteredRaw = shouldFilterUnrelatedRaw
+          ? rawTracks.filter((tr) => {
+              const coreTrTitle = MatchingEngine.extractCoreTitle(tr.title);
+              return (
+                (coreDetTitle &&
+                  coreTrTitle &&
+                  (coreTrTitle === coreDetTitle ||
+                    MatchingEngine.phraseTokenCoverage(coreDetTitle, coreTrTitle) >= 0.55)) ||
+                MatchingEngine.phraseTokenCoverage(detTitle, tr.title) >= 0.55
+              );
+            })
+          : rawTracks;
+        rawTracks = [...aiTracks, ...filteredRaw];
       }
 
-      const effectiveQuery = aiResult?.success && aiResult.aiDetection?.searchKeywords
-        ? aiResult.aiDetection.searchKeywords
-        : trimmed;
+      const effectiveQuery =
+        aiHasValidMatch &&
+        aiResult?.aiDetection?.detectedFromMode !== 'movie' &&
+        aiResult?.aiDetection?.searchKeywords
+          ? aiResult.aiDetection.searchKeywords
+          : trimmed;
       const mergedTracks = MatchingEngine.deduplicateAndMerge(rawTracks, effectiveQuery);
       const rankedTracks = RankingEngine.rank(mergedTracks, intent, effectiveQuery);
       const finalTracks = rankedTracks.length > 0 ? rankedTracks : rawTracks;
@@ -565,6 +647,7 @@ export class SearchOrchestrator {
         artists: artistDetection.artists,
         albums,
         tracks: finalTracks,
+        aiResult,
       };
     } catch (e) {
       console.warn('Backend search failed, activating client fallback:', e);
@@ -656,12 +739,16 @@ export interface AiDetectionResult {
     releaseYear?: string;
     language?: string;
     genre?: string;
+    heardLyrics?: string;
+    matchedLyricSnippet?: string;
+    detectedFromMode?: 'lyrics' | 'url' | 'clue' | 'movie' | 'catalog' | 'voice' | 'typo';
     confidencePercent: number;
     explanation: string;
     searchKeywords: string;
     similarRecommended?: Array<{ title: string; artist: string; reason?: string }>;
-  };
+  } | null;
   verifiedTrack: Track | null;
   relatedTracks: Track[];
   provider: string;
+  error?: string;
 }

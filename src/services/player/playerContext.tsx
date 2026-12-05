@@ -12,6 +12,12 @@ import {
   audioEqualizerEngine,
   EqPresetId,
 } from './audioEqualizerEngine';
+import {
+  computeEqualPowerGains,
+  loadPersistedCrossfadeSeconds,
+  savePersistedCrossfadeSeconds,
+  shouldTriggerAutoCrossfade,
+} from './crossfadeUtils';
 
 export interface ExternalVideoController {
   play: () => void;
@@ -77,12 +83,14 @@ interface PlayerContextType {
   isOfflinePlayback: boolean;
   sleepTimerRemaining: number | null;
   playbackSpeed: number;
+  crossfadeSeconds: number;
   userInterestCluster: string | null;
   userInterestUpcoming: Track[];
 
   // Actions
   setSleepTimer: (minutes: number | 'end_of_track' | null) => void;
   setPlaybackSpeed: (speed: number) => void;
+  setCrossfadeSeconds: (seconds: number) => void;
   seekBy: (deltaSeconds: number) => void;
   dismissPlaybackError: () => void;
   playTrack: (track: Track, newQueue?: Track[], source?: 'search' | 'queue' | 'autoplay' | 'default') => Promise<void>;
@@ -229,11 +237,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Downloads tracking
   const [downloadProgressMap, setDownloadProgressMap] = useState<Record<string, DownloadProgress>>({});
 
-  // Sleep Timer & Speed state
+  // Sleep Timer, Speed & Crossfade state
   const [sleepTimerRemaining, setSleepTimerRemaining] = useState<number | null>(null);
   const sleepTimerEndRef = useRef<number | null>(null);
   const [playbackSpeed, setPlaybackSpeedState] = useState<number>(1.0);
   const playbackSpeedRef = useRef<number>(1.0);
+  const [crossfadeSeconds, setCrossfadeSecondsState] = useState<number>(() =>
+    loadPersistedCrossfadeSeconds()
+  );
+  const crossfadeSecondsRef = useRef<number>(crossfadeSeconds);
+  crossfadeSecondsRef.current = crossfadeSeconds;
 
   const audioElementRef = useRef<HTMLAudioElement | null>(null);
   const activeBlobUrlRef = useRef<string | null>(null);
@@ -243,6 +256,25 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const autoplaySkipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const audioSuspendedForVideoRef = useRef(false);
   const externalVideoControllerRef = useRef<ExternalVideoController | null>(null);
+
+  const crossfadeTriggeredForSessionRef = useRef(false);
+  const mountFreshAudioRef = useRef<((skipOldTeardown?: boolean) => HTMLAudioElement) | null>(null);
+  const detachCurrentListenersRef = useRef<(() => void) | null>(null);
+  const outgoingFadeStateRef = useRef<{
+    audio: HTMLAudioElement;
+    blobUrl: string | null;
+    eqCleanup: (() => void) | null;
+    timer: ReturnType<typeof setInterval> | null;
+    startVolumeFactor: number;
+    startMs: number;
+    durationMs: number;
+  } | null>(null);
+  const incomingFadeStateRef = useRef<{
+    audio: HTMLAudioElement;
+    timer: ReturnType<typeof setInterval> | null;
+    startMs: number | null;
+    durationMs: number;
+  } | null>(null);
 
   const activeVideoIdRef = useRef<string | null>(activeVideoId);
   activeVideoIdRef.current = activeVideoId;
@@ -796,7 +828,149 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     currentTrackRef.current = currentTrack;
   }, [currentTrack]);
 
-  const nextTrackRef = useRef<() => void>(() => {});
+  const stopOutgoingCrossfade = useCallback(() => {
+    const st = outgoingFadeStateRef.current;
+    if (!st) return;
+    outgoingFadeStateRef.current = null;
+    if (st.timer) {
+      clearInterval(st.timer);
+    }
+    try {
+      st.audio.pause();
+      st.audio.removeAttribute('src');
+      st.audio.load();
+    } catch {}
+    if (st.blobUrl) {
+      try {
+        URL.revokeObjectURL(st.blobUrl);
+      } catch {}
+    }
+    if (st.eqCleanup) {
+      try {
+        st.eqCleanup();
+      } catch {}
+    }
+  }, []);
+
+  const stopIncomingCrossfade = useCallback((restoreFullVolume = true) => {
+    const st = incomingFadeStateRef.current;
+    if (!st) return;
+    incomingFadeStateRef.current = null;
+    if (st.timer) {
+      clearInterval(st.timer);
+    }
+    if (restoreFullVolume && audioElementRef.current === st.audio) {
+      st.audio.volume = isMutedRef.current ? 0 : volumeRef.current;
+    }
+  }, []);
+
+  const startIncomingFadeRampIfPending = useCallback((audio: HTMLAudioElement) => {
+    const st = incomingFadeStateRef.current;
+    if (!st || st.audio !== audio || st.startMs !== null) return;
+    st.startMs = performance.now();
+    st.timer = setInterval(() => {
+      const cur = incomingFadeStateRef.current;
+      if (!cur || cur.audio !== audio || audioElementRef.current !== audio || cur.startMs === null) {
+        if (cur?.timer) clearInterval(cur.timer);
+        return;
+      }
+      if (audio.paused || audioSuspendedForVideoRef.current) {
+        stopIncomingCrossfade(true);
+        return;
+      }
+      const elapsed = performance.now() - cur.startMs;
+      const progress = Math.min(1, Math.max(0, elapsed / cur.durationMs));
+      const { incomingGain } = computeEqualPowerGains(progress);
+      const masterVol = isMutedRef.current ? 0 : volumeRef.current;
+      audio.volume = Math.max(0, Math.min(1, masterVol * incomingGain));
+      if (progress >= 1) {
+        stopIncomingCrossfade(true);
+      }
+    }, 25);
+  }, [stopIncomingCrossfade]);
+
+  const beginDualDeckCrossfade = useCallback(
+    (fadeDurationMs: number): boolean => {
+      stopOutgoingCrossfade();
+      stopIncomingCrossfade(false);
+
+      const oldAudio = audioElementRef.current;
+      if (
+        fadeDurationMs < 300 ||
+        !oldAudio ||
+        oldAudio.paused ||
+        audioSuspendedForVideoRef.current ||
+        externalVideoControllerRef.current ||
+        !(oldAudio.currentSrc || oldAudio.src) ||
+        oldAudio.currentTime <= 0.25 ||
+        oldAudio.readyState < 2 ||
+        !mountFreshAudioRef.current
+      ) {
+        return false;
+      }
+
+      const oldBlobUrl = activeBlobUrlRef.current;
+      activeBlobUrlRef.current = null;
+
+      if (detachCurrentListenersRef.current) {
+        detachCurrentListenersRef.current();
+        detachCurrentListenersRef.current = null;
+      }
+
+      const eqCleanup = audioEqualizerEngine.detachCurrentGraphForCrossfade();
+      const newAudio = mountFreshAudioRef.current(true);
+
+      const currentMaster = isMutedRef.current ? 0 : volumeRef.current;
+      const startVolumeFactor =
+        currentMaster > 0.01 ? Math.max(0.05, Math.min(1, oldAudio.volume / currentMaster)) : 1;
+
+      const fadeStartMs = performance.now();
+      const outTimer = setInterval(() => {
+        const cur = outgoingFadeStateRef.current;
+        if (!cur || cur.audio !== oldAudio) {
+          clearInterval(outTimer);
+          return;
+        }
+        const elapsed = performance.now() - cur.startMs;
+        const progress = Math.min(1, Math.max(0, elapsed / cur.durationMs));
+        const { outgoingGain } = computeEqualPowerGains(progress);
+        const masterVol = isMutedRef.current ? 0 : volumeRef.current;
+        try {
+          oldAudio.volume = Math.max(
+            0,
+            Math.min(1, masterVol * cur.startVolumeFactor * outgoingGain)
+          );
+        } catch {}
+
+        if (progress >= 1 || oldAudio.ended || oldAudio.paused) {
+          stopOutgoingCrossfade();
+        }
+      }, 25);
+
+      outgoingFadeStateRef.current = {
+        audio: oldAudio,
+        blobUrl: oldBlobUrl,
+        eqCleanup,
+        timer: outTimer,
+        startVolumeFactor,
+        startMs: fadeStartMs,
+        durationMs: fadeDurationMs,
+      };
+
+      newAudio.volume = 0;
+      incomingFadeStateRef.current = {
+        audio: newAudio,
+        timer: null,
+        startMs: null,
+        durationMs: fadeDurationMs,
+      };
+
+      return true;
+    },
+    [stopIncomingCrossfade, stopOutgoingCrossfade]
+  );
+
+  const nextTrackRef = useRef<(options?: { crossfadeMs?: number }) => void>(() => {});
   const previousTrackRef = useRef<() => void>(() => {});
   const togglePlayPauseRef = useRef<() => void>(() => {});
   const seekToRef = useRef<(seconds: number) => void>(() => {});
@@ -805,8 +979,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     let cleanupCurrentAudio: (() => void) | null = null;
 
-    const mountNativeAudio = (): HTMLAudioElement => {
-      if (cleanupCurrentAudio) {
+    const mountNativeAudio = (skipOldTeardown = false): HTMLAudioElement => {
+      if (!skipOldTeardown && cleanupCurrentAudio) {
         cleanupCurrentAudio();
         cleanupCurrentAudio = null;
       }
@@ -855,6 +1029,29 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
           }
         }
+
+        // Seamless automatic crossfade before track end when Crossfade is enabled in Settings
+        const autoCf = shouldTriggerAutoCrossfade({
+          currentTime: curPos,
+          duration: audio.duration || 0,
+          playbackSpeed: playbackSpeedRef.current,
+          crossfadeSeconds: crossfadeSecondsRef.current,
+          repeatMode: repeatModeRef.current,
+          isPaused: audio.paused,
+          alreadyTriggered: crossfadeTriggeredForSessionRef.current,
+          isVideoSuspended: audioSuspendedForVideoRef.current,
+        });
+        if (autoCf.trigger) {
+          const hasNextTarget =
+            (queueRef.current.length > 0 &&
+              (queueIndexRef.current + 1 < queueRef.current.length ||
+                (repeatModeRef.current === 'all' && queueRef.current.length > 1))) ||
+            userInterestUpcomingRef.current.length > 0;
+          if (hasNextTarget) {
+            crossfadeTriggeredForSessionRef.current = true;
+            nextTrackRef.current({ crossfadeMs: autoCf.fadeDurationMs });
+          }
+        }
       };
 
       const handleDurationChange = () => {
@@ -881,6 +1078,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const handleError = () => {
         if (isStale() || audioSuspendedForVideoRef.current) return;
         console.warn('Audio element error:', audio.error);
+        stopIncomingCrossfade(true);
         setIsBuffering(false);
         setIsPlaying(false);
 
@@ -955,6 +1153,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const handlePause = () => {
         if (isStale() || audioSuspendedForVideoRef.current) return;
+        stopOutgoingCrossfade();
+        stopIncomingCrossfade(true);
         setIsPlaying(false);
         setIsBuffering(false);
       };
@@ -968,6 +1168,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (isStale() || audioSuspendedForVideoRef.current) return;
         errorRetryCountRef.current = 0;
         consecutiveAutoplayErrorsRef.current = 0;
+        startIncomingFadeRampIfPending(audio);
         setIsBuffering(false);
         setIsPlaying(true);
       };
@@ -987,7 +1188,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       audio.addEventListener('playing', handlePlaying);
       audio.addEventListener('canplay', handleCanPlay);
 
-      cleanupCurrentAudio = () => {
+      const detachListeners = () => {
         audio.removeEventListener('timeupdate', handleTimeUpdate);
         audio.removeEventListener('durationchange', handleDurationChange);
         audio.removeEventListener('ended', handleEnded);
@@ -997,6 +1198,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         audio.removeEventListener('waiting', handleWaiting);
         audio.removeEventListener('playing', handlePlaying);
         audio.removeEventListener('canplay', handleCanPlay);
+      };
+
+      detachCurrentListenersRef.current = detachListeners;
+
+      cleanupCurrentAudio = () => {
+        detachListeners();
         audio.pause();
         audio.removeAttribute('src');
         try {
@@ -1006,6 +1213,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       return audio;
     };
+
+    mountFreshAudioRef.current = mountNativeAudio;
 
     const restorePureNativeAudio = (preservePlayback = true) => {
       const prev = audioElementRef.current;
@@ -1047,6 +1256,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     return () => {
       audioEqualizerEngine.setNativeRestoreHandler(null);
+      mountFreshAudioRef.current = null;
+      detachCurrentListenersRef.current = null;
+      stopOutgoingCrossfade();
+      stopIncomingCrossfade(false);
       if (errorRetryTimerRef.current) {
         clearTimeout(errorRetryTimerRef.current);
         errorRetryTimerRef.current = null;
@@ -1064,19 +1277,34 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         activeBlobUrlRef.current = null;
       }
     };
-  }, []);
+  }, [startIncomingFadeRampIfPending, stopIncomingCrossfade, stopOutgoingCrossfade]);
 
 
   // Handle Play Track
-  const playTrack = async (track: Track, newQueue?: Track[], source: 'search' | 'queue' | 'autoplay' | 'default' = 'default') => {
+  const playTrack = async (
+    track: Track,
+    newQueue?: Track[],
+    source: 'search' | 'queue' | 'autoplay' | 'default' = 'default',
+    options?: { crossfadeMs?: number }
+  ) => {
     if (!audioElementRef.current) return;
     if (source !== 'autoplay' && currentTrackRef.current && currentTrackRef.current.id !== track.id) {
       recordListenOutcome('manual_switch');
     }
+    const configuredCrossfadeMs =
+      crossfadeSecondsRef.current > 0
+        ? Math.min(1800, Math.max(600, Math.round(crossfadeSecondsRef.current * 450)))
+        : 0;
+    const requestedCrossfadeMs =
+      typeof options?.crossfadeMs === 'number' ? options.crossfadeMs : configuredCrossfadeMs;
+
     maxPlaybackPositionRef.current = 0;
     prewarmedTrackIdRef.current = '';
-    // Restore clean native <audio> seamlessly at track transition when user returned to Flat / OFF
-    audioEqualizerEngine.restoreNativeIfFlatOnTrackChange();
+    crossfadeTriggeredForSessionRef.current = false;
+    if (requestedCrossfadeMs <= 0) {
+      // Restore clean native <audio> seamlessly at track transition when user returned to Flat / OFF
+      audioEqualizerEngine.restoreNativeIfFlatOnTrackChange();
+    }
     if (errorRetryTimerRef.current) {
       clearTimeout(errorRetryTimerRef.current);
       errorRetryTimerRef.current = null;
@@ -1118,7 +1346,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const downloaded = await dbService.getDownloadByTrackId(track.id);
     if (downloaded) {
       if (playbackSessionIdRef.current !== sessionId) return;
-      playDownloadedItem(downloaded);
+      playDownloadedItem(downloaded, { crossfadeMs: requestedCrossfadeMs, preserveSession: true });
       if (source === 'search') {
         queueRef.current = [track];
         queueIndexRef.current = 0;
@@ -1277,23 +1505,27 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setIsVideoResolving(false);
     }
 
-    // Set audio src and play
+    // Set audio src and play (with dual-deck equal-power crossfade when enabled)
+    const didCrossfade = beginDualDeckCrossfade(requestedCrossfadeMs);
     const audio = audioElementRef.current;
-    if (activeBlobUrlRef.current) {
+    if (!audio) return;
+    if (!didCrossfade && activeBlobUrlRef.current) {
       URL.revokeObjectURL(activeBlobUrlRef.current);
       activeBlobUrlRef.current = null;
     }
 
     setIsBuffering(true);
     audioEqualizerEngine.resumeIfNeeded();
-    try {
-      audio.pause();
-      audio.currentTime = 0;
-    } catch {}
+    if (!didCrossfade) {
+      try {
+        audio.pause();
+        audio.currentTime = 0;
+      } catch {}
+    }
     audio.src = chosenStreamUrl;
     audio.playbackRate = playbackSpeedRef.current;
     audio.defaultPlaybackRate = playbackSpeedRef.current;
-    audio.volume = isMutedRef.current ? 0 : volumeRef.current;
+    audio.volume = didCrossfade ? 0 : (isMutedRef.current ? 0 : volumeRef.current);
 
     try {
       await audio.play();
@@ -1302,6 +1534,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         dbService.addHistory(track).catch(() => {});
       }
     } catch (err: any) {
+      stopIncomingCrossfade(true);
       if (err?.name === 'AbortError' || playbackSessionIdRef.current !== sessionId) {
         // Track was quickly superseded by another track selection - expected behavior
         return;
@@ -1330,14 +1563,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   // Play a locally downloaded item from Blob (supports both offline MP3 and offline 1080p MP4)
-  const playDownloadedItem = (item: DownloadedItem) => {
+  const playDownloadedItem = (
+    item: DownloadedItem,
+    options?: { crossfadeMs?: number; preserveSession?: boolean }
+  ) => {
     if (!audioElementRef.current) return;
     if (errorRetryTimerRef.current) {
       clearTimeout(errorRetryTimerRef.current);
       errorRetryTimerRef.current = null;
     }
     errorRetryCountRef.current = 0;
-    playbackSessionIdRef.current += 1;
+    crossfadeTriggeredForSessionRef.current = false;
+    if (!options?.preserveSession) {
+      playbackSessionIdRef.current += 1;
+    }
     audioSuspendedForVideoRef.current = false;
     externalVideoControllerRef.current = null;
 
@@ -1347,7 +1586,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setIsVideoResolving(false);
     setActiveVideoId(null);
 
-    if (activeBlobUrlRef.current) {
+    const configuredFadeMs =
+      crossfadeSecondsRef.current > 0
+        ? Math.min(1800, Math.max(600, Math.round(crossfadeSecondsRef.current * 450)))
+        : 0;
+    const requestedFadeMs =
+      typeof options?.crossfadeMs === 'number' ? options.crossfadeMs : configuredFadeMs;
+    const didCrossfade = !item.isVideo && beginDualDeckCrossfade(requestedFadeMs);
+
+    if (!didCrossfade && activeBlobUrlRef.current) {
       URL.revokeObjectURL(activeBlobUrlRef.current);
     }
 
@@ -1390,11 +1637,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     const audio = audioElementRef.current;
+    if (!audio) return;
     audio.src = blobUrl;
     audio.playbackRate = playbackSpeedRef.current;
     audio.defaultPlaybackRate = playbackSpeedRef.current;
-    audio.volume = isMutedRef.current ? 0 : volumeRef.current;
+    audio.volume = didCrossfade ? 0 : (isMutedRef.current ? 0 : volumeRef.current);
     audio.play().catch((err) => {
+      stopIncomingCrossfade(true);
       if (err?.name !== 'AbortError') console.warn('Audio play error:', err);
     });
     setIsPlaying(true);
@@ -1409,6 +1658,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return;
       }
       audioSuspendedForVideoRef.current = suspended;
+      if (suspended) {
+        stopOutgoingCrossfade();
+        stopIncomingCrossfade(true);
+      }
       if (!audio) return;
 
       if (suspended) {
@@ -1525,36 +1778,49 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
+  const setCrossfadeSeconds = (seconds: number) => {
+    const saved = savePersistedCrossfadeSeconds(seconds);
+    crossfadeSecondsRef.current = saved;
+    setCrossfadeSecondsState(saved);
+    if (saved <= 0) {
+      stopOutgoingCrossfade();
+      stopIncomingCrossfade(true);
+    }
+  };
+
   const dismissPlaybackError = () => {
     setPlaybackError(null);
   };
 
   const setVolumeLevel = (newVol: number) => {
     const val = Math.max(0, Math.min(1, newVol));
+    volumeRef.current = val;
     setVolume(val);
     if (externalVideoControllerRef.current) {
       externalVideoControllerRef.current.setVolume(val, isMuted);
     }
-    if (audioElementRef.current) {
+    if (audioElementRef.current && !incomingFadeStateRef.current) {
       audioElementRef.current.volume = isMuted ? 0 : val;
     }
   };
 
   const toggleMute = () => {
     const nextMuted = !isMuted;
+    isMutedRef.current = nextMuted;
     setIsMuted(nextMuted);
     if (externalVideoControllerRef.current) {
       externalVideoControllerRef.current.setVolume(volume, nextMuted);
     }
-    if (audioElementRef.current) {
+    if (audioElementRef.current && !incomingFadeStateRef.current) {
       audioElementRef.current.volume = nextMuted ? 0 : volume;
     }
   };
 
-  const nextTrack = async () => {
+  const nextTrack = async (options?: { crossfadeMs?: number }) => {
     recordListenOutcome('manual_switch');
     const curQueue = queueRef.current;
     const curIdx = queueIndexRef.current;
+    const cfOpt = options?.crossfadeMs !== undefined ? { crossfadeMs: options.crossfadeMs } : undefined;
 
     // 1. Advance deterministically in the visible Up Next queue order
     if (curQueue.length > 0) {
@@ -1562,14 +1828,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (nextIdx < curQueue.length) {
         queueIndexRef.current = nextIdx;
         setQueueIndex(nextIdx);
-        playTrack(curQueue[nextIdx], undefined, 'queue');
+        playTrack(curQueue[nextIdx], undefined, 'queue', cfOpt);
         return;
       }
 
       if (repeatModeRef.current === 'all' && curQueue.length > 1) {
         queueIndexRef.current = 0;
         setQueueIndex(0);
-        playTrack(curQueue[0], undefined, 'queue');
+        playTrack(curQueue[0], undefined, 'queue', cfOpt);
         return;
       }
     }
@@ -1584,7 +1850,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (nextSong) {
         userInterestUpcomingRef.current = remaining;
         setUserInterestUpcoming(remaining);
-        playTrack(nextSong, undefined, 'autoplay');
+        playTrack(nextSong, undefined, 'autoplay', cfOpt);
         if (remaining.length <= 4) {
           fetchUserInterestTracks(nextSong, { append: true });
         }
@@ -1624,7 +1890,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             if (nextSong) {
               userInterestUpcomingRef.current = remaining;
               setUserInterestUpcoming(remaining);
-              playTrack(nextSong, undefined, 'autoplay');
+              playTrack(nextSong, undefined, 'autoplay', cfOpt);
               return;
             }
           }
@@ -2498,10 +2764,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isOfflinePlayback,
         sleepTimerRemaining,
         playbackSpeed,
+        crossfadeSeconds,
         userInterestCluster,
         userInterestUpcoming,
         setSleepTimer,
         setPlaybackSpeed,
+        setCrossfadeSeconds,
         seekBy,
         dismissPlaybackError,
         playTrack,
@@ -2520,7 +2788,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         resetEq,
         setShowEqualizerModal,
         toggleMute,
-        nextTrack,
+        nextTrack: () => nextTrack(),
         previousTrack,
         toggleShuffle,
         cycleRepeatMode,

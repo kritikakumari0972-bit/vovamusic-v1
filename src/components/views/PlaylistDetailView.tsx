@@ -321,7 +321,7 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
 
       {/* Inline Real Song Finder & Adder */}
       {showAddSongsPanel && (
-        <div className="rounded-2xl bg-[#0e1022] border border-white/10 p-4 sm:p-5 space-y-4">
+        <div className="rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] p-4 sm:p-5 space-y-4">
           <div className="flex items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-bold text-white">Add Songs to "{livePlaylist.title}"</h3>

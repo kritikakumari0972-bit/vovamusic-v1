@@ -378,12 +378,17 @@ export const LyricsModal: React.FC = () => {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-2xl h-[84vh] rounded-3xl bg-[#090a14] border border-white/12 shadow-2xl flex flex-col overflow-hidden"
+        className="relative w-full max-w-2xl h-[84vh] rounded-3xl bg-[var(--nm-surface-modal)] border border-[var(--nm-border-strong)] shadow-2xl flex flex-col overflow-hidden"
       >
-        {/* Lightweight Ambient Color Backdrop (Zero blur-3xl flicker) */}
+        {/* Lightweight Ambient Color Backdrop */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_24%_18%,rgba(124,58,237,0.22),transparent_58%),radial-gradient(ellipse_at_78%_82%,rgba(34,211,238,0.14),transparent_56%)]" />
-          <div className="absolute inset-0 bg-gradient-to-b from-[#070810]/70 via-transparent to-[#070810]/85" />
+          <div
+            className="absolute inset-0 opacity-35"
+            style={{
+              background:
+                'radial-gradient(ellipse at 24% 18%, var(--nm-accent-glow), transparent 58%), radial-gradient(ellipse at 78% 82%, var(--nm-secondary-glow), transparent 56%)',
+            }}
+          />
         </div>
 
         {/* Clean Session Header */}

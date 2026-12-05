@@ -1,5 +1,6 @@
 import { Track, SearchIntent } from '../../types/music';
 import { MatchingEngine } from './matchingEngine';
+import { isCompilationArtworkUrl, isPlaylistOrCompilationAlbum } from '../../utils/artworkHelper';
 
 export class RankingEngine {
   /**
@@ -25,8 +26,8 @@ export class RankingEngine {
       }),
     }));
 
-    // Filter out junk/zero relevance tracks (unless query was empty or very short)
-    const validScored = scoredTracks.filter((item) => item.score > 0);
+    // Filter out actual junk tracks, keeping legitimate catalog/soundtrack hits intact
+    const validScored = scoredTracks.filter((item) => item.score > -500);
     const candidateList = validScored.length > 0 ? validScored : scoredTracks;
 
     return candidateList.sort((a, b) => b.score - a.score).map((item) => item.track);
@@ -58,6 +59,24 @@ export class RankingEngine {
     // Severe penalty for detected junk, karaoke, instrumental, nightcore, 9d, bootleg, or amateur versions
     if (MatchingEngine.isJunkTrack(track.title, track.artist, rawNormalized, track.album)) {
       return -1000;
+    }
+
+    const isCompRelease =
+      isPlaylistOrCompilationAlbum(track.album, track.artist, track.title, rawNormalized) ||
+      isCompilationArtworkUrl(track.highResArtworkUrl || track.artworkUrl);
+    if (isCompRelease) {
+      score -= 1200;
+    } else if (
+      track.album &&
+      /\b(?:apple\s+music\s+live:?|rock\s+montreal|live\s+(?:at|in|from)|in\s+concert|t[\s-]*series\s+acoustics|the\s+unwind\s+mix|covers?\s+at\s+work|revisited)\b/i.test(track.album)
+    ) {
+      score -= 900;
+    } else if (track.album) {
+      score += 180;
+      const fromMatch = track.title.match(/[\(\[]\s*from\s+["']([^"']+)["']\s*[\)\]]/i);
+      if (fromMatch && track.album.toLowerCase().includes(fromMatch[1].toLowerCase().trim())) {
+        score += 220;
+      }
     }
 
     if (intent.isCategorySearch) {
@@ -161,8 +180,15 @@ export class RankingEngine {
         }
       }
 
-      // Penalize soundalikes when user asked for Title + Artist (extra tokens present) and artist doesn't match
-      if (unmatchedQueryTokens > 0 && queryTokens.length >= 2 && !hasArtistInQuery && matchedTokens < queryTokens.length) {
+      // Movie / Album match boost (so searching only a movie name ranks ALL original movie OST songs high)
+      const albumCov = album ? MatchingEngine.phraseTokenCoverage(cleanNormalized, album) : 0;
+      const isMovieAlbumMatch = Boolean(album && (album === cleanNormalized || albumCov >= 0.72));
+      if (isMovieAlbumMatch) {
+        score += 1350;
+      }
+
+      // Penalize soundalikes when user asked for Title + Artist (extra tokens present) and neither title nor album matches
+      if (unmatchedQueryTokens > 0 && queryTokens.length >= 2 && !hasArtistInQuery && !isMovieAlbumMatch && matchedTokens < queryTokens.length) {
         score -= Math.min(350, unmatchedQueryTokens * 120);
       }
 
@@ -173,8 +199,8 @@ export class RankingEngine {
           score += 420;
         } else if (matchRatio >= 0.6) {
           score += 200;
-        } else if (matchRatio < 0.35 && queryTokens.length >= 3) {
-          score -= 400;
+        } else if (matchRatio < 0.35 && queryTokens.length >= 3 && !isMovieAlbumMatch) {
+          score -= 220;
         }
       }
     }
@@ -255,9 +281,9 @@ export class RankingEngine {
     if (track.playCount && track.playCount > 0) {
       const playBoost = Math.min(420, Math.floor(Math.log10(track.playCount) * 58));
       score += playBoost;
-      // Demote obscure low-play amateur reuploads vs multi-million-play studio hits
-      if (track.playCount < 25000 && uniqueProviders <= 1 && (track.rank || 0) < 250000) {
-        score -= 420;
+      // Slightly demote very low-play obscure uploads vs multi-million-play studio hits without deleting regional classics
+      if (track.playCount < 15000 && uniqueProviders <= 1 && (track.rank || 0) < 150000) {
+        score -= 220;
       }
     }
 

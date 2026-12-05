@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Play,
   Pause,
@@ -24,6 +24,7 @@ import { dbService } from '../../services/storage/indexedDbService';
 import { ActiveNavTab } from '../layout/Sidebar';
 import { getTrackArtwork, generateDistinctiveArtworkUrl, getArtistAvatarUrl, normalizeArtworkUrl } from '../../utils/artworkHelper';
 import { MatchingEngine } from '../../services/api/matchingEngine';
+import { SearchOrchestrator } from '../../services/api/searchOrchestrator';
 import { SonicFetchingAnimation, SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
 
 import bannerVioletMainImg from '../../assets/images/anime_couple_violet_1795010896657.jpg';
@@ -170,14 +171,14 @@ const HomeTrackCard: React.FC<HomeTrackCardProps> = React.memo(({
   return (
     <div
       onClick={() => (isCurrent ? togglePlayPause() : playTrack(track, queue))}
-      className={`group relative rounded-2xl bg-[#0c0e22]/90 border p-2.5 transition-all duration-200 cursor-pointer hover:-translate-y-0.5 ${
+      className={`group relative rounded-2xl border p-2.5 transition-all duration-200 cursor-pointer hover:-translate-y-0.5 ${
         isCurrent
-          ? 'border-cyan-400/60 bg-[#121636] shadow-lg shadow-cyan-950/30'
-          : `border-white/8 hover:bg-[#121530] ${accentBorderClass}`
+          ? 'border-cyan-400/60 bg-[var(--nm-surface-card-active)] shadow-lg'
+          : `bg-[var(--nm-surface-card)] border-[var(--nm-border)] hover:bg-[var(--nm-surface-card-hover)] ${accentBorderClass}`
       }`}
     >
       {/* Square Cover Artwork */}
-      <div className="relative aspect-square w-full rounded-xl overflow-hidden mb-2.5 bg-neutral-900">
+      <div className="nm-keep-dark relative aspect-square w-full rounded-xl overflow-hidden mb-2.5 bg-neutral-900">
         <img
           src={artworkSrc}
           alt={track.title}
@@ -388,6 +389,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const [trendingTracks, setTrendingTracks] = useState<Track[]>([]);
   const [featuredArtists, setFeaturedArtists] = useState<HomeFeaturedArtist[]>([]);
+  const [hydratedPortraits, setHydratedPortraits] = useState<Record<string, { imageUrl: string; fanCount?: number }>>({});
+  const attemptedPortraitsRef = useRef<Set<string>>(new Set());
   const [showAllHomeArtists, setShowAllHomeArtists] = useState(false);
   const [activeBannerIdx, setActiveBannerIdx] = useState(0);
 
@@ -546,16 +549,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const showMoods = activeFilter === 'all' || activeFilter === 'moods';
 
   const homeArtists = useMemo(() => {
-    const LABEL_IGNORE = /^(various artists?|t-?series|zee music|sony music|saregama|tips|yrf|speed records|soundtrack|unknown artist)$/i;
+    const LABEL_IGNORE =
+      /^(?:various artists?|t[\s-]?series|zee music|sony music|saregama|tips|yrf|speed records|soundtrack|unknown artist|official artist|shemaroo|btunes|set india|malik al|music video|jab we met|blackmail|adhm|sadak 2|rockstar|aashiqui 2|brahmastra|kabir singh)$/i;
+    const LABEL_SUB_IGNORE = /\b(?:records|entertainment|productions?|films|creations?|music company|official video|music video)\b/i;
     const byKey = new Map<string, HomeFeaturedArtist>();
 
     for (const art of featuredArtists) {
       const k = art.name.toLowerCase().replace(/[^a-z0-9]/g, '');
-      if (!k || LABEL_IGNORE.test(art.name.trim())) continue;
+      const cleanName = art.name.trim();
+      if (!k || LABEL_IGNORE.test(cleanName) || LABEL_SUB_IGNORE.test(cleanName)) continue;
       if (!byKey.has(k)) {
+        const hydrated = hydratedPortraits[cleanName.toLowerCase()];
         byKey.set(k, {
           ...art,
-          imageUrl: normalizeArtworkUrl(art.imageUrl),
+          imageUrl: normalizeArtworkUrl(art.imageUrl) || normalizeArtworkUrl(hydrated?.imageUrl) || '',
+          fanCount: art.fanCount || hydrated?.fanCount,
         });
       }
     }
@@ -566,19 +574,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
       region: 'national' | 'international' | 'moods'
     ) => {
       for (const t of tracks) {
-        const names = String(t.artist || '')
-          .split(/,|&|\bfeat\.?\b|\bft\.?\b|\bx\b|\bwith\b/i)
-          .map((s) => s.trim())
-          .filter((s) => s.length >= 2 && s.length <= 40 && !LABEL_IGNORE.test(s));
+        const names = SearchOrchestrator.splitArtistCredits(t.artist)
+          .filter((s) => s.length >= 2 && s.length <= 40 && !LABEL_IGNORE.test(s) && !LABEL_SUB_IGNORE.test(s));
         for (const n of names) {
           const k = n.toLowerCase().replace(/[^a-z0-9]/g, '');
           if (!k || byKey.has(k)) continue;
+          const hydrated = hydratedPortraits[n.toLowerCase()];
           byKey.set(k, {
             id: `track-artist-${k}`,
             name: n,
-            imageUrl: '',
+            imageUrl: normalizeArtworkUrl(hydrated?.imageUrl) || '',
             genre: genreLabel,
             region,
+            fanCount: hydrated?.fanCount,
             popularTrack: t.title,
             verified: true,
           });
@@ -607,6 +615,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     return [...matching, ...rest];
   }, [
     featuredArtists,
+    hydratedPortraits,
     activeFilter,
     trendingTracks,
     nationalBolly,
@@ -624,6 +633,48 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const displayedHomeArtists = showAllHomeArtists ? homeArtists.slice(0, 18) : homeArtists.slice(0, 12);
 
+  // Batch-hydrate any visible Home artists missing verified portraits via 4-source waterfall endpoint
+  useEffect(() => {
+    const missing = homeArtists
+      .slice(0, 18)
+      .filter((a) => !normalizeArtworkUrl(a.imageUrl) && !attemptedPortraitsRef.current.has(a.name.toLowerCase()))
+      .map((a) => a.name);
+    if (missing.length === 0) return;
+
+    for (const n of missing) {
+      attemptedPortraitsRef.current.add(n.toLowerCase());
+    }
+
+    let cancelled = false;
+    fetch('/api/artist/portraits', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ names: missing }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.portraits) return;
+        const updates: Record<string, { imageUrl: string; fanCount?: number }> = {};
+        for (const [rawName, val] of Object.entries<any>(data.portraits)) {
+          const cleanImg = normalizeArtworkUrl(val?.imageUrl);
+          if (cleanImg) {
+            updates[rawName.toLowerCase()] = {
+              imageUrl: cleanImg,
+              fanCount: val?.fanCount,
+            };
+          }
+        }
+        if (Object.keys(updates).length > 0) {
+          setHydratedPortraits((prev) => ({ ...prev, ...updates }));
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [homeArtists]);
+
   const scrollToSection = (id: string) => {
     const el = document.getElementById(id);
     if (el) {
@@ -635,7 +686,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
     <div className="space-y-8 pb-28 md:pb-24 select-none">
       {/* 1. Smooth Anime Dark Violet Hero Banner */}
       <section aria-label="Featured spotlight banner">
-        <div className="relative rounded-3xl overflow-hidden min-h-[290px] sm:min-h-[340px] lg:min-h-[375px] border border-violet-400/22 shadow-[0_24px_60px_rgba(7,3,20,0.85)] bg-[#060311] flex items-center p-7 sm:p-10 lg:p-12">
+        <div
+          className="nm-keep-dark relative rounded-3xl overflow-hidden min-h-[290px] sm:min-h-[340px] lg:min-h-[375px] border border-violet-400/25 shadow-2xl flex items-center p-7 sm:p-10 lg:p-12"
+          style={{ backgroundColor: 'var(--nm-hero-bg)' }}
+        >
           {/* Smooth GPU-Only Crossfading Anime Backdrops (Rotates every 7.5s) */}
           {ANIME_HERO_BANNERS.map((banner, idx) => (
             <img
@@ -652,20 +706,33 @@ export const HomeView: React.FC<HomeViewProps> = ({
             />
           ))}
 
-          {/* Static Lightweight Ambient Violet Glow */}
+          {/* Static Lightweight Ambient Plate Glow */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_24%_30%,rgba(139,92,246,0.28),transparent_58%),radial-gradient(ellipse_at_82%_24%,rgba(192,132,252,0.18),transparent_55%)]"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(ellipse at 24% 30%, var(--nm-accent-glow), transparent 58%), radial-gradient(ellipse at 82% 24%, var(--nm-secondary-glow), transparent 55%)',
+              opacity: 0.55,
+            }}
           />
 
           {/* Clean Directional Contrast Scrim (No backdrop-filter recomputation lag) */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#060311]/92 via-[#090419]/58 via-48% to-transparent"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(90deg, var(--nm-hero-scrim-start) 0%, var(--nm-hero-scrim-mid) 48%, transparent 100%)',
+            }}
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-[#060311]/90 via-[#060311]/40 to-transparent"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-36"
+            style={{
+              background:
+                'linear-gradient(0deg, var(--nm-hero-scrim-start) 0%, var(--nm-hero-scrim-mid) 55%, transparent 100%)',
+            }}
           />
 
           <div className="relative z-10 w-full min-h-[210px] sm:min-h-[245px] lg:min-h-[270px] flex flex-col justify-between gap-6">
@@ -674,7 +741,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <h1 className="text-3xl sm:text-4xl lg:text-[48px] font-extrabold tracking-[-0.03em] text-white leading-[1.06] font-['Plus_Jakarta_Sans'] [text-wrap:balance]">
                   {mainVioletBanner.titleLine1}
                   <br />
-                  <span className="font-editorial-serif italic font-semibold tracking-[-0.015em] bg-gradient-to-r from-violet-100 via-fuchsia-200 to-violet-300 bg-clip-text text-transparent">
+                  <span className="font-editorial-serif italic font-semibold tracking-[-0.015em] text-violet-200 drop-shadow-sm">
                     {mainVioletBanner.titleLine2}
                   </span>
                 </h1>
@@ -736,7 +803,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 }}
                 className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition whitespace-nowrap ${
                   activeFilter === tab.id
-                    ? 'bg-white text-black shadow-sm'
+                    ? 'bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] shadow-sm'
                     : 'bg-white/5 text-neutral-300 hover:bg-white/10 hover:text-white'
                 }`}
               >
@@ -864,7 +931,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   key={`${artist.id}-${idx}`}
                   type="button"
                   onClick={() => onOpenArtist(artist.name)}
-                  className="group p-3.5 rounded-2xl bg-[#0c0e22]/90 hover:bg-[#131736] border border-white/8 hover:border-violet-400/45 transition-all duration-200 cursor-pointer text-center flex flex-col items-center hover:-translate-y-0.5"
+                  className="group p-3.5 rounded-2xl bg-[var(--nm-surface-card)] hover:bg-[var(--nm-surface-card-hover)] border border-[var(--nm-border)] hover:border-violet-400/45 transition-all duration-200 cursor-pointer text-center flex flex-col items-center hover:-translate-y-0.5"
                 >
                   <div className="relative w-20 h-20 sm:w-22 sm:h-22 rounded-full overflow-hidden bg-neutral-900 mb-2.5 border border-white/15 group-hover:border-cyan-400/60 shadow-lg transition-colors">
                     <img

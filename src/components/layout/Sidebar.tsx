@@ -138,7 +138,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <>
       <aside
-        className={`hidden md:flex flex-col shrink-0 h-full bg-[#080516]/94 border-r border-white/8 select-none overflow-hidden transition-[width] duration-200 ease-out ${
+        className={`hidden md:flex flex-col shrink-0 h-full bg-[var(--nm-surface-sidebar)] border-r border-[var(--nm-border)] select-none overflow-hidden transition-[width,background-color] duration-200 ease-out ${
           isCollapsed ? 'w-[76px]' : 'w-[260px]'
         }`}
       >
@@ -207,7 +207,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     isCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-4 py-2.5'
                   } ${
                     isActive
-                      ? 'bg-gradient-to-r from-violet-600 via-indigo-600 to-violet-600 text-white font-bold shadow-[0_0_20px_rgba(124,58,237,0.5)]'
+                      ? 'nm-keep-white bg-gradient-to-r from-violet-600 via-indigo-600 to-violet-600 text-white font-bold shadow-[0_0_20px_var(--nm-active-shadow)]'
                       : 'text-neutral-400 hover:text-white hover:bg-white/5'
                   }`}
                 >
@@ -245,12 +245,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 isCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-4 py-2.5'
               } ${
                 activeTab === 'settings'
-                  ? 'bg-gradient-to-r from-violet-600 via-indigo-600 to-violet-600 text-white font-bold shadow-[0_0_20px_rgba(124,58,237,0.5)]'
+                  ? 'nm-keep-white bg-gradient-to-r from-violet-600 via-indigo-600 to-violet-600 text-white font-bold shadow-[0_0_20px_var(--nm-active-shadow)]'
                   : 'text-neutral-400 hover:text-white hover:bg-white/5'
               }`}
             >
               <div className={`flex items-center ${isCollapsed ? 'justify-center' : 'gap-3.5'}`}>
-                <MoreHorizontal className="w-4 h-4 text-neutral-400 shrink-0" />
+                <MoreHorizontal className={`w-4 h-4 shrink-0 ${activeTab === 'settings' ? 'text-white' : 'text-neutral-400'}`} />
                 {!isCollapsed && <span>Settings</span>}
               </div>
               {!isCollapsed && <ChevronRight className="w-3.5 h-3.5 text-neutral-500" />}
@@ -330,7 +330,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowCreateModal(true)}
-                      className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-bold transition active:scale-[0.98]"
+                      className="nm-keep-white w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-bold transition active:scale-[0.98]"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Create Playlist</span>
@@ -394,7 +394,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <form
             onSubmit={handleCreatePlaylist}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-[#131424] border border-white/15 p-6 shadow-2xl space-y-4"
+            className="w-full max-w-md rounded-2xl bg-[var(--nm-surface-modal)] border border-[var(--nm-border-strong)] p-6 shadow-2xl space-y-4"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-white">Create Playlist</h3>
@@ -446,7 +446,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white shadow-md shadow-violet-950/40 transition"
+                className="nm-keep-white px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white shadow-md transition"
               >
                 Create Playlist
               </button>

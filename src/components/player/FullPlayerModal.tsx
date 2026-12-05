@@ -326,7 +326,7 @@ export const FullPlayerModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-label="Full music player"
-      className="fixed inset-0 z-50 bg-[#05060d] select-none overflow-hidden full-player-reveal"
+      className="nm-keep-dark fixed inset-0 z-50 bg-[#05060d] select-none overflow-hidden full-player-reveal"
     >
       {/* Rich GPU-Cached Blurred Album Artwork Backdrop */}
       <div
@@ -342,7 +342,11 @@ export const FullPlayerModal: React.FC = () => {
           className="w-full h-full object-cover blur-3xl scale-125 opacity-48 saturate-150 transform-gpu"
         />
         <div
-          className="absolute inset-0 bg-[radial-gradient(ellipse_at_24%_26%,rgba(6,182,212,0.18),transparent_58%),radial-gradient(ellipse_at_76%_74%,rgba(168,85,247,0.20),transparent_58%)]"
+          className="absolute inset-0 opacity-60"
+          style={{
+            background:
+              'radial-gradient(ellipse at 24% 26%, var(--nm-secondary-glow), transparent 58%), radial-gradient(ellipse at 76% 74%, var(--nm-accent-glow), transparent 58%)',
+          }}
         />
         <div className="absolute inset-0 bg-gradient-to-b from-[#05060d]/65 via-[#05060d]/50 to-[#05060d]/90" />
       </div>

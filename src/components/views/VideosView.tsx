@@ -417,10 +417,10 @@ export const VideosView: React.FC = () => {
                 <div
                   key={video.id}
                   onClick={handleWatch}
-                  className="group rounded-2xl bg-[#11121e] border border-white/10 hover:border-cyan-500/30 overflow-hidden transition-all p-3 flex flex-col justify-between cursor-pointer"
+                  className="group rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] hover:border-cyan-500/40 overflow-hidden transition-all p-3 flex flex-col justify-between cursor-pointer"
                 >
                   <div>
-                    <div className="relative aspect-video w-full rounded-xl overflow-hidden bg-neutral-900 mb-3">
+                    <div className="nm-keep-dark relative aspect-video w-full rounded-xl overflow-hidden bg-neutral-900 mb-3">
                       <img
                         src={video.thumbnailUrl}
                         alt={video.title}
@@ -600,10 +600,10 @@ export const VideosView: React.FC = () => {
                 <div
                   key={video.videoId}
                   onClick={handleCardClick}
-                  className="group rounded-2xl bg-[#11121e] border border-white/10 hover:border-cyan-500/30 overflow-hidden transition-all p-3 cursor-pointer flex flex-col justify-between"
+                  className="group rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] hover:border-cyan-500/40 overflow-hidden transition-all p-3 cursor-pointer flex flex-col justify-between"
                 >
                   <div>
-                    <div className="relative aspect-video w-full rounded-xl overflow-hidden bg-neutral-900 mb-3">
+                    <div className="nm-keep-dark relative aspect-video w-full rounded-xl overflow-hidden bg-neutral-900 mb-3">
                       <img
                         src={thumb}
                         alt={video.title}

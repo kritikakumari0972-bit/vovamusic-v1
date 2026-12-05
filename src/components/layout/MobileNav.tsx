@@ -34,7 +34,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
   ];
 
   return (
-    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#0d0e17]/97 border-t border-white/10 px-1 py-1.5 flex items-center justify-around">
+    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--nm-surface-mobile-nav)] border-t border-[var(--nm-border)] px-1 py-1.5 flex items-center justify-around transition-colors duration-200">
       {tabs.map((tab) => {
         const Icon = tab.icon;
         const isActive = activeTab === tab.id;
@@ -50,7 +50,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
             <div className="relative">
               <Icon className="w-5 h-5" />
               {tab.count !== undefined && (
-                <span className="absolute -top-1 -right-2 w-3.5 h-3.5 rounded-full bg-violet-600 text-white text-[9px] font-extrabold flex items-center justify-center tabular-nums">
+                <span className="nm-keep-white absolute -top-1 -right-2 w-3.5 h-3.5 rounded-full bg-violet-600 text-white text-[9px] font-extrabold flex items-center justify-center tabular-nums">
                   {tab.count}
                 </span>
               )}

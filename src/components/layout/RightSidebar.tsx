@@ -18,7 +18,14 @@ import {
 import { usePlayer, usePlayerTime } from '../../services/player/playerContext';
 import { dbService } from '../../services/storage/indexedDbService';
 import { Track } from '../../types/music';
-import { getTrackArtwork, generateDistinctiveArtworkUrl, getArtistAvatarUrl, normalizeArtworkUrl } from '../../utils/artworkHelper';
+import {
+  getTrackArtwork,
+  generateDistinctiveArtworkUrl,
+  getArtistAvatarUrl,
+  normalizeArtworkUrl,
+  isPlaylistOrCompilationAlbum,
+  isCompilationArtworkUrl,
+} from '../../utils/artworkHelper';
 import { MatchingEngine } from '../../services/api/matchingEngine';
 import { LiveBeatVisualizer } from '../common/LiveBeatVisualizer';
 import { EQ_PRESETS } from '../../services/player/audioEqualizerEngine';
@@ -173,7 +180,14 @@ export const RightSidebar: React.FC = () => {
   const uniqueAlbums = useMemo(() => {
     const map = new Map<string, Track>();
     for (const t of topChartsTracks) {
-      const albumKey = (t.album || t.title).toLowerCase().trim();
+      if (
+        !t.album ||
+        isPlaylistOrCompilationAlbum(t.album, t.artist, t.title) ||
+        isCompilationArtworkUrl(t.highResArtworkUrl || t.artworkUrl)
+      ) {
+        continue;
+      }
+      const albumKey = t.album.toLowerCase().trim();
       if (!map.has(albumKey)) map.set(albumKey, t);
     }
     return Array.from(map.values()).slice(0, 10);
@@ -204,9 +218,9 @@ export const RightSidebar: React.FC = () => {
       : topChartsTracks.slice(0, 10);
 
   return (
-    <aside className="hidden xl:flex flex-col w-[340px] shrink-0 h-full bg-[#080516]/94 border-l border-white/8 p-4 xl:pb-24 space-y-4 select-none overflow-y-auto">
+    <aside className="hidden xl:flex flex-col w-[340px] shrink-0 h-full bg-[var(--nm-surface-right-sidebar)] border-l border-[var(--nm-border)] p-4 xl:pb-24 space-y-4 select-none overflow-y-auto transition-colors duration-200">
       {/* 1. Now Playing Card */}
-      <div className="relative rounded-2xl bg-[#100a26]/80 border border-white/10 p-4 shadow-xl overflow-hidden group">
+      <div className="relative rounded-2xl bg-[var(--nm-surface-right-card)] border border-[var(--nm-border)] p-4 shadow-xl overflow-hidden group">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <span
@@ -244,7 +258,7 @@ export const RightSidebar: React.FC = () => {
         {/* Album Artwork */}
         <div
           onClick={() => setShowFullPlayer(true)}
-          className="relative aspect-[16/10] w-full rounded-xl overflow-hidden mb-3.5 cursor-pointer bg-gradient-to-br from-[#19123a] via-[#120d29] to-[#0a0818] border border-white/10 group-hover:border-white/20 transition-all flex items-center justify-center"
+          className="nm-keep-dark relative aspect-[16/10] w-full rounded-xl overflow-hidden mb-3.5 cursor-pointer bg-gradient-to-br from-violet-950 via-neutral-900 to-black border border-white/10 group-hover:border-white/20 transition-all flex items-center justify-center"
         >
           {nowPlayingCover ? (
             <img
@@ -334,13 +348,13 @@ export const RightSidebar: React.FC = () => {
 
           <button
             onClick={togglePlayPause}
-            className="p-3 rounded-full bg-white text-black hover:bg-neutral-100 active:scale-95 transition shadow-lg"
+            className="p-3 rounded-full bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] hover:opacity-90 active:scale-95 transition shadow-lg"
             title={isPlaying ? 'Pause' : 'Play'}
           >
             {isPlaying ? (
-              <Pause className="w-5 h-5 fill-black" />
+              <Pause className="w-5 h-5 fill-current" />
             ) : (
-              <Play className="w-5 h-5 fill-black translate-x-0.5" />
+              <Play className="w-5 h-5 fill-current translate-x-0.5" />
             )}
           </button>
 
@@ -396,7 +410,7 @@ export const RightSidebar: React.FC = () => {
       </div>
 
       {/* 2. Top Charts Card */}
-      <div className="flex-1 rounded-2xl bg-[#0d0f22] border border-white/10 p-4 shadow-xl flex flex-col min-h-0">
+      <div className="flex-1 rounded-2xl bg-[var(--nm-surface-right-card-2)] border border-[var(--nm-border)] p-4 shadow-xl flex flex-col min-h-0">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <BarChart2 className="w-4 h-4 text-cyan-400" />
@@ -541,8 +555,8 @@ export const RightSidebar: React.FC = () => {
                   }}
                   className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition ${
                     isCurrent && isPlaying
-                      ? 'bg-white text-black'
-                      : 'bg-white/10 text-neutral-200 group-hover:bg-white group-hover:text-black'
+                      ? 'bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)]'
+                      : 'bg-white/10 text-neutral-200 group-hover:bg-[var(--nm-cta-bg)] group-hover:text-[var(--nm-cta-text)]'
                   }`}
                   title={`Play ${track.title}`}
                 >

@@ -89,7 +89,7 @@ export const MiniPlayer: React.FC = () => {
       role="region"
       aria-label="Mini audio player"
       aria-hidden={showFullPlayer}
-      className={`fixed bottom-[68px] md:bottom-3.5 left-2.5 right-2.5 md:left-4 md:right-4 max-w-5xl mx-auto z-40 rounded-2xl border border-white/14 bg-[#090b18]/94 shadow-[0_18px_48px_rgba(0,0,0,0.72),0_0_0_1px_rgba(255,255,255,0.04)] select-none mini-player-enter transition-[opacity,transform] duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+      className={`fixed bottom-[68px] md:bottom-3.5 left-2.5 right-2.5 md:left-4 md:right-4 max-w-5xl mx-auto z-40 rounded-2xl border border-[var(--nm-border-strong)] bg-[var(--nm-surface-mini-player)] shadow-[0_18px_48px_rgba(0,0,0,0.45)] select-none mini-player-enter transition-[opacity,transform,background-color] duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
         showFullPlayer
           ? 'opacity-0 translate-y-6 scale-[0.96] pointer-events-none'
           : 'opacity-100 translate-y-0 scale-100 pointer-events-auto'
@@ -105,13 +105,17 @@ export const MiniPlayer: React.FC = () => {
           alt=""
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
-          className="w-full h-full object-cover blur-2xl scale-125 opacity-32 saturate-150 transform-gpu"
+          className="w-full h-full object-cover blur-2xl scale-125 opacity-28 saturate-150 transform-gpu"
         />
-        <div className="absolute inset-0 bg-[#070914]/65" />
+        <div className="absolute inset-0 bg-[var(--nm-surface-mini-scrim)]" />
         <div
-          className={`absolute inset-0 bg-[radial-gradient(ellipse_at_18%_50%,rgba(124,58,237,0.20),transparent_58%),radial-gradient(ellipse_at_82%_50%,rgba(34,211,238,0.14),transparent_58%)] transition-opacity duration-500 ${
+          className={`absolute inset-0 transition-opacity duration-500 ${
             isPlaying ? 'opacity-100' : 'opacity-50'
           }`}
+          style={{
+            background:
+              'radial-gradient(ellipse at 18% 50%, var(--nm-accent-glow), transparent 58%), radial-gradient(ellipse at 82% 50%, var(--nm-secondary-glow), transparent 58%)',
+          }}
         />
         <div
           className={`absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-300/35 to-transparent transition-opacity duration-500 ${
@@ -134,7 +138,7 @@ export const MiniPlayer: React.FC = () => {
       >
         {hoverTime !== null && (
           <div
-            className="absolute -top-8 -translate-x-1/2 px-2 py-0.5 rounded-lg bg-[#0d1022]/96 border border-white/15 text-[10px] font-mono tabular-nums text-white pointer-events-none z-30 shadow-xl"
+            className="absolute -top-8 -translate-x-1/2 px-2 py-0.5 rounded-lg bg-[var(--nm-surface-elevated)] border border-[var(--nm-border-strong)] text-[10px] font-mono tabular-nums text-white pointer-events-none z-30 shadow-xl"
             style={{ left: `clamp(26px, ${hoverPercent}%, calc(100% - 26px))` }}
           >
             {formatTime(hoverTime)}
@@ -201,9 +205,9 @@ export const MiniPlayer: React.FC = () => {
           title="Open Full Player"
         >
           <div
-            className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-xl overflow-hidden bg-neutral-900 shrink-0 shadow-lg border transition-all duration-300 ${
+            className={`nm-keep-dark relative w-11 h-11 sm:w-12 sm:h-12 rounded-xl overflow-hidden bg-neutral-900 shrink-0 shadow-lg border transition-all duration-300 ${
               isPlaying
-                ? 'border-cyan-400/45 shadow-[0_0_20px_rgba(34,211,238,0.18)]'
+                ? 'border-cyan-400/45 shadow-[0_0_20px_var(--nm-secondary-glow)]'
                 : 'border-white/12'
             }`}
           >
@@ -259,10 +263,10 @@ export const MiniPlayer: React.FC = () => {
             <button
               type="button"
               onClick={togglePlayPause}
-              className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white hover:bg-neutral-100 text-black flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
+              className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] hover:opacity-90 flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
                 isPlaying
-                  ? 'shadow-[0_0_24px_rgba(34,211,238,0.34)]'
-                  : 'shadow-[0_4px_18px_rgba(255,255,255,0.22)]'
+                  ? 'shadow-[0_0_24px_var(--nm-secondary-glow)]'
+                  : 'shadow-lg'
               }`}
               title={isBuffering ? 'Buffering...' : isPlaying ? 'Pause (Space)' : 'Play (Space)'}
               aria-label={isPlaying ? 'Pause' : 'Play'}
@@ -270,9 +274,9 @@ export const MiniPlayer: React.FC = () => {
               {isBuffering ? (
                 <SonicBufferingIndicator size="sm" variant="light" label="Loading song stream" />
               ) : isPlaying ? (
-                <Pause className="w-5 h-5 fill-black" />
+                <Pause className="w-5 h-5 fill-current" />
               ) : (
-                <Play className="w-5 h-5 fill-black translate-x-0.5" />
+                <Play className="w-5 h-5 fill-current translate-x-0.5" />
               )}
             </button>
 
@@ -295,7 +299,7 @@ export const MiniPlayer: React.FC = () => {
             >
               <ListMusic className="w-4 h-4" />
               {upcomingCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-cyan-400 text-[#070914] text-[9px] font-bold font-mono flex items-center justify-center">
+                <span className="nm-keep-white absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-cyan-500 text-white text-[9px] font-bold font-mono flex items-center justify-center">
                   {upcomingCount > 99 ? '99' : upcomingCount}
                 </span>
               )}

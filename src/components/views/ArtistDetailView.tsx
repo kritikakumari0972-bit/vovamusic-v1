@@ -4,7 +4,13 @@ import { Track, Album } from '../../types/music';
 import { SearchEngine } from '../../services/api/searchEngine';
 import { usePlayer } from '../../services/player/playerContext';
 import { TrackRow } from '../track/TrackRow';
-import { generateDistinctiveArtworkUrl, getArtistAvatarUrl, normalizeArtworkUrl } from '../../utils/artworkHelper';
+import {
+  generateDistinctiveArtworkUrl,
+  getArtistAvatarUrl,
+  normalizeArtworkUrl,
+  isPlaylistOrCompilationAlbum,
+  isCompilationArtworkUrl,
+} from '../../utils/artworkHelper';
 import { SonicFetchingAnimation } from '../common/SonicFetchingAnimation';
 
 interface ArtistDetailViewProps {
@@ -46,7 +52,14 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
           setFanCount(data.artist.fanCount);
         }
         if (data.albums && data.albums.length > 0) {
-          setAlbums(data.albums);
+          setAlbums(
+            data.albums.filter(
+              (alb: Album) =>
+                alb?.title &&
+                !isPlaylistOrCompilationAlbum(alb.title, alb.artist || artistName) &&
+                !isCompilationArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl)
+            )
+          );
         }
         if (data.tracks && data.tracks.length > 0) {
           setTracks(data.tracks);

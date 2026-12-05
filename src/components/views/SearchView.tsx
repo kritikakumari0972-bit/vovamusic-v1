@@ -20,7 +20,14 @@ import { MatchingEngine } from '../../services/api/matchingEngine';
 import { TrackRow } from '../track/TrackRow';
 import { AddToPlaylistModal } from '../track/AddToPlaylistModal';
 import { usePlayer } from '../../services/player/playerContext';
-import { getTrackArtwork, generateDistinctiveArtworkUrl, getArtistAvatarUrl, normalizeArtworkUrl } from '../../utils/artworkHelper';
+import {
+  getTrackArtwork,
+  generateDistinctiveArtworkUrl,
+  getArtistAvatarUrl,
+  normalizeArtworkUrl,
+  isPlaylistOrCompilationAlbum,
+  isCompilationArtworkUrl,
+} from '../../utils/artworkHelper';
 import { SonicFetchingAnimation } from '../common/SonicFetchingAnimation';
 
 interface SearchTrigger {
@@ -105,8 +112,41 @@ export const SearchView: React.FC<SearchViewProps> = ({
       const data = await SearchEngine.searchComprehensive(q, controller.signal);
       setDetectedIntent(data.intent);
       setArtists(data.artists);
-      setAlbums(data.albums);
+      setAlbums(
+        (data.albums || []).filter(
+          (alb) =>
+            alb?.title &&
+            !isPlaylistOrCompilationAlbum(alb.title, alb.artist, undefined, q) &&
+            !isCompilationArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl)
+        )
+      );
       setResults(data.tracks);
+
+      const missingPortraits = (data.artists || [])
+        .filter((a) => !normalizeArtworkUrl(a.imageUrl))
+        .map((a) => a.name);
+      if (missingPortraits.length > 0 && !controller.signal.aborted) {
+        fetch('/api/artist/portraits', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ names: missingPortraits }),
+          signal: controller.signal,
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((pData) => {
+            if (!pData?.portraits || controller.signal.aborted) return;
+            const byKey = new Map<string, { imageUrl?: string; fanCount?: number; totalAlbums?: number }>(
+              Object.entries(pData.portraits).map(([k, v]: [string, any]) => [k.toLowerCase(), v])
+            );
+            setArtists((prev) =>
+              prev.map((art) => {
+                const hit = byKey.get(art.name.toLowerCase());
+                return hit?.imageUrl ? { ...art, imageUrl: hit.imageUrl, fanCount: art.fanCount || hit.fanCount, totalAlbums: art.totalAlbums || hit.totalAlbums } : art;
+              })
+            );
+          })
+          .catch(() => {});
+      }
     } catch (err: any) {
       if (err?.name !== 'AbortError') {
         console.warn('Search failed:', err);
@@ -135,6 +175,13 @@ export const SearchView: React.FC<SearchViewProps> = ({
     if (onAiSearchingChange) onAiSearchingChange(true);
 
     const preIntent = SearchEngine.parseIntent(q);
+    const wordCount = q.split(/\s+/).filter(Boolean).length;
+    const isUrlOrClueOrLyric =
+      !preIntent.isCategorySearch &&
+      (/^https?:\/\//i.test(q) ||
+        wordCount >= 3 ||
+        /^(?:lyrics?:|what song|who sings|find song|song where|song that)/i.test(q) ||
+        /\b(?:season|movie|film|series|show|theme|soundtrack|lyrics?|goes\s+like|whistling|humming)\b/i.test(q));
 
     try {
       const [aiSettled, catalogSettled] = await Promise.allSettled([
@@ -150,18 +197,51 @@ export const SearchView: React.FC<SearchViewProps> = ({
       let catalogData = catalogSettled.status === 'fulfilled' ? catalogSettled.value : null;
 
       const isCat = Boolean(preIntent.isCategorySearch || catalogData?.intent?.isCategorySearch);
-      const detectedTitle = !isCat ? aiRes?.aiDetection?.canonicalTitle?.trim() || '' : '';
-      const detectedArtist = !isCat ? aiRes?.aiDetection?.canonicalArtist?.trim() || '' : '';
-      const canonicalKeywords =
-        (!isCat && aiRes?.aiDetection?.searchKeywords?.trim()) ||
-        [detectedTitle, detectedArtist].filter(Boolean).join(' ').trim();
-
-      // If raw descriptive prompt yielded few catalog tracks/artists, fetch clean canonical matches too
-      if (
+      const aiHasValidMatch = Boolean(
+        aiRes?.success &&
+          aiRes?.verifiedTrack &&
+          (aiRes?.aiDetection?.confidencePercent || 0) >= 75
+      );
+      const aiDetMode = aiHasValidMatch ? aiRes?.aiDetection?.detectedFromMode : undefined;
+      const primaryCatArtist = catalogData?.intent?.detectedPrimaryArtist?.name || '';
+      const queryMatchesPrimaryArtist = Boolean(
+        primaryCatArtist &&
+          (MatchingEngine.phraseTokenCoverage(q, primaryCatArtist) >= 0.78 ||
+            MatchingEngine.phraseTokenCoverage(primaryCatArtist, q) >= 0.85)
+      );
+      const aiFoundMovieSoundtrack = Boolean(!isCat && aiHasValidMatch && aiDetMode === 'movie');
+      const aiFoundLyricOrClue = Boolean(
         !isCat &&
+          !aiFoundMovieSoundtrack &&
+          aiHasValidMatch &&
+          aiRes?.aiDetection?.canonicalTitle &&
+          (aiDetMode === 'lyrics' || aiDetMode === 'clue' || aiDetMode === 'url' || aiDetMode === 'typo')
+      );
+      const isDirectArtistSearch = Boolean(
+        !isCat &&
+          !isUrlOrClueOrLyric &&
+          !aiFoundLyricOrClue &&
+          !aiFoundMovieSoundtrack &&
+          catalogData?.intent?.isArtistQuery &&
+          queryMatchesPrimaryArtist
+      );
+      const detectedTitle =
+        !isCat && !isDirectArtistSearch && aiHasValidMatch ? aiRes?.aiDetection?.canonicalTitle?.trim() || '' : '';
+      const detectedArtist =
+        !isCat && !isDirectArtistSearch && aiHasValidMatch ? aiRes?.aiDetection?.canonicalArtist?.trim() || '' : '';
+      const canonicalKeywords =
+        (!isCat && !isDirectArtistSearch && !aiFoundMovieSoundtrack && aiHasValidMatch && aiRes?.aiDetection?.searchKeywords?.trim()) ||
+        (aiFoundMovieSoundtrack ? aiRes?.aiDetection?.albumOrMovie?.trim() || q : [detectedTitle, detectedArtist].filter(Boolean).join(' ').trim());
+
+      const hasDetectedRealSong = Boolean(!isCat && !isDirectArtistSearch && aiHasValidMatch && detectedTitle && detectedArtist);
+
+      // When user entered lyrics, a URL, or a clue and engine resolved a song, fetch its canonical catalog
+      if (
+        hasDetectedRealSong &&
+        !aiFoundMovieSoundtrack &&
         canonicalKeywords &&
         canonicalKeywords.toLowerCase() !== q.toLowerCase() &&
-        (!catalogData || catalogData.tracks.length < 3)
+        (isUrlOrClueOrLyric || aiFoundLyricOrClue || !catalogData || catalogData.tracks.length < 3)
       ) {
         const canonicalCatalog = await SearchEngine.searchComprehensive(
           canonicalKeywords,
@@ -169,22 +249,42 @@ export const SearchView: React.FC<SearchViewProps> = ({
           { skipAiDetect: true }
         );
         if (controller.signal.aborted) return;
-        catalogData = canonicalCatalog;
+        if (canonicalCatalog.tracks.length > 0) {
+          catalogData = canonicalCatalog;
+        }
       }
 
       const combinedTracks: Track[] = [];
-      if (!isCat && aiRes?.verifiedTrack) combinedTracks.push(aiRes.verifiedTrack);
-      if (!isCat && Array.isArray(aiRes?.relatedTracks)) combinedTracks.push(...aiRes.relatedTracks);
-      if (catalogData?.tracks) combinedTracks.push(...catalogData.tracks);
+      if (!isCat && !isDirectArtistSearch && aiHasValidMatch && aiRes?.verifiedTrack) combinedTracks.push(aiRes.verifiedTrack);
+      if (!isCat && !isDirectArtistSearch && aiHasValidMatch && Array.isArray(aiRes?.relatedTracks)) combinedTracks.push(...aiRes.relatedTracks);
+      if (catalogData?.tracks) {
+        if (hasDetectedRealSong && aiFoundLyricOrClue && (aiDetMode === 'lyrics' || aiDetMode === 'clue' || aiDetMode === 'url')) {
+          const coreDetectedTitle = MatchingEngine.extractCoreTitle(detectedTitle);
+          combinedTracks.push(
+            ...catalogData.tracks.filter((t) => {
+              const coreTrackTitle = MatchingEngine.extractCoreTitle(t.title);
+              return (
+                (coreDetectedTitle &&
+                  coreTrackTitle &&
+                  (coreTrackTitle === coreDetectedTitle ||
+                    MatchingEngine.phraseTokenCoverage(coreDetectedTitle, coreTrackTitle) >= 0.55)) ||
+                MatchingEngine.phraseTokenCoverage(detectedTitle, t.title) >= 0.55
+              );
+            })
+          );
+        } else {
+          combinedTracks.push(...catalogData.tracks);
+        }
+      }
 
       const dedupedTracks = MatchingEngine.deduplicateAndMerge(
         combinedTracks,
         canonicalKeywords || q
       );
 
-      // Keep the AI-verified primary match pinned at #1 when present
+      // Keep verified primary match first when resolving a song/lyric/clue
       let finalTracks = dedupedTracks;
-      if (!isCat && aiRes?.verifiedTrack) {
+      if (!isCat && !isDirectArtistSearch && aiHasValidMatch && aiRes?.verifiedTrack) {
         const verifiedIndex = dedupedTracks.findIndex(
           (t) =>
             t.id === aiRes.verifiedTrack!.id ||
@@ -202,20 +302,30 @@ export const SearchView: React.FC<SearchViewProps> = ({
         ? { ...catalogData.intent }
         : SearchEngine.parseIntent(q);
 
-      if (detectedTitle) {
-        const displayLabel =
-          detectedArtist && detectedArtist.toLowerCase() !== 'popular artist'
-            ? `${detectedTitle} — ${detectedArtist}`
-            : detectedTitle;
-        if (displayLabel.toLowerCase() !== q.toLowerCase()) {
-          nextIntent.correctedQuery = displayLabel;
+      if (aiFoundMovieSoundtrack && aiRes?.aiDetection?.albumOrMovie) {
+        const movieLabel = `${aiRes.aiDetection.albumOrMovie} Soundtrack`;
+        if (movieLabel.toLowerCase() !== q.toLowerCase()) {
+          nextIntent.correctedQuery = movieLabel;
+        }
+      } else if (hasDetectedRealSong && detectedTitle) {
+        const titleAlreadyInQuery = MatchingEngine.phraseTokenCoverage(q, detectedTitle) >= 0.72;
+        if (!titleAlreadyInQuery || aiDetMode === 'typo') {
+          const displayLabel =
+            detectedArtist && detectedArtist.toLowerCase() !== 'popular artist'
+              ? `${detectedTitle} — ${detectedArtist}`
+              : detectedTitle;
+          if (displayLabel.toLowerCase() !== q.toLowerCase()) {
+            nextIntent.correctedQuery = displayLabel;
+          }
         }
       }
 
-      const aiArtistCredits = [
-        detectedArtist,
-        ...(Array.isArray(aiRes?.aiDetection?.featuredArtists) ? aiRes.aiDetection.featuredArtists : []),
-      ].filter(Boolean);
+      const aiArtistCredits = aiHasValidMatch
+        ? [
+            detectedArtist,
+            ...(Array.isArray(aiRes?.aiDetection?.featuredArtists) ? aiRes.aiDetection.featuredArtists : []),
+          ].filter(Boolean)
+        : [];
 
       const artistDetection = SearchEngine.detectAndMergeArtists(
         catalogData?.artists || [],
@@ -226,18 +336,67 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
       nextIntent.isArtistQuery = nextIntent.isCategorySearch
         ? false
-        : Boolean(nextIntent.isArtistQuery || artistDetection.isArtistQuery);
+        : Boolean(
+            !aiFoundLyricOrClue &&
+              (nextIntent.isArtistQuery || artistDetection.isArtistQuery) &&
+              (queryMatchesPrimaryArtist || MatchingEngine.phraseTokenCoverage(q, artistDetection.primaryArtist?.name || '') >= 0.78)
+          );
       if (artistDetection.primaryArtist && !nextIntent.isCategorySearch) {
         nextIntent.detectedPrimaryArtist = artistDetection.primaryArtist;
       }
 
       setDetectedIntent(nextIntent);
       setArtists(artistDetection.artists);
-      setAlbums(catalogData?.albums || []);
+      setAlbums(
+        (catalogData?.albums || []).filter(
+          (alb) =>
+            alb?.title &&
+            !isPlaylistOrCompilationAlbum(alb.title, alb.artist, undefined, q) &&
+            !isCompilationArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl)
+        )
+      );
       setResults(finalTracks);
+
+      const missingPortraits = artistDetection.artists
+        .filter((a) => !normalizeArtworkUrl(a.imageUrl))
+        .map((a) => a.name);
+      if (missingPortraits.length > 0 && !controller.signal.aborted) {
+        fetch('/api/artist/portraits', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ names: missingPortraits }),
+          signal: controller.signal,
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((pData) => {
+            if (!pData?.portraits || controller.signal.aborted) return;
+            const byKey = new Map<string, { imageUrl?: string; fanCount?: number; totalAlbums?: number }>(
+              Object.entries(pData.portraits).map(([k, v]: [string, any]) => [k.toLowerCase(), v])
+            );
+            setArtists((prev) =>
+              prev.map((art) => {
+                const hit = byKey.get(art.name.toLowerCase());
+                return hit?.imageUrl ? { ...art, imageUrl: hit.imageUrl, fanCount: art.fanCount || hit.fanCount, totalAlbums: art.totalAlbums || hit.totalAlbums } : art;
+              })
+            );
+            setDetectedIntent((prev) => {
+              if (!prev?.detectedPrimaryArtist) return prev;
+              const hit = byKey.get(prev.detectedPrimaryArtist.name.toLowerCase());
+              if (!hit?.imageUrl) return prev;
+              return {
+                ...prev,
+                detectedPrimaryArtist: {
+                  ...prev.detectedPrimaryArtist,
+                  imageUrl: hit.imageUrl,
+                },
+              };
+            });
+          })
+          .catch(() => {});
+      }
     } catch (err: any) {
       if (err?.name !== 'AbortError') {
-        console.warn('AI search failed:', err);
+        console.warn('Search failed:', err);
       }
     } finally {
       if (searchAbortRef.current === controller) {
@@ -275,29 +434,13 @@ export const SearchView: React.FC<SearchViewProps> = ({
       setDetectedIntent(null);
       return;
     }
-
-    // Skip debounced re-fetch if an explicit Search / AI Search trigger just launched for this query
-    if (
-      lastImmediateSearchRef.current &&
-      lastImmediateSearchRef.current.query === trimmed &&
-      Date.now() - lastImmediateSearchRef.current.timestamp < 1000
-    ) {
-      return;
-    }
-
-    // Debounce unified search so typing never creates UI lag
-    const timer = setTimeout(() => {
-      handleSearch(trimmed);
-    }, 350);
-
-    return () => clearTimeout(timer);
   }, [initialQuery]);
 
   const selectQuery = (q: string) => {
     setQuery(q);
     lastImmediateSearchRef.current = { query: q.trim(), timestamp: Date.now() };
     if (onQueryChange) onQueryChange(q);
-    handleSearch(q);
+    handleAiSearch(q);
   };
 
   return (
@@ -400,14 +543,10 @@ export const SearchView: React.FC<SearchViewProps> = ({
       {loading && (
         <SonicFetchingAnimation
           mode="search"
-          label={
-            loadingMode === 'ai'
-              ? `Matching "${query.trim()}" across lyrics & soundtracks...`
-              : `Scanning global catalog for "${query.trim()}"...`
-          }
+          label={`Searching for "${query.trim()}"...`}
           sublabel={
             loadingMode === 'ai'
-              ? 'Resolving vocal phrases, movie scenes & master recordings'
+              ? 'Finding matching songs, lyrics, artists & albums'
               : 'Aligning verified tracks, artists & albums'
           }
           rowCount={6}
@@ -603,7 +742,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
               const queueForArtist = artistTracks.length > 0 ? artistTracks : results;
 
               return (
-                <section className="rounded-3xl bg-gradient-to-r from-[#131836]/90 via-[#0d1024]/90 to-[#090a16]/90 border border-cyan-400/25 p-5 sm:p-6 flex flex-col sm:flex-row items-center sm:items-center justify-between gap-5 shadow-xl">
+                <section className="rounded-3xl bg-[var(--nm-surface-card)] border border-cyan-400/30 p-5 sm:p-6 flex flex-col sm:flex-row items-center sm:items-center justify-between gap-5 shadow-xl">
                   <div
                     onClick={() => onOpenArtist && onOpenArtist(primaryArt.name)}
                     className="flex items-center gap-4 sm:gap-5 min-w-0 flex-1 cursor-pointer group"
@@ -626,7 +765,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     <div className="min-w-0 space-y-1 text-left">
                       <div className="flex items-center gap-1.5 text-[11px] font-semibold text-cyan-300">
                         <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                        <span>Detected Artist</span>
+                        <span>Verified Artist</span>
                       </div>
                       <h3 className="text-xl sm:text-2xl font-extrabold text-white truncate group-hover:text-cyan-300 transition-colors">
                         {primaryArt.name}
@@ -673,7 +812,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
               <div className="flex items-center justify-between px-1">
                 <h3 className="text-base font-bold text-white flex items-center gap-2">
                   <Users className="w-4 h-4 text-violet-400" />
-                  <span>{detectedIntent?.isArtistQuery ? 'Detected Artists' : 'Artists in Results'}</span>
+                  <span>Artists</span>
                 </h3>
                 <span className="text-xs text-neutral-400 tabular-nums">
                   {artists.length} {artists.length === 1 ? 'artist' : 'artists'} found

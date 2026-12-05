@@ -214,6 +214,49 @@ class AudioEqualizerEngine {
     }
   }
 
+  /**
+   * Detaches the active WebAudio DSP graph so an outgoing `<audio>` element can finish fading out
+   * cleanly while a fresh deck is mounted for the incoming track.
+   */
+  detachCurrentGraphForCrossfade(): () => void {
+    const oldCtx = this.ctx;
+    const oldSrc = this.sourceNode;
+    const oldInputTrim = this.inputTrimNode;
+    const oldSubsonic = this.subsonicFilter;
+    const oldFilters = [...this.filters];
+    const oldLimiter = this.limiterNode;
+    const oldMakeup = this.makeupGainNode;
+    const oldAnalyser = this.analyser;
+
+    this.ctx = null;
+    this.sourceNode = null;
+    this.inputTrimNode = null;
+    this.subsonicFilter = null;
+    this.filters = [];
+    this.limiterNode = null;
+    this.makeupGainNode = null;
+    this.analyser = null;
+    this.attachedAudio = null;
+    this.isFilterChainConnected = false;
+
+    return () => {
+      try {
+        oldSrc?.disconnect();
+        oldInputTrim?.disconnect();
+        oldSubsonic?.disconnect();
+        for (const f of oldFilters) f.disconnect();
+        oldLimiter?.disconnect();
+        oldMakeup?.disconnect();
+        oldAnalyser?.disconnect();
+      } catch {}
+      if (oldCtx) {
+        try {
+          void oldCtx.close();
+        } catch {}
+      }
+    };
+  }
+
   private teardownGraphOnly() {
     try {
       this.sourceNode?.disconnect();

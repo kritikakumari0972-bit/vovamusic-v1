@@ -112,7 +112,7 @@ export const QueueDrawer: React.FC = () => {
         onClick={() => setShowQueueDrawer(false)}
       >
         <div
-          className="w-full max-w-md h-full bg-[#0c0e1c] border-l border-white/10 shadow-2xl flex flex-col"
+          className="w-full max-w-md h-full bg-[var(--nm-surface-modal)] border-l border-[var(--nm-border-strong)] shadow-2xl flex flex-col"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}

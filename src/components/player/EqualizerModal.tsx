@@ -373,7 +373,7 @@ export const EqualizerModal: React.FC = () => {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-3xl bg-[#090b16] border border-white/12 shadow-[0_28px_80px_rgba(0,0,0,0.85)] p-5 sm:p-6 space-y-5"
+        className="w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-3xl bg-[var(--nm-surface-modal)] border border-[var(--nm-border-strong)] shadow-2xl p-5 sm:p-6 space-y-5"
       >
         {/* Top Console Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 pb-1 border-b border-white/8">
@@ -476,7 +476,7 @@ export const EqualizerModal: React.FC = () => {
         {/* Interactive Real-Time Beat Spectrum & Spline Curve Display */}
         <div
           ref={canvasBoxRef}
-          className="relative rounded-2xl bg-[#05070f] border border-white/10 overflow-hidden"
+          className="nm-keep-dark relative rounded-2xl bg-[#05070f] border border-white/10 overflow-hidden"
         >
           <div className="px-4 pt-2.5 flex items-center justify-between text-[11px] text-neutral-400">
             <div className="flex items-center gap-1.5">
@@ -551,7 +551,7 @@ export const EqualizerModal: React.FC = () => {
 
         {/* 8-Channel Precision Faders */}
         <div
-          className={`rounded-2xl bg-[#0d1021] border border-white/10 p-3.5 sm:p-5 transition-opacity ${
+          className={`rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] p-3.5 sm:p-5 transition-opacity ${
             eqEnabled ? 'opacity-100' : 'opacity-50'
           }`}
         >
@@ -631,7 +631,7 @@ export const EqualizerModal: React.FC = () => {
                     </div>
 
                     {/* Recessed Track */}
-                    <div className="relative w-1.5 h-full rounded-full bg-[#05070f] border border-white/10 overflow-hidden">
+                    <div className="relative w-1.5 h-full rounded-full bg-black/40 border border-[var(--nm-border)] overflow-hidden">
                       {gainDb !== 0 && (
                         <div
                           className={`absolute inset-x-0 rounded-full ${

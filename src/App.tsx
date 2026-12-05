@@ -101,7 +101,7 @@ function AppContent() {
   };
 
   return (
-    <div className="relative flex h-screen w-screen overflow-hidden bg-[#070412] text-neutral-100 font-['Plus_Jakarta_Sans'] select-none">
+    <div className="relative flex h-screen w-screen overflow-hidden bg-[var(--nm-bg-base)] text-[var(--nm-text-primary)] font-['Plus_Jakarta_Sans'] select-none transition-colors duration-200">
       {/* Ambient Animated Background */}
       <ParticleRainBackground />
 

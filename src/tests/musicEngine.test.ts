@@ -4,8 +4,19 @@ import { RankingEngine } from '../services/api/rankingEngine';
 import { SearchOrchestrator } from '../services/api/searchOrchestrator';
 import { TrackNormalizer } from '../services/api/trackNormalizer';
 import { classifyTrackVibe, filterQueueForTrackVibe } from '../utils/vibeClassifier';
-import { normalizeArtworkUrl, getTrackArtwork, getArtistAvatarUrl } from '../utils/artworkHelper';
+import {
+  normalizeArtworkUrl,
+  getTrackArtwork,
+  getArtistAvatarUrl,
+  isPlaylistOrCompilationAlbum,
+  isCompilationArtworkUrl,
+} from '../utils/artworkHelper';
 import { Track } from '../types/music';
+import {
+  clampCrossfadeSeconds,
+  computeEqualPowerGains,
+  shouldTriggerAutoCrossfade,
+} from '../services/player/crossfadeUtils';
 
 describe('Search & Natural Language Query Understanding', () => {
   it('1. Exact song title and artist query', () => {
@@ -600,7 +611,7 @@ describe('Regression Guards: Stylized Tokens, Fake AI Albums & Metadata Purity',
     expect(MatchingEngine.isJunkTrack('Blinding Lights', 'The Northern Lights Quintet', '', 'Synth Nights')).toBe(true);
     expect(MatchingEngine.isJunkTrack('Tere Mere Pyar Ke Charche (Recreated)', 'Artist', '', 'Single')).toBe(true);
     expect(MatchingEngine.isJunkTrack('Remember the Name', 'Melody Fall', '', 'Rock')).toBe(true);
-    expect(MatchingEngine.isJunkTrack('Chaiyya Chaiyya - Reprise', 'Super Cassettes Industries Private Limited', '', 'Dil Se')).toBe(true);
+    expect(MatchingEngine.isJunkTrack('Espresso (8D Audio)', 'DJ Bootleg', '', 'Single')).toBe(true);
   });
 
   it('32. Keeps exact devotional song titles as song search while expanding devotional categories', () => {
@@ -662,5 +673,355 @@ describe('Regression Guards: Stylized Tokens, Fake AI Albums & Metadata Purity',
     expect(mapped.artist).not.toContain('Super Cassettes');
     expect(mapped.artist).not.toBe('Hanuman Chalisa');
     expect(mapped.availableSources[0]?.streamUrl).toContain('saavnId=999');
+  });
+
+  it('35. Detects playlist/compilation albums and compilation artwork URL slugs while preserving genuine movie OSTs', () => {
+    const compAlbums = [
+      'Popular Hits',
+      'Top',
+      'Top Hits of Hansraj Raghuwanshi',
+      'Old Is Gold - Bhajan Collection',
+      'Best Of Arijit Singh - Collection Of Romantic Songs',
+      'Raju Punjabi Hits',
+      'Diwali - Traditional Bhajans & Aartis',
+      'Mumbai Monsoon Drive',
+      'Midnight Romance Bollywood',
+      '90s Bollywood Romantic Songs | Hindi Love Songs Playlist',
+      'All Time Best Hindi Hit Love Songs Collection',
+      'YRF Top 10 - Nightout Sounds',
+      'Bollywood Anthems (Vol. 2)',
+    ];
+    for (const alb of compAlbums) {
+      expect(isPlaylistOrCompilationAlbum(alb, 'Artist')).toBe(true);
+    }
+
+    expect(
+      isCompilationArtworkUrl(
+        'https://c.saavncdn.com/editorial/Old-Is-Gold-Bhajan-Collection-Hindi-2023-500x500.jpg'
+      )
+    ).toBe(true);
+    expect(
+      isCompilationArtworkUrl('https://c.saavncdn.com/123/Popular-Hits-2024-500x500.jpg')
+    ).toBe(true);
+
+    const genuineAlbums = [
+      'Aashiqui 2',
+      'Blackmail',
+      'Hit 2',
+      'Hit - 3',
+      'HIT: The Second Case',
+      'Golden Hour',
+      'Parachutes',
+      'Rockstar',
+    ];
+    for (const alb of genuineAlbums) {
+      expect(isPlaylistOrCompilationAlbum(alb, 'Artist')).toBe(false);
+    }
+  });
+
+  it('36. Shields cached compilation tracks in getTrackArtwork() and keeps real OST artwork', () => {
+    const compTrack = TrackNormalizer.createTrack({
+      id: 'comp-1',
+      title: 'Tum Hi Ho',
+      artist: 'Arijit Singh',
+      album: 'Best Of Arijit Singh - Collection Of Romantic Songs',
+      durationSeconds: 262,
+      artworkUrl: 'https://c.saavncdn.com/editorial/Best-Of-Arijit-Singh-500x500.jpg',
+      primarySource: 'saavn',
+      availableSources: [],
+      playbackType: 'full',
+    });
+    expect(compTrack.artworkUrl).toBe('');
+    const shieldedArt = getTrackArtwork(compTrack);
+    expect(shieldedArt).toMatch(/^data:image\/svg\+xml/);
+
+    const realTrack = TrackNormalizer.createTrack({
+      id: 'ost-1',
+      title: 'Tum Hi Ho',
+      artist: 'Arijit Singh',
+      album: 'Aashiqui 2',
+      durationSeconds: 262,
+      artworkUrl: 'https://c.saavncdn.com/430/Aashiqui-2-Hindi-2013-500x500.jpg',
+      primarySource: 'saavn',
+      availableSources: [],
+      playbackType: 'full',
+    });
+    expect(getTrackArtwork(realTrack)).toBe(
+      'https://c.saavncdn.com/430/Aashiqui-2-Hindi-2013-500x500.jpg'
+    );
+  });
+
+  it('37. Upgrading during deduplicateAndMerge replaces compilation album/artwork with clean OST artwork', () => {
+    const compFirst = TrackNormalizer.createTrack({
+      id: 'saavn-comp',
+      title: 'Pal Pal Dil Ke Paas',
+      artist: 'Kishore Kumar',
+      album: 'Old Is Gold - Kishore Kumar Hits',
+      durationSeconds: 328,
+      artworkUrl: 'https://c.saavncdn.com/editorial/Old-Is-Gold-Kishore-500x500.jpg',
+      primarySource: 'saavn',
+      availableSources: [{ provider: 'saavn', providerTrackId: 'comp', streamUrl: '/api/stream/audio?x=1', quality: 'High', format: 'mp3', isFullTrack: true, isDownloadable: true }],
+      playbackType: 'full',
+    });
+    const cleanSecond = TrackNormalizer.createTrack({
+      id: 'saavn-ost',
+      title: 'Pal Pal Dil Ke Paas (From "Blackmail")',
+      artist: 'Kishore Kumar',
+      album: 'Blackmail',
+      durationSeconds: 328,
+      artworkUrl: 'https://c.saavncdn.com/901/Blackmail-Hindi-1973-500x500.jpg',
+      primarySource: 'deezer',
+      availableSources: [{ provider: 'deezer', providerTrackId: 'ost', streamUrl: '/api/stream/audio?x=2', quality: 'High', format: 'mp3', isFullTrack: true, isDownloadable: true }],
+      playbackType: 'full',
+    });
+
+    const merged = MatchingEngine.deduplicateAndMerge([compFirst, cleanSecond], 'Pal Pal Dil Ke Paas');
+    expect(merged).toHaveLength(1);
+    expect(merged[0].album).toBe('Blackmail');
+    expect(merged[0].artworkUrl).toBe('https://c.saavncdn.com/901/Blackmail-Hindi-1973-500x500.jpg');
+  });
+
+  it('38. RankingEngine prioritizes original movie OST tracks above playlist/compilation repackagings', () => {
+    const compEntry = TrackNormalizer.createTrack({
+      id: 'rank-comp',
+      title: 'Channa Mereya',
+      artist: 'Arijit Singh',
+      album: 'Best Of Arijit Singh - Sad Songs Playlist',
+      durationSeconds: 289,
+      artworkUrl: 'https://c.saavncdn.com/111/Best-Of-Arijit-500x500.jpg',
+      primarySource: 'saavn',
+      playCount: 5_000_000,
+      availableSources: [],
+      playbackType: 'full',
+    });
+    const ostEntry = TrackNormalizer.createTrack({
+      id: 'rank-ost',
+      title: 'Channa Mereya (From "Ae Dil Hai Mushkil")',
+      artist: 'Arijit Singh',
+      album: 'Ae Dil Hai Mushkil',
+      durationSeconds: 289,
+      artworkUrl: 'https://c.saavncdn.com/222/Ae-Dil-Hai-Mushkil-500x500.jpg',
+      primarySource: 'saavn',
+      playCount: 5_000_000,
+      availableSources: [],
+      playbackType: 'full',
+    });
+
+    const ranked = RankingEngine.rank(
+      [compEntry, ostEntry],
+      SearchOrchestrator.parseIntent('Channa Mereya'),
+      'Channa Mereya'
+    );
+    expect(ranked[0].id).toBe('rank-ost');
+    expect(ranked[0].album).toBe('Ae Dil Hai Mushkil');
+  });
+
+  it('39. Clamps crossfade duration cleanly between 0s and 12s', () => {
+    expect(clampCrossfadeSeconds(-3)).toBe(0);
+    expect(clampCrossfadeSeconds(5.4)).toBe(5);
+    expect(clampCrossfadeSeconds(25)).toBe(12);
+    expect(clampCrossfadeSeconds(Number.NaN)).toBe(0);
+  });
+
+  it('40. Computes equal-power cosine/sine crossfade curves without midpoint volume drop', () => {
+    const start = computeEqualPowerGains(0);
+    expect(start.outgoingGain).toBe(1);
+    expect(start.incomingGain).toBe(0);
+
+    const mid = computeEqualPowerGains(0.5);
+    expect(mid.outgoingGain ** 2 + mid.incomingGain ** 2).toBeCloseTo(1, 5);
+
+    const end = computeEqualPowerGains(1);
+    expect(end.outgoingGain).toBe(0);
+    expect(end.incomingGain).toBe(1);
+  });
+
+  it('41. Triggers auto-crossfade only within the active tail window and respects repeat-one and pause', () => {
+    expect(
+      shouldTriggerAutoCrossfade({
+        currentTime: 195,
+        duration: 200,
+        playbackSpeed: 1,
+        crossfadeSeconds: 6,
+        repeatMode: 'off',
+        isPaused: false,
+        alreadyTriggered: false,
+        isVideoSuspended: false,
+      })
+    ).toEqual({ trigger: true, fadeDurationMs: 5000 });
+
+    expect(
+      shouldTriggerAutoCrossfade({
+        currentTime: 195,
+        duration: 200,
+        playbackSpeed: 1,
+        crossfadeSeconds: 6,
+        repeatMode: 'one',
+        isPaused: false,
+        alreadyTriggered: false,
+        isVideoSuspended: false,
+      }).trigger
+    ).toBe(false);
+
+    expect(
+      shouldTriggerAutoCrossfade({
+        currentTime: 180,
+        duration: 200,
+        playbackSpeed: 1,
+        crossfadeSeconds: 6,
+        repeatMode: 'off',
+        isPaused: false,
+        alreadyTriggered: false,
+        isVideoSuspended: false,
+      }).trigger
+    ).toBe(false);
+  });
+
+  it('42. Assigns clean Artist genre instead of Detected Artist during orchestrator artist merging', () => {
+    const sampleTracks: Track[] = [
+      TrackNormalizer.createTrack({
+        id: 'arijit-1',
+        title: 'Kesariya',
+        artist: 'Arijit Singh, Pritam',
+        album: 'Brahmastra',
+        durationSeconds: 268,
+        artworkUrl: 'https://c.saavncdn.com/123/Brahmastra-500x500.jpg',
+        primarySource: 'saavn',
+        availableSources: [],
+        playbackType: 'full',
+      }),
+    ];
+    const detected = SearchOrchestrator.detectAndMergeArtists([], sampleTracks, 'Kesariya', ['Arijit Singh']);
+    expect(detected.artists[0]?.genre).not.toBe('Detected Artist');
+  });
+
+  it('43. Rejects Deezer blank artist placeholders and compilation/theme/live banners', () => {
+    expect(normalizeArtworkUrl('https://e-cdns-images.dzcdn.net/images/artist//500x500-000000-80-0-0.jpg')).toBe('');
+    expect(normalizeArtworkUrl('https://cdn-images.dzcdn.net/images/artist/d41d8cd98f00b204e9800998ecf8427e/500x500.jpg')).toBe('');
+    expect(normalizeArtworkUrl('https://cdn-images.dzcdn.net/images/cover/abc123/500x500.jpg')).toBe(
+      'https://cdn-images.dzcdn.net/images/cover/abc123/500x500.jpg'
+    );
+
+    const themeCompAlbums = [
+      "Romantic Khan's",
+      'Valentines Special',
+      'Melodies Of Arijit Singh',
+      'Moments With KK',
+      'T-Series Acoustics',
+      'Soft Bollywood Covers at Work',
+      'The Unwind Mix',
+      'Apple Music Live: MAYHEM Requiem',
+    ];
+    for (const alb of themeCompAlbums) {
+      expect(isPlaylistOrCompilationAlbum(alb, 'Artist')).toBe(true);
+    }
+    expect(isCompilationArtworkUrl('https://c.saavncdn.com/editorial/T-Series-Acoustics-500x500.jpg')).toBe(true);
+    expect(isCompilationArtworkUrl('https://c.saavncdn.com/123/The-Unwind-Mix-500x500.jpg')).toBe(true);
+  });
+
+  it('44. Preserves famous composer duos while filtering corporate labels and movie titles', () => {
+    const credits = SearchOrchestrator.splitArtistCredits(
+      'Vishal & Shekhar, Sachin-Jigar, Arijit Singh, Jab We Met, Shemaroo Entertainment, BTunes'
+    );
+    expect(credits).toContain('Vishal-Shekhar');
+    expect(credits).toContain('Sachin-Jigar');
+    expect(credits).toContain('Arijit Singh');
+    expect(credits).not.toContain('Vishal');
+    expect(credits).not.toContain('Shekhar');
+    expect(credits).not.toContain('Jab We Met');
+    expect(credits).not.toContain('Shemaroo Entertainment');
+    expect(credits).not.toContain('BTunes');
+  });
+
+  it('45. Ranks studio OST master above live/acoustic/cover repackages', () => {
+    const acousticFake = TrackNormalizer.createTrack({
+      id: 'fake-acoustic',
+      title: 'Tum Se Hi',
+      artist: 'Mohit Chauhan',
+      album: 'The Unwind Mix',
+      durationSeconds: 310,
+      artworkUrl: 'https://example.com/unwind.jpg',
+      primarySource: 'saavn',
+      playCount: 1_000_000,
+      availableSources: [],
+      playbackType: 'full',
+    });
+    const ostMaster = TrackNormalizer.createTrack({
+      id: 'real-ost',
+      title: 'Tum Se Hi',
+      artist: 'Mohit Chauhan',
+      album: 'Jab We Met',
+      durationSeconds: 321,
+      artworkUrl: 'https://c.saavncdn.com/223/Jab-We-Met-Hindi-2007-500x500.jpg',
+      primarySource: 'saavn',
+      playCount: 1_000_000,
+      availableSources: [],
+      playbackType: 'full',
+    });
+
+    const ranked = RankingEngine.rank(
+      [acousticFake, ostMaster],
+      SearchOrchestrator.parseIntent('Tum Se Hi'),
+      'Tum Se Hi'
+    );
+    expect(ranked[0].id).toBe('real-ost');
+  });
+
+  it('46. Preserves official T-Series/Radio Edit/Reprise/Female Version/Little Mix studio originals', () => {
+    expect(MatchingEngine.isJunkTrack('Kesariya', 'Super Cassettes Industries Private Limited', 'Kesariya', 'Brahmastra')).toBe(false);
+    expect(MatchingEngine.isJunkTrack('Summertime Sadness (Radio Edit)', 'Lana Del Rey', 'Summertime Sadness', 'Born to Die')).toBe(false);
+    expect(MatchingEngine.isJunkTrack('Chaiyya Chaiyya - Reprise', 'Sapna Awasthi', 'Chaiyya Chaiyya', 'Dil Se')).toBe(false);
+    expect(MatchingEngine.isJunkTrack('Teri Meri Kahaani (Female Version)', 'Palak Muchhal', 'Teri Meri Kahaani', 'Gabbar Is Back')).toBe(false);
+    expect(MatchingEngine.isJunkTrack('Black Magic', 'Little Mix', 'Black Magic', 'Get Weird')).toBe(false);
+  });
+
+  it('47. Ranks full movie OST tracklists when searching only by movie name without dropping songs', () => {
+    const ostBadtameez = TrackNormalizer.createTrack({
+      id: 'yjhd-1',
+      title: 'Badtameez Dil',
+      artist: 'Benny Dayal, Shefali Alvares',
+      album: 'Yeh Jawaani Hai Deewani',
+      durationSeconds: 252,
+      artworkUrl: 'https://c.saavncdn.com/111/YJHD-500x500.jpg',
+      primarySource: 'saavn',
+      playCount: 40000000,
+      availableSources: [{ provider: 'saavn', providerTrackId: 's1', isFullTrack: true, isDownloadable: true }],
+      playbackType: 'full',
+    });
+    const ostBalam = TrackNormalizer.createTrack({
+      id: 'yjhd-2',
+      title: 'Balam Pichkari',
+      artist: 'Vishal Dadlani, Shalmali Kholgade',
+      album: 'Yeh Jawaani Hai Deewani (Original Motion Picture Soundtrack)',
+      durationSeconds: 289,
+      artworkUrl: 'https://c.saavncdn.com/111/YJHD-500x500.jpg',
+      primarySource: 'itunes',
+      availableSources: [{ provider: 'itunes', providerTrackId: 'i1', isFullTrack: true, isDownloadable: true }],
+      playbackType: 'full',
+    });
+
+    const intent = SearchOrchestrator.parseIntent('Yeh Jawaani Hai Deewani');
+    const ranked = RankingEngine.rank([ostBadtameez, ostBalam], intent, 'Yeh Jawaani Hai Deewani');
+    expect(ranked.map((t) => t.id)).toContain('yjhd-1');
+    expect(ranked.map((t) => t.id)).toContain('yjhd-2');
+  });
+
+  it('48. Preserves legitimate single-provider iTunes/Saavn originals instead of dropping them below score threshold', () => {
+    const singleProviderOriginal = TrackNormalizer.createTrack({
+      id: 'itunes-orig-1',
+      title: 'Tere Bina Zindagi Se',
+      artist: 'Lata Mangeshkar, Kishore Kumar',
+      album: 'Aandhi',
+      durationSeconds: 350,
+      artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/600x600bb.jpg',
+      primarySource: 'itunes',
+      availableSources: [{ provider: 'itunes', providerTrackId: 'it1', isFullTrack: true, isDownloadable: true }],
+      playbackType: 'full',
+    });
+
+    const intent = SearchOrchestrator.parseIntent('Tere Bina Zindagi Se');
+    const ranked = RankingEngine.rank([singleProviderOriginal], intent, 'Tere Bina Zindagi Se');
+    expect(ranked).toHaveLength(1);
+    expect(ranked[0].id).toBe('itunes-orig-1');
   });
 });

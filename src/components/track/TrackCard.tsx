@@ -89,14 +89,14 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, onPlayQueue }) => {
   return (
     <div
       onClick={handlePlayClick}
-      className={`group relative p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] border transition-all duration-200 cursor-pointer flex flex-col justify-between hover:-translate-y-0.5 ${
+      className={`group relative p-3 rounded-2xl border transition-all duration-200 cursor-pointer flex flex-col justify-between hover:-translate-y-0.5 ${
         isCurrent
-          ? 'border-cyan-400/50 bg-[#121636] shadow-lg shadow-cyan-950/25'
-          : 'border-white/5 hover:border-white/15'
+          ? 'border-cyan-400/50 bg-[var(--nm-surface-card-active)] shadow-lg'
+          : 'bg-[var(--nm-surface-card)] hover:bg-[var(--nm-surface-card-hover)] border-[var(--nm-border)] hover:border-[var(--nm-border-strong)]'
       }`}
     >
       {/* Artwork Container */}
-      <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-neutral-900 mb-3 shadow-md">
+      <div className="nm-keep-dark relative aspect-square w-full rounded-xl overflow-hidden bg-neutral-900 mb-3 shadow-md">
         <img
           src={imgError ? generateDistinctiveArtworkUrl(track.title, track.artist) : getTrackArtwork(track)}
           alt={track.title}

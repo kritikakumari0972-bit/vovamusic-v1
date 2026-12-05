@@ -120,7 +120,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({ onSelectCategory }) 
             <div
               key={cat.id}
               onClick={() => onSelectCategory(cat.query)}
-              className={`group p-6 rounded-3xl bg-gradient-to-br ${cat.gradient} border border-white/5 ${cat.border} transition-all duration-200 cursor-pointer flex flex-col justify-between h-44 shadow-lg hover:scale-[1.02]`}
+              className={`nm-keep-dark group p-6 rounded-3xl bg-[#0b0d1b] bg-gradient-to-br ${cat.gradient} border border-white/10 ${cat.border} transition-all duration-200 cursor-pointer flex flex-col justify-between h-44 shadow-lg hover:scale-[1.02]`}
             >
               <div className="flex items-center justify-between">
                 <div className="w-12 h-12 rounded-2xl bg-white/12 flex items-center justify-center text-white">

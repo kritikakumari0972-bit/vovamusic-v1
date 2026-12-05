@@ -105,7 +105,7 @@ export const AddToPlaylistModal: React.FC<AddToPlaylistModalProps> = ({ track, o
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-2xl bg-[#141523] border border-white/10 shadow-2xl p-6 relative"
+        className="w-full max-w-md rounded-2xl bg-[var(--nm-surface-modal)] border border-[var(--nm-border-strong)] shadow-2xl p-6 relative"
       >
         <button
           type="button"

@@ -1,11 +1,17 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  COLOR_PLATE_EVENT,
+  ColorPlate,
+  getColorPlateById,
+  getStoredColorPlateId,
+} from '../../services/theme/colorPlates';
 
 type ParticleKind = 'bokeh' | 'petal' | 'spark';
-type ParticleHue = 'rose' | 'violet' | 'fuchsia' | 'cyan';
+type ParticleSlot = 0 | 1 | 2 | 3;
 
 interface RomanticParticle {
   kind: ParticleKind;
-  hue: ParticleHue;
+  slot: ParticleSlot;
   x: number;
   y: number;
   vx: number;
@@ -19,41 +25,34 @@ interface RomanticParticle {
   twinkleSpeed: number;
 }
 
-const RGB_MAP: Record<ParticleHue, string> = {
-  rose: '244, 114, 182',
-  fuchsia: '232, 121, 249',
-  violet: '167, 139, 250',
-  cyan: '103, 232, 249',
-};
-
-function pickHue(kind: ParticleKind): ParticleHue {
+function pickSlot(kind: ParticleKind): ParticleSlot {
   const r = Math.random();
   if (kind === 'petal') {
-    if (r < 0.48) return 'rose';
-    if (r < 0.85) return 'fuchsia';
-    return 'violet';
+    if (r < 0.48) return 0;
+    if (r < 0.85) return 1;
+    return 2;
   }
   if (kind === 'bokeh') {
-    if (r < 0.38) return 'rose';
-    if (r < 0.72) return 'violet';
-    if (r < 0.9) return 'fuchsia';
-    return 'cyan';
+    if (r < 0.38) return 0;
+    if (r < 0.72) return 2;
+    if (r < 0.9) return 1;
+    return 3;
   }
-  if (r < 0.35) return 'rose';
-  if (r < 0.7) return 'violet';
-  return 'cyan';
+  if (r < 0.35) return 0;
+  if (r < 0.7) return 2;
+  return 3;
 }
 
 function createParticle(width: number, height: number, scatterY: boolean): RomanticParticle {
   const roll = Math.random();
   const kind: ParticleKind = roll < 0.24 ? 'bokeh' : roll < 0.56 ? 'petal' : 'spark';
   const depth = 0.25 + Math.random() * 0.75;
-  const hue = pickHue(kind);
+  const slot = pickSlot(kind);
 
   if (kind === 'bokeh') {
     return {
       kind,
-      hue,
+      slot,
       x: Math.random() * width,
       y: scatterY ? Math.random() * height : height + 40 + Math.random() * 120,
       vx: (Math.random() - 0.5) * 0.22 * depth,
@@ -71,7 +70,7 @@ function createParticle(width: number, height: number, scatterY: boolean): Roman
   if (kind === 'petal') {
     return {
       kind,
-      hue,
+      slot,
       x: Math.random() * (width + 120) - 60,
       y: scatterY ? Math.random() * height : -20 - Math.random() * 90,
       vx: (-0.15 + Math.random() * 0.42) * depth,
@@ -88,7 +87,7 @@ function createParticle(width: number, height: number, scatterY: boolean): Roman
 
   return {
     kind,
-    hue,
+    slot,
     x: Math.random() * width,
     y: scatterY ? Math.random() * height : height + 16 + Math.random() * 60,
     vx: (Math.random() - 0.5) * 0.14 * depth,
@@ -103,15 +102,13 @@ function createParticle(width: number, height: number, scatterY: boolean): Roman
   };
 }
 
-function buildGlowStamps(): Record<ParticleHue, HTMLCanvasElement> {
-  const stamps = {} as Record<ParticleHue, HTMLCanvasElement>;
-  (Object.keys(RGB_MAP) as ParticleHue[]).forEach((hue) => {
+function buildGlowStamps(rgbList: [string, string, string, string]): HTMLCanvasElement[] {
+  return rgbList.map((rgb) => {
     const c = document.createElement('canvas');
     c.width = 64;
     c.height = 64;
     const gctx = c.getContext('2d');
     if (gctx) {
-      const rgb = RGB_MAP[hue];
       const grad = gctx.createRadialGradient(32, 32, 0, 32, 32, 32);
       grad.addColorStop(0, `rgba(${rgb}, 1)`);
       grad.addColorStop(0.42, `rgba(${rgb}, 0.42)`);
@@ -119,13 +116,16 @@ function buildGlowStamps(): Record<ParticleHue, HTMLCanvasElement> {
       gctx.fillStyle = grad;
       gctx.fillRect(0, 0, 64, 64);
     }
-    stamps[hue] = c;
+    return c;
   });
-  return stamps;
 }
 
 export const ParticleRainBackground: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [activePlate, setActivePlate] = useState<ColorPlate>(() =>
+    getColorPlateById(getStoredColorPlateId())
+  );
+  const plateRef = useRef<ColorPlate>(activePlate);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -133,7 +133,7 @@ export const ParticleRainBackground: React.FC = () => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const stamps = buildGlowStamps();
+    let stamps = buildGlowStamps(plateRef.current.particles.rgb);
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     let reducedMotion = motionQuery.matches;
 
@@ -171,6 +171,7 @@ export const ParticleRainBackground: React.FC = () => {
       const dtMs = Math.min(64, Math.max(8, now - lastPhysicsTime));
       lastPhysicsTime = now;
       const step = dtMs / 16.6667;
+      const palette = plateRef.current.particles;
 
       ctx.clearRect(0, 0, width, height);
 
@@ -203,8 +204,9 @@ export const ParticleRainBackground: React.FC = () => {
             : p.y > height - 80
             ? Math.max(0.15, (height - p.y) / 80)
             : 1;
-        const alpha = p.alpha * pulse * edgeFade;
-        const stamp = stamps[p.hue];
+        const alpha = p.alpha * pulse * edgeFade * palette.opacityMultiplier;
+        const stamp = stamps[p.slot];
+        const rgb = palette.rgb[p.slot];
 
         if (p.kind === 'bokeh') {
           ctx.globalAlpha = Math.min(1, alpha * 1.1);
@@ -217,7 +219,7 @@ export const ParticleRainBackground: React.FC = () => {
           ctx.drawImage(stamp, -p.size * 2, -p.size * 2, p.size * 4, p.size * 4);
 
           ctx.globalAlpha = Math.min(1, alpha);
-          ctx.fillStyle = `rgb(${RGB_MAP[p.hue]})`;
+          ctx.fillStyle = `rgb(${rgb})`;
           ctx.beginPath();
           ctx.moveTo(0, -p.size);
           ctx.bezierCurveTo(
@@ -244,7 +246,7 @@ export const ParticleRainBackground: React.FC = () => {
           ctx.drawImage(stamp, p.x - glowR, p.y - glowR, glowR * 2, glowR * 2);
 
           ctx.globalAlpha = Math.min(1, alpha);
-          ctx.fillStyle = '#ffffff';
+          ctx.fillStyle = palette.sparkFill;
           ctx.beginPath();
           ctx.arc(p.x, p.y, p.size * 0.7, 0, Math.PI * 2);
           ctx.fill();
@@ -258,7 +260,6 @@ export const ParticleRainBackground: React.FC = () => {
         rafId = 0;
         return;
       }
-      // Smooth 30fps ambient drift avoids fighting UI scroll & WebGL compositing
       if (now - lastDrawTime >= 32) {
         lastDrawTime = now;
         drawFrame(now, true);
@@ -296,16 +297,28 @@ export const ParticleRainBackground: React.FC = () => {
       startLoop();
     };
 
+    const handlePlateChange = (ev: Event) => {
+      const nextPlate =
+        ((ev as CustomEvent)?.detail?.plate as ColorPlate | undefined) ||
+        getColorPlateById(getStoredColorPlateId());
+      plateRef.current = nextPlate;
+      setActivePlate(nextPlate);
+      stamps = buildGlowStamps(nextPlate.particles.rgb);
+      drawFrame(performance.now(), false);
+    };
+
     syncDimensions();
     startLoop();
 
     window.addEventListener('resize', syncDimensions);
+    window.addEventListener(COLOR_PLATE_EVENT, handlePlateChange);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     motionQuery.addEventListener('change', handleMotionChange);
 
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', syncDimensions);
+      window.removeEventListener(COLOR_PLATE_EVENT, handlePlateChange);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       motionQuery.removeEventListener('change', handleMotionChange);
     };
@@ -314,14 +327,16 @@ export const ParticleRainBackground: React.FC = () => {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-gradient-to-br from-[#070412] via-[#0c061d] to-[#060917]"
+      className="pointer-events-none fixed inset-0 z-0 overflow-hidden transition-[background] duration-300"
+      style={{
+        background: `linear-gradient(135deg, ${activePlate.surfaces.bgCanvasFrom} 0%, ${activePlate.surfaces.bgCanvasVia} 50%, ${activePlate.surfaces.bgCanvasTo} 100%)`,
+      }}
     >
-      {/* Static Gradient Aurora (Zero expensive full-screen CSS Gaussian blur passes) */}
+      {/* Dynamic Plate Aurora Backdrop */}
       <div
-        className="absolute inset-0 opacity-90"
+        className="absolute inset-0 opacity-90 transition-opacity duration-300"
         style={{
-          background:
-            'radial-gradient(circle at 12% 14%, rgba(236,72,153,0.14) 0%, transparent 44%), radial-gradient(circle at 86% 28%, rgba(139,92,246,0.15) 0%, transparent 48%), radial-gradient(circle at 52% 88%, rgba(99,102,241,0.12) 0%, transparent 46%)',
+          background: activePlate.particles.aurora,
         }}
       />
       <canvas ref={canvasRef} className="relative h-full w-full" />

@@ -1,16 +1,125 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --nm-bg-base: #070412;
+  --nm-bg-canvas-from: #070412;
+  --nm-bg-canvas-via: #0c061d;
+  --nm-bg-canvas-to: #060917;
+  --nm-surface-sidebar: rgba(8, 5, 22, 0.94);
+  --nm-surface-header: rgba(8, 5, 22, 0.94);
+  --nm-surface-right-sidebar: rgba(8, 5, 22, 0.94);
+  --nm-surface-right-card: rgba(16, 10, 38, 0.82);
+  --nm-surface-right-card-2: #0d0f22;
+  --nm-surface-card: rgba(12, 14, 34, 0.90);
+  --nm-surface-card-hover: #121530;
+  --nm-surface-card-active: #121636;
+  --nm-surface-elevated: rgba(13, 15, 36, 0.98);
+  --nm-surface-modal: #101222;
+  --nm-surface-mini-player: rgba(9, 11, 24, 0.94);
+  --nm-surface-mini-scrim: rgba(7, 9, 20, 0.65);
+  --nm-surface-mobile-nav: rgba(13, 14, 23, 0.97);
+  --nm-surface-input: rgba(16, 10, 36, 0.88);
+  --nm-surface-subtle: rgba(255, 255, 255, 0.05);
+  --nm-surface-subtle-hover: rgba(255, 255, 255, 0.10);
+  --nm-border: rgba(255, 255, 255, 0.09);
+  --nm-border-strong: rgba(255, 255, 255, 0.16);
+  --nm-text-primary: #ffffff;
+  --nm-text-secondary: #d4d4d8;
+  --nm-text-muted: #a1a1aa;
+  --nm-hero-bg: #060311;
+  --nm-hero-scrim-start: rgba(6, 3, 17, 0.92);
+  --nm-hero-scrim-mid: rgba(9, 4, 25, 0.58);
+  --nm-cta-bg: #ffffff;
+  --nm-cta-text: #09090b;
+  --nm-cta-hover: #e4e4e7;
+  --nm-loader-bg: radial-gradient(circle at 50% 50%, #1B1040 0%, #0A0720 55%, #050310 100%);
+  --nm-accent-primary: #8b5cf6;
+  --nm-accent-primary-strong: #7c3aed;
+  --nm-accent-secondary: #22d3ee;
+  --nm-accent-glow: rgba(139, 92, 246, 0.45);
+  --nm-secondary-glow: rgba(34, 211, 238, 0.42);
+  --nm-thumb-glow: rgba(192, 132, 252, 0.9);
+  --nm-scrollbar-thumb: rgba(255, 255, 255, 0.16);
+  --nm-scrollbar-hover: rgba(139, 92, 246, 0.5);
+  --nm-active-shadow: rgba(124, 58, 237, 0.48);
+}
 
 @layer base {
   * {
-    border-color: rgba(255, 255, 255, 0.08);
+    border-color: var(--nm-border);
   }
-  
+
   body {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    background-color: #08090e;
-    color: #f3f4f6;
+    background-color: var(--nm-bg-base);
+    color: var(--nm-text-primary);
     overflow-x: hidden;
+    transition: background-color 0.2s ease, color 0.2s ease;
   }
+}
+
+/* Light-mode surface & contrast adaptation (preserves dark media scrims & saturated accent buttons) */
+html[data-theme-mode="light"] .text-white:not(.nm-keep-dark):not(.nm-keep-dark *):not(.nm-keep-white):not(.nm-keep-white *):not([class*="bg-violet-"]):not([class*="from-violet-"]):not([class*="bg-rose-600"]):not([class*="bg-emerald-600"]):not([class*="bg-cyan-600"]):not([class*="bg-black"]) {
+  color: var(--nm-text-primary);
+}
+
+html[data-theme-mode="light"] .hover\:text-white:hover:not(.nm-keep-dark):not(.nm-keep-dark *):not(.nm-keep-white):not(.nm-keep-white *) {
+  color: var(--nm-text-primary);
+}
+
+html[data-theme-mode="light"] .bg-white\/\[0\.02\]:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .bg-white\/\[0\.025\]:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .bg-white\/\[0\.03\]:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .bg-white\/\[0\.04\]:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .bg-white\/5:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .bg-white\/\[0\.05\]:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .bg-white\/\[0\.06\]:not(.nm-keep-dark):not(.nm-keep-dark *) {
+  background-color: rgba(15, 23, 42, 0.045);
+}
+
+html[data-theme-mode="light"] .bg-white\/\[0\.07\]:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .bg-white\/8:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .bg-white\/10:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .bg-white\/12:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .bg-white\/15:not(.nm-keep-dark):not(.nm-keep-dark *) {
+  background-color: rgba(15, 23, 42, 0.08);
+}
+
+html[data-theme-mode="light"] .hover\:bg-white\/5:hover:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .hover\:bg-white\/\[0\.05\]:hover:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .hover\:bg-white\/\[0\.06\]:hover:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .hover\:bg-white\/\[0\.07\]:hover:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .hover\:bg-white\/8:hover:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .hover\:bg-white\/\[0\.08\]:hover:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .hover\:bg-white\/10:hover:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .hover\:bg-white\/\[0\.12\]:hover:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .hover\:bg-white\/\[0\.14\]:hover:not(.nm-keep-dark):not(.nm-keep-dark *) {
+  background-color: rgba(15, 23, 42, 0.11);
+}
+
+html[data-theme-mode="light"] .border-white\/5:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .border-white\/\[0\.06\]:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .border-white\/8:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .border-white\/10:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .border-white\/12:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .border-white\/14:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .border-white\/15:not(.nm-keep-dark):not(.nm-keep-dark *) {
+  border-color: var(--nm-border);
+}
+
+html[data-theme-mode="light"] .hover\:border-white\/15:hover:not(.nm-keep-dark):not(.nm-keep-dark *),
+html[data-theme-mode="light"] .hover\:border-white\/20:hover:not(.nm-keep-dark):not(.nm-keep-dark *) {
+  border-color: var(--nm-border-strong);
+}
+
+html[data-theme-mode="light"] .bg-black\/25:not(.nm-keep-dark):not(.nm-keep-dark *) {
+  background-color: rgba(15, 23, 42, 0.05);
+}
+
+html[data-theme-mode="light"] .bg-white:not(.nm-keep-dark):not(.nm-keep-dark *):not(.nm-keep-white):not([class*="rounded-full bg-white"]) {
+  background-color: var(--nm-cta-bg);
+  color: var(--nm-cta-text);
 }
 
 /* Custom modern scrollbar */
@@ -22,11 +131,11 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
+  background: var(--nm-scrollbar-thumb);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(139, 92, 246, 0.4);
+  background: var(--nm-scrollbar-hover);
 }
 
 /* Range input styling for player seekbar and volume */
@@ -49,7 +158,7 @@ input[type="range"]::-webkit-slider-thumb {
   width: 12px;
   background-color: #ffffff;
   border-radius: 50%;
-  box-shadow: 0 0 12px rgba(192, 132, 252, 0.9);
+  box-shadow: 0 0 12px var(--nm-thumb-glow);
   margin-top: -4px;
   opacity: 0;
   transition: opacity 0.15s ease, transform 0.15s ease;
@@ -163,17 +272,17 @@ input[type="range"]:active::-webkit-slider-thumb {
   animation: singleWaveFlowX 0.9s linear infinite;
 }
 
-/* Cyberpunk Neon Glow Effects */
+/* Theme Glow Effects */
 .neon-glow-purple {
-  box-shadow: 0 0 25px rgba(147, 51, 234, 0.45), inset 0 0 15px rgba(147, 51, 234, 0.2);
+  box-shadow: 0 0 25px var(--nm-accent-glow), inset 0 0 15px rgba(255, 255, 255, 0.08);
 }
 
 .neon-glow-cyan {
-  box-shadow: 0 0 25px rgba(6, 182, 212, 0.45), inset 0 0 15px rgba(6, 182, 212, 0.2);
+  box-shadow: 0 0 25px var(--nm-secondary-glow), inset 0 0 15px rgba(255, 255, 255, 0.08);
 }
 
 .neon-glow-button {
-  box-shadow: 0 0 20px rgba(168, 85, 247, 0.6);
+  box-shadow: 0 0 20px var(--nm-accent-glow);
 }
 
 /* Full Player Highly-Blurred Song Logo Animated Gradient Aura */

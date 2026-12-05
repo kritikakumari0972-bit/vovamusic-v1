@@ -155,9 +155,10 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
           if (onComplete) onComplete();
         }, 300);
       }}
-      className={`fixed inset-0 z-[100] grid place-items-center bg-[radial-gradient(circle_at_50%_50%,#1B1040_0%,#0A0720_55%,#050310_100%)] transition-opacity duration-500 select-none overflow-hidden ${
+      className={`fixed inset-0 z-[100] grid place-items-center transition-opacity duration-500 select-none overflow-hidden ${
         fadingOut ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
+      style={{ background: 'var(--nm-loader-bg)' }}
       role="status"
       aria-label="Loading NovaMusic"
     >

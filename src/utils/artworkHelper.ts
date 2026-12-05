@@ -32,18 +32,99 @@ function hashString(str: string): number {
   return Math.abs(hash);
 }
 
+const COMPILATION_URL_SLUG_RE =
+  /(?:old[-_ ]?(?:is[-_ ]?)?gold|popular[-_ ]?hits?|most[-_ ]?(?:popular|liked|played)|top[-_ ]?(?:hits?|\d+|songs?|charts?|bollywood|punjabi|hindi|haryanvi)|best[-_ ]?of[-_ ]|greatest[-_ ]?hits?|all[-_ ]?time[-_ ]?(?:hits?|best|fav|classics?)|golden[-_ ]?(?:collection|hits?|era)|evergreen[-_ ]?(?:hits?|songs?|classics?)|super[-_ ]?hits?|chartbusters?|hits[-_ ]?of[-_ ]|hits[-_ ]?collection|playlist|jukebox|non[-_ ]?stop|nonstop|mixtape|anthology|various[-_ ]?artists?|essential[-_ ]|ultimate[-_ ]?(?:hits?|collection)|midnight[-_ ]?romance|mumbai[-_ ]?monsoon|monsoon[-_ ]?drive|romantic[-_ ]?(?:classics|hits|songs|khan)|sad[-_ ]?songs[-_ ]?for|sad[-_ ]?love|love[-_ ]?(?:songs|hits)|party[-_ ]?mix|motivational[-_ ]?hits|bhajan[-_ ]?collection|bhajans?[-_ ]?(?:and|&)[-_ ]?aartis?|traditional[-_ ]?bhajan|diwali[-_ ]?traditional|bollywood[-_ ]?anthems|film[-_ ]?songs|nightout[-_ ]?sounds|yrf[-_ ]?top|hindi[-_ ]?hit|saregama[-_ ]?carvaan|rewind[-_ ]?\d{2,4}|back[-_ ]?to[-_ ]?the[-_ ]?\d{2}s|90s[-_ ]?(?:hits?|gold|love|romantic|evergreen)|80s[-_ ]?(?:hits?|gold|love|romantic|evergreen)|valentine[-_ ]?special|melodies[-_ ]?of|moments[-_ ]?with|(?:many[-_ ]?)?moods[-_ ]?of|birthday[-_ ]?special|king[-_ ]?of[-_ ]?romance|revival[-_ ]?vol|unwind[-_ ]?mix|t[-_ ]?series[-_ ]?acoustics|covers[-_ ]?at[-_ ]?work|soft[-_ ]?bollywood[-_ ]?covers|apple[-_ ]?music[-_ ]?live)/i;
+
+const COMPILATION_ALBUM_NAME_RE =
+  /\b(?:popular\s+hits?|most\s+popular|top\s+hits?|top\s+songs?|top\s*\d+|hot\s+hits?|chart\s*toppers?|old\s+(?:is\s+)?gold|golden\s+(?:hits?|collection|era|classics?|oldies|melodies)|gold\s+(?:collection|hits?|classics?)|best\s+of\b|the\s+very\s+best|greatest\s+hits?|all[\s-]*time\s+(?:hits?|best|classics?|fav(?:ou)?rites?)|evergreen\s+(?:hits?|songs?|classics?|melodies|love)|super\s*hits?|chartbusters?|mega\s+(?:hits?|party\s+mix)|blockbuster\s+hits?|viral\s+hits?|trending\s+(?:now|hits?|songs?)|most\s+(?:played|liked|streamed)|ultimate\s+(?:hits?|collection|playlist)|(?:the\s+)?essential\b|anthology|complete\s+collection|collection\s+of\b|playlist|jukebox|non[\s-]*stop|mixtape|various\s+artists?|medley|world\s+music\s+day|now\s+that'?s\s+what\s+i\s+call|ministry\s+of\s+sound|apple\s+music\s+live:?|carvaan|legends\s+of\b|melodies\s+of\b|moments\s+with\b|(?:many\s+)?moods\s+of\b|birthday\s+special\b|king\s+of\s+romance\b|revival\s+vol\.?\s*\d+|unwind\s+mix|t[\s-]?series\s+acoustics|covers?\s+at\s+work|soft\s+bollywood\s+covers?|sufi\s+version|traditional\s+bhajans?|bhajans?\s*(?:&|and)\s*aartis?|hindi\s+film\s+songs?|hindi\s+hit\s+love|nightout\s+sounds?|rewind\s*\d{2,4}|back\s+to\s+the\s+\d{2}s|\d{2}s\s+(?:gold|hits?|bollywood|love\s+songs?|romantic|evergreen|sadabahar|specials?|classics?)|hits\s+(?:of|from)\b|hits[\s,]+vol\.?\s*\d+|anthems[\s,(]+vol\.?\s*\d+|sings\s+for\b.*hits?)\b/i;
+
+const THEME_COMPILATION_ALBUM_RE =
+  /\b(?:romantic|sad|love|party|monsoon|midnight|morning|evening|night|rain|drive|road\s*trip|workout|gym|fitness|wedding|sangeet|diwali|navratri|holi|valentine'?s?|patriotic|bhakti|bhajan|classic|retro|bollywood|punjabi|haryanvi|hindi|bengali|telugu|tamil|english|pop|lofi|lo-fi|chill|sadabahar|indie|desi|motivational|soft|unwind|acoustic(?:s)?|sufi)\b(?:\s+\w+){0,2}\s+(?:classics?|hits?|mix|songs?|vibes?|special|spical|drive|diaries|collection|fav(?:ou)?rites?|playlist|anthems?|gold|covers?|acoustics?|melodies|memories|sessions?|love\s+hits?)\b|\b(?:romantic|love|evergreen|golden|magical)\s+(?:khan'?s?|kapoor'?s?|hits|oldies|gems)\b/i;
+
+export function isBlankArtistPlaceholderUrl(rawUrl?: string): boolean {
+  if (!rawUrl || typeof rawUrl !== 'string') return true;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return true;
+  return (
+    /\/images\/artist\/\/|\/artist\/\/\d+x\d+/i.test(trimmed) ||
+    trimmed.includes('d41d8cd98f00b204e9800998ecf8427e') ||
+    trimmed.includes('artist-default-music') ||
+    trimmed.includes('default-artist')
+  );
+}
+
+export function isCompilationArtworkUrl(rawUrl?: string): boolean {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  return COMPILATION_URL_SLUG_RE.test(rawUrl);
+}
+
+export function isPlaylistOrCompilationAlbum(
+  albumTitle?: string,
+  artistName?: string,
+  _trackTitle?: string,
+  query?: string
+): boolean {
+  const alb = (albumTitle || '').trim();
+  const art = (artistName || '').trim();
+  const q = (query || '').trim().toLowerCase();
+
+  if (art && /^(?:various artists?|va)$/i.test(art)) {
+    return true;
+  }
+  if (!alb) return false;
+
+  // Never falsely block genuine movie/series titles like "Hit 2", "Hit - 3", "HIT: The Second Case", "Single", "EP"
+  if (/^(?:hit\s*[-:]?\s*\d+|hit\s*:\s*the\s+\w+\s+case|single|ep)$/i.test(alb)) {
+    return false;
+  }
+
+  if (/^(?:top|top\s+charts|old\s*gold|old\s*is\s*gold|chartbusters?|super\s*hits?|jukebox|playlist|greatest\s+hits)$/i.test(alb)) {
+    return true;
+  }
+
+  // Multi-segment pipe SEO playlist spam (e.g. "Song | 90s Love Songs | Evergreen Romantic Hits")
+  if ((alb.match(/\|/g) || []).length >= 2) {
+    return true;
+  }
+
+  const albLower = alb.toLowerCase();
+  if (q && q.length >= 4 && albLower === q && !/\|/.test(alb)) {
+    return false;
+  }
+
+  if (
+    COMPILATION_ALBUM_NAME_RE.test(alb) ||
+    THEME_COMPILATION_ALBUM_RE.test(alb) ||
+    /\bhits(?:\s*(?:\(|\[|,|-|:|\bvol|\b20\d\d|\b19\d\d|\bhindi|\bpunjabi|\bharyanvi|\benglish|\btamil|\btelugu|\bbengali|\bedition))?\s*$/i.test(alb)
+  ) {
+    return true;
+  }
+
+  if (
+    /\b(?:midnight\s+romance\s+bollywood|mumbai\s+monsoon\s+drive|sad\s+songs\s+for\s+empty|acoustic\s+covers?|t[\s-]?series\s+acoustics|soft\s+bollywood\s+covers|the\s+unwind\s+mix|grand\s+theft\s+auto\s*(?:vi|6)|gtavi|young\s+manhood|donatable\s+organs|sad\s+hours)\b/i.test(
+      alb
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 export function normalizeArtworkUrl(rawUrl?: string): string {
   if (!rawUrl || typeof rawUrl !== 'string') return '';
   const trimmed = rawUrl.trim();
   if (!trimmed) return '';
 
-  // Reject generic placeholders, cropped UI mock screenshots, and stock URLs
+  // Reject generic placeholders, blank artist silhouettes, cropped UI mock screenshots, stock URLs, and playlist compilation banners
   if (
     trimmed.includes('icon.svg') ||
     trimmed.includes('default-track') ||
     trimmed.includes('now_playing_cover') ||
     trimmed.includes('/assets/ui/') ||
-    trimmed.includes('images.unsplash.com')
+    trimmed.includes('images.unsplash.com') ||
+    isBlankArtistPlaceholderUrl(trimmed) ||
+    isCompilationArtworkUrl(trimmed)
   ) {
     return '';
   }
@@ -164,10 +245,16 @@ export function getArtistAvatarUrl(artistName: string, imageUrl?: string): strin
 export function getTrackArtwork(track?: {
   title?: string;
   artist?: string;
+  album?: string;
   artworkUrl?: string;
   highResArtworkUrl?: string;
 }): string {
   if (!track) return generateDistinctiveArtworkUrl('Nova Music', 'Studio');
+
+  // Shield: never render playlist/compilation banners (Popular Hits, Top Hits, Old Gold, Best Of, etc.)
+  if (isPlaylistOrCompilationAlbum(track.album, track.artist, track.title)) {
+    return generateDistinctiveArtworkUrl(track.title || 'Track', track.artist || 'Artist');
+  }
 
   const normalized =
     normalizeArtworkUrl(track.highResArtworkUrl) || normalizeArtworkUrl(track.artworkUrl);

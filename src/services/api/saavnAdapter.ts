@@ -1,7 +1,11 @@
 import CryptoJS from 'crypto-js';
 import { Track, PlaybackSource } from '../../types/music';
 import { TrackNormalizer } from './trackNormalizer';
-import { normalizeArtworkUrl } from '../../utils/artworkHelper';
+import {
+  normalizeArtworkUrl,
+  isPlaylistOrCompilationAlbum,
+  isCompilationArtworkUrl,
+} from '../../utils/artworkHelper';
 
 const DES_KEY = CryptoJS.enc.Utf8.parse('38346591');
 
@@ -61,7 +65,12 @@ export class SaavnAdapter {
               const junk = ['nightcore', 'techno', 'sped up', 'speed up', 'karaoke', 'instrumental', 'tribute', 'slowed', 'reverb', 'lofi', 'lo-fi', '8d', 'cover'];
               return !junk.some((j) => !qLower.includes(j) && tLower.includes(j));
             })
-            .map((item: any) => this.mapSaavnItem(item));
+            .map((item: any) => this.mapSaavnItem(item))
+            .sort((a, b) => {
+              const aComp = isPlaylistOrCompilationAlbum(a.album, a.artist, a.title, query) ? 1 : 0;
+              const bComp = isPlaylistOrCompilationAlbum(b.album, b.artist, b.title, query) ? 1 : 0;
+              return aComp - bComp;
+            });
         }
       }
     } catch (err) {
@@ -122,8 +131,12 @@ export class SaavnAdapter {
       artist = 'Unknown Artist';
     }
 
-    // High quality 500x500 image (empty string when absent, handled by distinctive art helpers)
-    const artwork = normalizeArtworkUrl(item.image);
+    // High quality 500x500 image, rejecting playlist/compilation banner graphics
+    const rawArtwork = normalizeArtworkUrl(item.image);
+    const artwork =
+      isPlaylistOrCompilationAlbum(album, artist, title) || isCompilationArtworkUrl(item.image)
+        ? ''
+        : rawArtwork;
 
     const directUrl = item.more_info?.encrypted_media_url
       ? this.decryptMediaUrl(item.more_info.encrypted_media_url)

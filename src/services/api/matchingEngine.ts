@@ -1,5 +1,9 @@
 import { Track } from '../../types/music';
-import { normalizeArtworkUrl } from '../../utils/artworkHelper';
+import {
+  normalizeArtworkUrl,
+  isCompilationArtworkUrl,
+  isPlaylistOrCompilationAlbum,
+} from '../../utils/artworkHelper';
 
 export type VersionType = 'original' | 'remix' | 'slowed' | 'cover' | 'live' | 'instrumental';
 
@@ -187,16 +191,16 @@ export class MatchingEngine {
   public static classifyVersion(title: string, artist?: string): VersionType {
     const combined = `${title} ${artist || ''}`.toLowerCase();
 
-    if (/\b(remix|club mix|dj mix|dj |mashup|re-mix|dhol mix|mix|afro house|dubstep|techno)\b/i.test(combined)) {
+    if (/\b(remix|club mix|dj mix|mashup|re-mix|dhol mix|dance mix|afro house|dubstep|techno)\b/i.test(combined)) {
       return 'remix';
     }
     if (/\b(slowed|reverb|slowed\s*\+\s*reverb|lofi|lo-fi|flip|chillout|sped up|nightcore)\b/i.test(combined)) {
       return 'slowed';
     }
-    if (/\b(cover|tribute|rendition|acoustic|country version|rock version|metal version|interpretation|sessions|cover version)\b/i.test(combined)) {
+    if (/\b(cover|tribute|rendition|country version|rock version|metal version|interpretation|cover version)\b/i.test(combined)) {
       return 'cover';
     }
-    if (/\b(live|in concert|unplugged|live at|live version|recorded live)\b/i.test(combined)) {
+    if (/\b(live|in concert|live at|live version|recorded live)\b/i.test(combined)) {
       return 'live';
     }
     if (/\b(instrumental|karaoke|backing track|piano version|orchestral|tabata|guitar version|meditation)\b/i.test(combined)) {
@@ -216,7 +220,7 @@ export class MatchingEngine {
     const combined = `${t} ${a} ${al}`;
 
     if (
-      /\b(vocals only|vocal only|acapella|a capella|inspired by|reimagined|recreated|reprise|synthwave|chiptune|8[- ]?bit|music box|rock am ring|live from apple music|female version|male version|sad version|unplugged cover|nu rock city|unofficial music video|unofficial video|unofficial audio|english version|hindi version|punjabi version|bengali version|sound-?alike)\b/i.test(
+      /\b(vocals only|vocal only|acapella|a capella|inspired by|reimagined|recreated|synthwave|chiptune|8[- ]?bit|music box|rock am ring|live from apple music|apple\s+music\s+live:?|t[\s-]*series\s+acoustics|the\s+unwind\s+mix|unwind\s+mix|covers?\s+at\s+work|soft\s+bollywood\s+covers?|melodies\s+of\b|moments\s+with\b|revisited|unplugged cover|nu rock city|unofficial music video|unofficial video|unofficial audio|sound-?alike)\b/i.test(
         combined
       )
     ) {
@@ -232,7 +236,7 @@ export class MatchingEngine {
       return true;
     }
 
-    if (/\b(jenny clifford|ragged insomnia|midnight til morning|northern lights quintet|your anxiety buddy|dark vibes|melody fall|super cassettes)\b/i.test(combined)) {
+    if (/\b(jenny clifford|ragged insomnia|midnight til morning|northern lights quintet|your anxiety buddy|dark vibes|melody fall)\b/i.test(combined)) {
       return true;
     }
 
@@ -350,8 +354,9 @@ export class MatchingEngine {
       'vlog',
       'reaction',
       'unboxing',
-      'edit',
-      'loop',
+      'tiktok edit',
+      'status edit',
+      'fan edit',
       'guitar loop',
       'sample loop',
       'lullaby',
@@ -390,7 +395,6 @@ export class MatchingEngine {
       'violin version',
       'orchestral version',
       'ringtone',
-      'dialogue',
       'interview',
       'tribute',
       'tribute to',
@@ -400,13 +404,7 @@ export class MatchingEngine {
       'cover band',
       'tribute band',
       'acoustic cover',
-      'acoustic version',
-      'acoustic',
-      'extended version',
-      'extended mix',
       'techno',
-      'ambient version',
-      'ambient',
       'afro house',
       'tabata',
       'bootleg',
@@ -437,9 +435,13 @@ export class MatchingEngine {
       'sound tower',
       'dark vibes',
       'your anxiety buddy',
-      'quintet',
-      'quartet',
-      'orchestra',
+      't-series acoustics',
+      'the unwind mix',
+      'unwind mix',
+      'covers at work',
+      'soft bollywood covers',
+      'apple music live',
+      'revisited',
     ];
 
     const optionalModifiers = [
@@ -449,10 +451,7 @@ export class MatchingEngine {
       'club mix',
       'dhol mix',
       'dance mix',
-      'film version',
       'cover',
-      'rendition',
-      'reprise',
     ];
 
     for (const kw of junkKeywords) {
@@ -467,7 +466,7 @@ export class MatchingEngine {
       }
     }
 
-    const tributeOrLullabyArtist = /\b(twinkle twinkle|rockabye baby|sweet little band|lullaby baby|lullaby nation|kidzone|the hit crew|hit crew|the karaoke channel|sing king|ameritz|midifine|party hit kings|tribute players|zoom karaoke|sunfly|prosound|chart trax|smooth jazz all stars|cc entertainment|studio sound group|the covers band|countdown singers|united studio orchestra|sleepy baby|baby lullaby|baby sleep|peaceful baby|relaxing piano|white noise|delta waves|binaural beats|asmr sleep|vitamin string quartet|pickin' on series|northern lights quintet|your anxiety buddy|dark vibes|melody fall|super cassettes|the masked singer|ted sheeran|ed sheerand)\b|הזמר במסכה/i;
+    const tributeOrLullabyArtist = /\b(twinkle twinkle|rockabye baby|sweet little band|lullaby baby|lullaby nation|kidzone|the hit crew|hit crew|the karaoke channel|sing king|ameritz|midifine|party hit kings|tribute players|zoom karaoke|sunfly|prosound|chart trax|smooth jazz all stars|cc entertainment|studio sound group|the covers band|countdown singers|united studio orchestra|sleepy baby|baby lullaby|baby sleep|peaceful baby|relaxing piano|white noise|delta waves|binaural beats|asmr sleep|vitamin string quartet|pickin' on series|northern lights quintet|your anxiety buddy|dark vibes|melody fall|the masked singer|ted sheeran|ed sheerand)\b|הזמר במסכה/i;
     if (!tributeOrLullabyArtist.test(q) && tributeOrLullabyArtist.test(combined)) {
       return true;
     }
@@ -476,7 +475,31 @@ export class MatchingEngine {
   }
 
   /**
-   * Deduplicate list of tracks, merging sources for identical recordings
+   * Score artwork source authenticity so original OST/single artwork always replaces playlist/compilation banners
+   */
+  public static scoreArtworkQuality(track: Track): number {
+    const rawArt = track.highResArtworkUrl || track.artworkUrl || '';
+    const normArt = normalizeArtworkUrl(rawArt);
+    const isCompAlbum = isPlaylistOrCompilationAlbum(track.album, track.artist, track.title);
+    const isCompUrl = isCompilationArtworkUrl(rawArt);
+
+    let score = normArt ? 100 : 0;
+    if (isCompAlbum || isCompUrl) {
+      score -= 220;
+    } else if (track.album && !/\b(?:apple\s+music\s+live:|rock\s+montreal|live\s+(?:at|in|from)|in\s+concert)\b/i.test(track.album)) {
+      score += 40;
+      const fromMatch = track.title.match(/[\(\[]\s*from\s+["']([^"']+)["']\s*[\)\]]/i);
+      if (fromMatch && track.album.toLowerCase().includes(fromMatch[1].toLowerCase().trim())) {
+        score += 60;
+      }
+    } else if (track.album) {
+      score -= 30;
+    }
+    return score;
+  }
+
+  /**
+   * Deduplicate list of tracks, merging sources for identical recordings and upgrading compilation banners to original covers
    */
   public static deduplicateAndMerge(tracks: Track[], query?: string): Track[] {
     const canonicalList: Track[] = [];
@@ -486,47 +509,68 @@ export class MatchingEngine {
         continue;
       }
 
-      const existing = canonicalList.find((c) => this.isSameRecording(c, track, query));
+      const incomingCopy: Track = {
+        ...track,
+        availableSources: [...track.availableSources],
+      };
+
+      const incomingIsComp =
+        isPlaylistOrCompilationAlbum(incomingCopy.album, incomingCopy.artist, incomingCopy.title, query) ||
+        isCompilationArtworkUrl(incomingCopy.highResArtworkUrl || incomingCopy.artworkUrl);
+
+      if (incomingIsComp) {
+        if (isCompilationArtworkUrl(incomingCopy.artworkUrl)) incomingCopy.artworkUrl = '';
+        if (isCompilationArtworkUrl(incomingCopy.highResArtworkUrl)) incomingCopy.highResArtworkUrl = '';
+      }
+
+      const existing = canonicalList.find((c) => this.isSameRecording(c, incomingCopy, query));
 
       if (existing) {
-        for (const src of track.availableSources) {
+        for (const src of incomingCopy.availableSources) {
           if (!existing.availableSources.some((s) => s.provider === src.provider && s.providerTrackId === src.providerTrackId)) {
             existing.availableSources.push(src);
           }
         }
 
-        if (track.playbackType === 'full' && existing.playbackType !== 'full') {
+        if (incomingCopy.playbackType === 'full' && existing.playbackType !== 'full') {
           existing.playbackType = 'full';
-          existing.primarySource = track.primarySource;
+          existing.primarySource = incomingCopy.primarySource;
         }
 
         const existingArt = normalizeArtworkUrl(existing.highResArtworkUrl || existing.artworkUrl);
-        const incomingArt = normalizeArtworkUrl(track.highResArtworkUrl || track.artworkUrl);
-        if (!existingArt && incomingArt) {
-          existing.highResArtworkUrl = normalizeArtworkUrl(track.highResArtworkUrl) || incomingArt;
-          existing.artworkUrl = normalizeArtworkUrl(track.artworkUrl) || incomingArt;
+        const incomingArt = normalizeArtworkUrl(incomingCopy.highResArtworkUrl || incomingCopy.artworkUrl);
+        const existingQuality = this.scoreArtworkQuality(existing);
+        const incomingQuality = this.scoreArtworkQuality(incomingCopy);
+
+        if (
+          (incomingQuality > existingQuality && (incomingArt || !existingArt)) ||
+          (!existingArt && incomingArt && !incomingIsComp)
+        ) {
+          existing.highResArtworkUrl = normalizeArtworkUrl(incomingCopy.highResArtworkUrl) || incomingArt;
+          existing.artworkUrl = normalizeArtworkUrl(incomingCopy.artworkUrl) || incomingArt;
+          if (!incomingIsComp && incomingCopy.album) {
+            existing.album = incomingCopy.album;
+            existing.albumId = incomingCopy.albumId || existing.albumId;
+          }
         }
 
         if (
           (/t series|sony|zee|saregama|yrf|tips|speed|eros|vevo|official|unknown/i.test(existing.artist) || existing.artist.length < 5) &&
-          track.artist &&
-          !/t series|sony|zee|saregama|yrf|tips|speed|eros|vevo|official|unknown/i.test(track.artist)
+          incomingCopy.artist &&
+          !/t series|sony|zee|saregama|yrf|tips|speed|eros|vevo|official|unknown/i.test(incomingCopy.artist)
         ) {
-          existing.artist = track.artist;
+          existing.artist = incomingCopy.artist;
         }
 
-        if (!existing.youtubeVideoId && track.youtubeVideoId) {
-          existing.youtubeVideoId = track.youtubeVideoId;
+        if (!existing.youtubeVideoId && incomingCopy.youtubeVideoId) {
+          existing.youtubeVideoId = incomingCopy.youtubeVideoId;
           existing.hasOfficialVideo = true;
         }
-        if (!existing.views && track.views) {
-          existing.views = track.views;
+        if (!existing.views && incomingCopy.views) {
+          existing.views = incomingCopy.views;
         }
       } else {
-        canonicalList.push({
-          ...track,
-          availableSources: [...track.availableSources],
-        });
+        canonicalList.push(incomingCopy);
       }
     }
 

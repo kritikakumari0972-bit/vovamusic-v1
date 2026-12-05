@@ -3,7 +3,12 @@ import { ArrowLeft, Play, Shuffle, Disc, Clock } from 'lucide-react';
 import { Album, Track } from '../../types/music';
 import { usePlayer } from '../../services/player/playerContext';
 import { TrackRow } from '../track/TrackRow';
-import { generateDistinctiveArtworkUrl, normalizeArtworkUrl } from '../../utils/artworkHelper';
+import {
+  generateDistinctiveArtworkUrl,
+  normalizeArtworkUrl,
+  isPlaylistOrCompilationAlbum,
+  isCompilationArtworkUrl,
+} from '../../utils/artworkHelper';
 import { SonicFetchingAnimation } from '../common/SonicFetchingAnimation';
 
 interface AlbumDetailViewProps {
@@ -28,13 +33,21 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({ album, onBack,
       .then((data) => {
         if (!mounted) return;
         if (data.tracks && data.tracks.length > 0) {
-          const fallbackAlbArt = normalizeArtworkUrl(album.highResArtworkUrl || album.artworkUrl);
-          const mapped = data.tracks.map((t: Track) => ({
-            ...t,
-            album: album.title,
-            artworkUrl: normalizeArtworkUrl(t.artworkUrl) || fallbackAlbArt,
-            highResArtworkUrl: normalizeArtworkUrl(t.highResArtworkUrl) || fallbackAlbArt,
-          }));
+          const albIsComp =
+            isPlaylistOrCompilationAlbum(album.title, album.artist) ||
+            isCompilationArtworkUrl(album.highResArtworkUrl || album.artworkUrl);
+          const fallbackAlbArt = albIsComp ? '' : normalizeArtworkUrl(album.highResArtworkUrl || album.artworkUrl);
+          const mapped = data.tracks.map((t: Track) => {
+            const trackIsComp = isPlaylistOrCompilationAlbum(t.album, t.artist, t.title);
+            const cleanTrackArt = trackIsComp ? '' : normalizeArtworkUrl(t.artworkUrl);
+            const cleanTrackHi = trackIsComp ? '' : normalizeArtworkUrl(t.highResArtworkUrl);
+            return {
+              ...t,
+              album: albIsComp ? t.album : album.title,
+              artworkUrl: cleanTrackArt || fallbackAlbArt,
+              highResArtworkUrl: cleanTrackHi || fallbackAlbArt,
+            };
+          });
           setTracks(mapped);
           setLoading(false);
           return;

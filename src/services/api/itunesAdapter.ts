@@ -1,6 +1,10 @@
 import { Track, PlaybackSource } from '../../types/music';
 import { TrackNormalizer } from './trackNormalizer';
-import { normalizeArtworkUrl } from '../../utils/artworkHelper';
+import {
+  normalizeArtworkUrl,
+  isPlaylistOrCompilationAlbum,
+  isCompilationArtworkUrl,
+} from '../../utils/artworkHelper';
 
 export class ITunesAdapter {
   private static async fetchWithTimeout(url: string, timeoutMs = 7000): Promise<Response> {
@@ -27,7 +31,12 @@ export class ITunesAdapter {
 
       return data.results
         .filter((item: any) => item && item.trackId && item.trackName)
-        .map((item: any) => this.mapITunesTrack(item));
+        .map((item: any) => this.mapITunesTrack(item))
+        .sort((a: Track, b: Track) => {
+          const aComp = isPlaylistOrCompilationAlbum(a.album, a.artist, a.title, query) ? 1 : 0;
+          const bComp = isPlaylistOrCompilationAlbum(b.album, b.artist, b.title, query) ? 1 : 0;
+          return aComp - bComp;
+        });
     } catch (error) {
       console.warn('iTunes search error:', error);
       return [];
@@ -39,7 +48,12 @@ export class ITunesAdapter {
   }
 
   private static mapITunesTrack(item: any): Track {
-    const artwork100 = normalizeArtworkUrl(item.artworkUrl100 || '');
+    const rawArt = normalizeArtworkUrl(item.artworkUrl100 || '');
+    const artwork100 =
+      isPlaylistOrCompilationAlbum(item.collectionName, item.artistName, item.trackName) ||
+      isCompilationArtworkUrl(item.artworkUrl100)
+        ? ''
+        : rawArt;
     const highRes = artwork100;
     const duration = item.trackTimeMillis ? Math.round(item.trackTimeMillis / 1000) : 210;
 

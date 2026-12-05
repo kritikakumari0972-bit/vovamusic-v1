@@ -413,8 +413,8 @@ export const RomanticCornerAccent: React.FC = () => {
     <div className="fixed bottom-[140px] md:bottom-[92px] xl:bottom-3 right-2.5 xl:right-4 z-30 select-none pointer-events-none flex flex-col items-end">
       {/* Compact Self-Fading Funny Speech Bubble */}
       {showBubble && reaction.reply && (
-        <div className="companion-bubble-in mb-1 max-w-[225px] sm:max-w-[248px] rounded-2xl bg-[#100824]/95 border border-pink-400/35 px-3 py-2 shadow-[0_14px_34px_rgba(4,2,14,0.85)]">
-          <div className="flex items-center justify-between gap-2 mb-0.5 text-[10px] font-bold tracking-wide text-pink-200">
+        <div className="companion-bubble-in mb-1 max-w-[225px] sm:max-w-[248px] rounded-2xl bg-[var(--nm-surface-elevated)] border border-pink-400/35 px-3 py-2 shadow-xl">
+          <div className="flex items-center justify-between gap-2 mb-0.5 text-[10px] font-bold tracking-wide text-pink-400">
             <span className="flex items-center gap-1.5">
               <span aria-hidden="true">{reaction.expressionEmoji}</span>
               <span>{reaction.label}</span>
@@ -446,7 +446,7 @@ export const RomanticCornerAccent: React.FC = () => {
         className="pointer-events-auto cursor-pointer relative w-[150px] h-[150px] sm:w-[178px] sm:h-[178px] rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
       >
         <div ref={mountRef} className="w-full h-full" />
-        <div className="pointer-events-none absolute bottom-1 right-1 inline-flex items-center gap-1 rounded-full bg-[#100824]/90 border border-pink-400/30 px-2 py-0.5 text-[10px] font-semibold text-pink-100 shadow-sm">
+        <div className="pointer-events-none absolute bottom-1 right-1 inline-flex items-center gap-1 rounded-full bg-[var(--nm-surface-elevated)] border border-pink-400/30 px-2 py-0.5 text-[10px] font-semibold text-pink-400 shadow-sm">
           <span aria-hidden="true">{reaction.expressionEmoji}</span>
           <span>{reaction.label}</span>
         </div>

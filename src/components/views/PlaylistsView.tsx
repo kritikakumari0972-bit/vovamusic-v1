@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { ListMusic, Plus, Play, Trash2, Share2, Music, Check, X } from 'lucide-react';
 import { Playlist } from '../../types/music';
 import { dbService } from '../../services/storage/indexedDbService';
-import { generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
+import { generateDistinctiveArtworkUrl, normalizeArtworkUrl } from '../../utils/artworkHelper';
 
 interface PlaylistsViewProps {
   onOpenPlaylist: (playlist: Playlist) => void;
@@ -147,9 +147,9 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
               >
                 <div>
                   <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-neutral-900 mb-3 shadow-md">
-                    {pl.coverUrl ? (
+                    {normalizeArtworkUrl(pl.coverUrl) ? (
                       <img
-                        src={pl.coverUrl}
+                        src={normalizeArtworkUrl(pl.coverUrl)}
                         alt={pl.title}
                         referrerPolicy="no-referrer"
                         onError={(e) => {
@@ -234,7 +234,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
           <form
             onSubmit={handleCreate}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-[#141523] border border-white/10 p-6 shadow-2xl space-y-4"
+            className="w-full max-w-md rounded-2xl bg-[var(--nm-surface-modal)] border border-[var(--nm-border-strong)] p-6 shadow-2xl space-y-4"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold text-white">Create New Playlist</h3>
