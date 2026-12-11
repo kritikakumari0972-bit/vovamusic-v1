@@ -9,6 +9,12 @@ import {
   isPlaylistOrCompilationAlbum,
   isCompilationArtworkUrl,
 } from '../../utils/artworkHelper';
+import {
+  extractCrossoverOperands,
+  generateSpacedQueryVariants,
+  isExplicitCrossoverOrEditQuery,
+  normalizeEffectiveDeezerRank,
+} from '../ai/songDetectorGuardrails';
 
 export interface ComprehensiveSearchResults {
   intent: SearchIntent;
@@ -371,9 +377,11 @@ export class SearchOrchestrator {
       artistName: hasArtistCue ? cleanArtistQuery : undefined,
     };
 
-    const categoryPhrase = (core: string) =>
+    const categoryPhrase = (core: string, allowBareSingle = false) =>
       new RegExp(
-        `^(?:(?:best|top|latest|new|all|popular|trending|superhit|hit|famous|favorite|favourite|old|classic|evergreen|nonstop|non-stop|hindi|indian|english|des[iy]|morning|night|late\\s+night|mood)\\s+)*(?:${core})(?:\\s+(?:${core}))*(?:\\s+(?:songs?|tracks?|hits?|music|playlist|mix|vibes?|anthems?|collection|jukebox|special|beats|tunes|melodies|geet|gaana|gana))+$|^(?:${core})(?:\\s+(?:${core}))*$`,
+        allowBareSingle
+          ? `^(?:(?:best|top|latest|new|all|popular|trending|superhit|hit|famous|favorite|favourite|old|classic|evergreen|nonstop|non-stop|hindi|indian|english|des[iy]|morning|night|late\\s+night|mood)\\s+)*(?:${core})(?:\\s+(?:${core}))*(?:\\s+(?:songs?|tracks?|music|hits?|playlist|mix|vibes?|anthems?|collection|jukebox|special|beats|tunes|melodies|geet|gaane|gana))+(?:\\s+(?:for|of)\\s+(?:${core})(?:\\s+(?:${core}))*)?$|^(?:(?:best|top|latest|new|all|popular|trending|superhit|hit|famous|old|classic|evergreen|nonstop|non-stop|hindi|indian|english|des[iy]|morning|night|late\\s+night|mood)\\s+)+(?:${core})(?:\\s+(?:${core}))*$|^(?:${core})(?:\\s+(?:${core}))*$`
+          : `^(?:(?:best|top|latest|new|all|popular|trending|superhit|hit|famous|favorite|favourite|old|classic|evergreen|nonstop|non-stop|hindi|indian|english|des[iy]|morning|night|late\\s+night|mood)\\s+)*(?:${core})(?:\\s+(?:${core}))*(?:\\s+(?:songs?|tracks?|music|hits?|playlist|mix|vibes?|anthems?|collection|jukebox|special|beats|tunes|melodies|geet|gaane|gana))+(?:\\s+(?:for|of)\\s+(?:${core})(?:\\s+(?:${core}))*)?$|^(?:(?:best|top|latest|new|all|popular|trending|superhit|hit|famous|old|classic|evergreen|nonstop|non-stop|hindi|indian|english|des[iy]|morning|night|late\\s+night|mood)\\s+)+(?:${core})(?:\\s+(?:${core}))*$|^songs?\\s+(?:for|of)\\s+(?:${core})(?:\\s+(?:${core}))*$`,
         'i'
       );
 
@@ -386,8 +394,8 @@ export class SearchOrchestrator {
       intent.isCategorySearch = false;
       intent.genre = 'Devotional';
     } else if (
-      categoryPhrase('(?:bhajan|bhajans|bhakti|kirtan|devotional|gurbani|shabad|morning\\s+prayer|arti|aarti|bhajans?)').test(q) ||
-      /\b(?:bhajan|bhajans|bhakti|devotional|kirtan|aarti|chalisa|mantra|stotra)\s+(?:songs?|hits?|tracks?|music|geet|playlist|collection)\b|(?:morning\s+prayer|peaceful\s+morning|भजन|आरती|भक्ति|कीर्तन)/i.test(q)
+      categoryPhrase('(?:bhajan|bhajans|bhakti|kirtan|devotional|gurbani|shabad|morning\\s+prayer|arti|aarti)', true).test(q) ||
+      /^(?:bhajan|bhajans|bhakti|devotional|kirtan|aarti|chalisa|mantra|stotra)\s+(?:songs?|hits?|tracks?|music|geet|playlist|collection)$|(?:morning\s+prayer|peaceful\s+morning|भजन|आरती|भक्ति|कीर्तन)/i.test(q)
     ) {
       intent.isDevotional = true;
       intent.isCategorySearch = true;
@@ -395,7 +403,7 @@ export class SearchOrchestrator {
       intent.targetType = 'bhajan';
     } else if (
       categoryPhrase('(?:party|club|dance|dj|bhangra|disco|nachne|weekend|wedding|sangeet|barati|mehfil)').test(q) ||
-      /(party songs|club songs|dance songs|party hits|superhit party|party dance|bhangra hits|dj songs)/i.test(q)
+      /^(?:party songs|club songs|dance songs|party hits|superhit party|party dance|bhangra hits|dj songs)$/i.test(q)
     ) {
       intent.isParty = true;
       intent.isCategorySearch = true;
@@ -403,7 +411,7 @@ export class SearchOrchestrator {
       intent.targetType = 'party';
     } else if (
       categoryPhrase('(?:sad|heartbreak|broken|breakup|emotional|alone|crying|dard|bewafa|judai)').test(q) ||
-      /(sad songs|heartbreak|sad emotional|emotional songs)/i.test(q)
+      /^(?:sad songs|heartbreak songs|sad emotional|emotional songs)$/i.test(q)
     ) {
       intent.isSad = true;
       intent.isCategorySearch = true;
@@ -411,57 +419,57 @@ export class SearchOrchestrator {
       intent.mood = 'sad';
     } else if (
       categoryPhrase('(?:romantic|love|ishq|pyar|mohabbat|romance|valentine|couple)').test(q) ||
-      /(romantic songs|love songs|romantic hindi|love hits)/i.test(q)
+      /^(?:romantic songs|love songs|romantic hindi|love hits)$/i.test(q)
     ) {
       intent.isRomantic = true;
       intent.isCategorySearch = true;
       intent.genre = 'Romantic';
       intent.mood = 'romantic';
-    } else if (categoryPhrase('(?:gym|workout|motivational|motivation|fitness|exercise|running|pump|power|training)').test(q)) {
+    } else if (categoryPhrase('(?:gym|workout|motivational|motivation|fitness|exercise|running|pump|power|training)').test(q) || /^(?:gym|workout|motivational)$/i.test(q)) {
       intent.isCategorySearch = true;
       intent.genre = 'Motivational';
       intent.mood = 'motivational';
-    } else if (categoryPhrase('(?:chill|lofi|lo-fi|relax|relaxing|study|focus|sleep|calm|peaceful|ambient|acoustic)').test(q)) {
+    } else if (categoryPhrase('(?:chill|lofi|lo-fi|relax|relaxing|study|focus|sleep|calm|peaceful|ambient|acoustic)').test(q) || /^(?:lofi|lo-fi)$/i.test(q)) {
       intent.isCategorySearch = true;
       intent.genre = 'Chill';
       intent.mood = 'chill';
     } else if (categoryPhrase('(?:road\\s+trip|long\\s+drive|drive|travel|travelling|journey|car|highway)').test(q)) {
       intent.isCategorySearch = true;
       intent.genre = 'Travel';
-    } else if (categoryPhrase('(?:90s|retro|old\\s+hindi|evergreen|classic\\s+hindi|golden\\s+era)').test(q)) {
+    } else if (categoryPhrase('(?:90s|retro|old\\s+hindi|evergreen|classic\\s+hindi|golden\\s+era)', true).test(q)) {
       intent.isCategorySearch = true;
       intent.genre = '90s Bollywood';
-    } else if (categoryPhrase('(?:sufi|qawwali|ghazal)').test(q)) {
+    } else if (categoryPhrase('(?:sufi|qawwali|ghazal)', true).test(q)) {
       intent.isCategorySearch = true;
       intent.genre = 'Sufi';
-    } else if (categoryPhrase('phonk|drift').test(q)) {
+    } else if (categoryPhrase('phonk|drift', true).test(q) && /^(?:phonk(?:\s+songs?)?|drift\s+phonk)$/i.test(q)) {
       intent.isCategorySearch = true;
       intent.genre = 'Phonk';
-    } else if (categoryPhrase('haryanvi|ragni').test(q)) {
+    } else if (categoryPhrase('haryanvi|ragni', true).test(q)) {
       intent.isCategorySearch = true;
       intent.genre = 'Haryanvi';
-    } else if (categoryPhrase('punjabi|bhangra').test(q)) {
+    } else if (categoryPhrase('punjabi|bhangra', true).test(q)) {
       intent.isCategorySearch = true;
       intent.genre = 'Punjabi';
-    } else if (categoryPhrase('bollywood|hindi').test(q)) {
+    } else if (categoryPhrase('bollywood|hindi', true).test(q)) {
       intent.isCategorySearch = true;
       intent.genre = 'Bollywood';
-    } else if (categoryPhrase('(?:south\\s+indian|tamil|telugu|malayalam|kannada|tollywood|kollywood)').test(q)) {
+    } else if (categoryPhrase('(?:south\\s+indian|tamil|telugu|malayalam|kannada|tollywood|kollywood)', true).test(q)) {
       intent.isCategorySearch = true;
       intent.genre = 'South Indian';
-    } else if (categoryPhrase('(?:hip\\s*hop|rap)').test(q)) {
+    } else if (categoryPhrase('(?:hip\\s*hop|rap)', true).test(q)) {
       intent.isCategorySearch = true;
       intent.genre = 'Hip-Hop';
     } else if (categoryPhrase('(?:rock|indie|alternative)').test(q)) {
       intent.isCategorySearch = true;
       intent.genre = 'Rock';
-    } else if (categoryPhrase('(?:edm|electronic|house|trance|techno)').test(q)) {
+    } else if (categoryPhrase('(?:edm|electronic|house|trance|techno)').test(q) || /^edm$/i.test(q)) {
       intent.isCategorySearch = true;
       intent.genre = 'Electronic';
-    } else if (categoryPhrase('(?:anime|j-?pop)').test(q)) {
+    } else if (categoryPhrase('(?:anime|j-?pop)').test(q) || /^j-?pop$/i.test(q)) {
       intent.isCategorySearch = true;
       intent.genre = 'Anime';
-    } else if (categoryPhrase('(?:k-?pop|korean)').test(q)) {
+    } else if (categoryPhrase('(?:k-?pop|korean)', true).test(q)) {
       intent.isCategorySearch = true;
       intent.genre = 'K-Pop';
     } else if (categoryPhrase('(?:english\\s+pop|english|western\\s+pop|pop|hollywood|international)').test(q)) {
@@ -508,6 +516,8 @@ export class SearchOrchestrator {
       !intent.isCategorySearch &&
       (/^https?:\/\//i.test(trimmed) ||
         wordCount >= 3 ||
+        Boolean(extractCrossoverOperands(trimmed)) ||
+        generateSpacedQueryVariants(trimmed).length > 0 ||
         /^(lyrics?:|what song|who sings|find song|song where|song that)/i.test(trimmed) ||
         /\b(lyrics?|movie|film|season|ost|theme|gaana|song about|sung by)\b/i.test(trimmed));
 
@@ -554,10 +564,16 @@ export class SearchOrchestrator {
         }
       }
 
-      // Automatic fallback AI detection when catalog search returns no results or weak relevance
+      // Automatic fallback AI detection when catalog search returns no results or only obscure low-play single-source matches
       const hasStrongCatalogHit = rawTracks.slice(0, 5).some((tr) => {
         const comb = `${MatchingEngine.extractCoreTitle(tr.title)} ${MatchingEngine.normalize(tr.artist)}`;
-        return MatchingEngine.phraseTokenCoverage(trimmed, comb) >= 0.7;
+        const effRank = normalizeEffectiveDeezerRank(tr.rank);
+        const sourcesCount = new Set((tr.availableSources || []).map((s) => s.provider)).size;
+        const hasPop =
+          (tr.playCount || 0) >= 100000 ||
+          effRank >= 350000 ||
+          (sourcesCount >= 2 && (effRank >= 120000 || (tr.playCount || 0) >= 20000));
+        return hasPop && MatchingEngine.phraseTokenCoverage(trimmed, comb) >= 0.7;
       });
       if (
         !options?.skipAiDetect &&
@@ -624,7 +640,9 @@ export class SearchOrchestrator {
         rawTracks = [...aiTracks, ...filteredRaw];
       }
 
+      const isCrossoverQuery = Boolean(extractCrossoverOperands(trimmed));
       const effectiveQuery =
+        !isCrossoverQuery &&
         aiHasValidMatch &&
         aiResult?.aiDetection?.detectedFromMode !== 'movie' &&
         aiResult?.aiDetection?.searchKeywords
@@ -632,7 +650,36 @@ export class SearchOrchestrator {
           : trimmed;
       const mergedTracks = MatchingEngine.deduplicateAndMerge(rawTracks, effectiveQuery);
       const rankedTracks = RankingEngine.rank(mergedTracks, intent, effectiveQuery);
-      const finalTracks = rankedTracks.length > 0 ? rankedTracks : rawTracks;
+      let finalTracks = rankedTracks.length > 0 ? rankedTracks : rawTracks;
+
+      if (aiHasValidMatch && aiResult?.verifiedTrack && !intent.isCategorySearch && aiResult.aiDetection?.detectedFromMode !== 'movie') {
+        const vTrack = aiResult.verifiedTrack;
+        const detMode = aiResult.aiDetection?.detectedFromMode;
+        const mustPinDetectedTop =
+          detMode === 'lyrics' ||
+          detMode === 'clue' ||
+          detMode === 'url' ||
+          detMode === 'typo' ||
+          isExplicitCrossoverOrEditQuery(trimmed);
+        const vIdx = finalTracks.findIndex(
+          (t) => t.id === vTrack.id || MatchingEngine.isSameRecording(t, vTrack, effectiveQuery)
+        );
+        const topHasEqualOrBetterAuthority =
+          !mustPinDetectedTop &&
+          finalTracks.length > 0 &&
+          vIdx !== 0 &&
+          MatchingEngine.phraseTokenCoverage(trimmed, `${finalTracks[0].title} ${finalTracks[0].artist}`) >= 0.72 &&
+          ((finalTracks[0].playCount || 0) >= 500_000 || normalizeEffectiveDeezerRank(finalTracks[0].rank) >= 180_000) &&
+          (finalTracks[0].playCount || 0) >= (vTrack.playCount || 0);
+        if (!topHasEqualOrBetterAuthority) {
+          if (vIdx > 0) {
+            const [pinned] = finalTracks.splice(vIdx, 1);
+            finalTracks = [pinned, ...finalTracks];
+          } else if (vIdx === -1) {
+            finalTracks = [vTrack, ...finalTracks];
+          }
+        }
+      }
 
       const artistDetection = this.detectAndMergeArtists(artists, finalTracks, trimmed, aiArtistNames);
       intent.isArtistQuery = intent.isCategorySearch

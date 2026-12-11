@@ -210,6 +210,15 @@ export const RomanticCornerAccent: React.FC = () => {
         const data = await res.json();
         if (ac.signal.aborted) return;
 
+        if (data?.rateLimited) {
+          aiCooldownUntilRef.current = Date.now() + 120000;
+          return;
+        }
+        if (data?.fallback) {
+          aiCooldownUntilRef.current = Date.now() + 120000;
+          return;
+        }
+
         if (res.ok && data?.success && data?.reaction) {
           const r = data.reaction as CompanionReaction;
           if (opts?.forceSpin || r.action === 'backflip' || r.action === 'fly') {

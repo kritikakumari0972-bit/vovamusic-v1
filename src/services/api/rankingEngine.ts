@@ -1,6 +1,17 @@
 import { Track, SearchIntent } from '../../types/music';
 import { MatchingEngine } from './matchingEngine';
 import { isCompilationArtworkUrl, isPlaylistOrCompilationAlbum } from '../../utils/artworkHelper';
+import {
+  areSpacelessEqual,
+  areTitleEquivalent,
+  computeCatalogPopularityScore,
+  extractCrossoverOperands,
+  extractTrackVariantTag,
+  hasUnrequestedFeatVariant,
+  isExplicitCrossoverOrEditQuery,
+  isTributeOrImpostorArtist,
+  normalizeEffectiveDeezerRank,
+} from '../ai/songDetectorGuardrails';
 
 export class RankingEngine {
   /**
@@ -11,20 +22,85 @@ export class RankingEngine {
     const cleanNormalized = MatchingEngine.normalize(intent.cleanQuery || rawQuery);
     const queryTokens = cleanNormalized.split(' ').filter((t) => t.length > 1);
 
-    const userWantsRemix = /\b(remix|club mix|dj|mashup|dhol mix)\b/i.test(rawNormalized);
+    const userWantsRemix = /\b(remix|club mix|dj|mashup|dhol mix|phonk)\b/i.test(rawNormalized);
     const userWantsSlowed = /\b(slowed|reverb|lofi|lo-fi|chill)\b/i.test(rawNormalized);
-    const userWantsCover = /\b(cover|acoustic|tribute)\b/i.test(rawNormalized);
+    const userWantsCover = /\b(cover|acoustic|tribute|version|reloaded)\b/i.test(rawNormalized);
     const userWantsInstrumental = /\b(instrumental|karaoke|piano)\b/i.test(rawNormalized);
 
-    const scoredTracks = tracks.map((track, index) => ({
-      track,
-      score: this.calculateScore(track, intent, rawNormalized, cleanNormalized, queryTokens, index, {
-        userWantsRemix,
-        userWantsSlowed,
+    const explicitEditOrCrossover = isExplicitCrossoverOrEditQuery(rawNormalized);
+    const hasExactTitleCandidateInPool = tracks.some((t) => {
+      if (extractTrackVariantTag(t.title || '')) return false;
+      const tCore = MatchingEngine.extractCoreTitle(t.title);
+      const tPlays = t.playCount || 0;
+      const tEffRank = normalizeEffectiveDeezerRank(t.rank);
+      const tProviders = new Set(t.availableSources.map((s) => s.provider)).size;
+      return (
+        Boolean(tCore && areTitleEquivalent(tCore, cleanNormalized)) &&
+        (tPlays >= 100_000 || tEffRank >= 120_000 || tProviders >= 2)
+      );
+    });
+
+    const scoredTracks = tracks.map((track, index) => {
+      let score = this.calculateScore(track, intent, rawNormalized, cleanNormalized, queryTokens, index, {
+        userWantsRemix: userWantsRemix || explicitEditOrCrossover,
+        userWantsSlowed: userWantsSlowed || explicitEditOrCrossover,
         userWantsCover,
         userWantsInstrumental,
-      }),
-    }));
+        explicitEditOrCrossover,
+      });
+
+      if (!intent.isCategorySearch && score > -500) {
+        const curCore = MatchingEngine.extractCoreTitle(track.title);
+        const curArtist = MatchingEngine.normalize(track.artist);
+        const curEffRank = normalizeEffectiveDeezerRank(track.rank);
+        const curPlays = track.playCount || 0;
+        const curProviders = new Set(track.availableSources.map((s) => s.provider)).size;
+        const hasStrongSameTitleOther = tracks.some((other) => {
+          if (other === track) return false;
+          const oCore = MatchingEngine.extractCoreTitle(other.title);
+          if (!oCore || !areTitleEquivalent(oCore, curCore)) return false;
+          if (extractTrackVariantTag(other.title || '')) return false;
+          const oArtist = MatchingEngine.normalize(other.artist);
+          if (!oArtist || oArtist === curArtist) return false;
+          const oEffRank = normalizeEffectiveDeezerRank(other.rank);
+          const oPlays = other.playCount || 0;
+          const oProviders = new Set(other.availableSources.map((s) => s.provider)).size;
+          const otherAuthoritative =
+            oPlays >= 1_500_000 ||
+            oEffRank >= 220_000 ||
+            (oProviders >= 2 && oEffRank >= 120_000) ||
+            Boolean(other.youtubeVideoId && (oEffRank >= 120_000 || oPlays >= 50_000));
+          const sharesArtistTok = curArtist
+            .split(' ')
+            .some((tok) => tok.length >= 4 && oArtist.includes(tok));
+          const curMinorLowPlaySpam =
+            !track.youtubeVideoId && !sharesArtistTok && curPlays > 0 && curPlays < 5_000;
+          const curMinor =
+            curMinorLowPlaySpam ||
+            (!track.youtubeVideoId &&
+              curPlays < 50_000 &&
+              curEffRank < 320_000 &&
+              curProviders <= 1 &&
+              !sharesArtistTok);
+          return otherAuthoritative && curMinor;
+        });
+        if (hasStrongSameTitleOther) {
+          score -= 2600;
+        }
+        // Demote titleless artist-only matches when exact authoritative titles exist (e.g. "Ucmamam Ki Neyleyim | Dilruba" on "dilruba")
+        if (
+          hasExactTitleCandidateInPool &&
+          !explicitEditOrCrossover &&
+          queryTokens.length <= 2 &&
+          MatchingEngine.phraseTokenCoverage(cleanNormalized, curCore) === 0 &&
+          !areSpacelessEqual(cleanNormalized, curCore)
+        ) {
+          score -= 2600;
+        }
+      }
+
+      return { track, score };
+    });
 
     // Filter out actual junk tracks, keeping legitimate catalog/soundtrack hits intact
     const validScored = scoredTracks.filter((item) => item.score > -500);
@@ -45,6 +121,7 @@ export class RankingEngine {
       userWantsSlowed: boolean;
       userWantsCover: boolean;
       userWantsInstrumental: boolean;
+      explicitEditOrCrossover?: boolean;
     }
   ): number {
     let score = 0;
@@ -55,9 +132,19 @@ export class RankingEngine {
     const fullArtist = MatchingEngine.normalize(track.artist);
     const album = MatchingEngine.normalize(track.album || '');
     const version = MatchingEngine.classifyVersion(track.title, track.artist);
+    const effRank = normalizeEffectiveDeezerRank(track.rank);
+    const isObscureSelfTitledSpam =
+      !intent.isCategorySearch &&
+      coreTitle.length >= 4 &&
+      areTitleEquivalent(coreTitle, primaryArtist) &&
+      (track.playCount || 0) < 100_000 &&
+      effRank < 250_000;
 
     // Severe penalty for detected junk, karaoke, instrumental, nightcore, 9d, bootleg, or amateur versions
-    if (MatchingEngine.isJunkTrack(track.title, track.artist, rawNormalized, track.album)) {
+    if (
+      MatchingEngine.isJunkTrack(track.title, track.artist, rawNormalized, track.album) ||
+      isTributeOrImpostorArtist(track.artist, rawNormalized)
+    ) {
       return -1000;
     }
 
@@ -68,7 +155,7 @@ export class RankingEngine {
       score -= 1200;
     } else if (
       track.album &&
-      /\b(?:apple\s+music\s+live:?|rock\s+montreal|live\s+(?:at|in|from)|in\s+concert|t[\s-]*series\s+acoustics|the\s+unwind\s+mix|covers?\s+at\s+work|revisited)\b/i.test(track.album)
+      /\b(?:apple\s+music\s+live:?|rock\s+montreal|live\s+(?:at|in|from\s+(?!the\s+moon\b))|in\s+concert|disc\s+\d+\s+live|tour\s+collection|tiny\s+desk|t[\s-]*series\s+acoustics|the\s+unwind\s+mix|covers?\s+at\s+work|(?:bollywood|classic|retro|old)\s+revisited|revisited\s+vol)\b/i.test(track.album)
     ) {
       score -= 900;
     } else if (track.album) {
@@ -104,10 +191,14 @@ export class RankingEngine {
       const aPhon = MatchingEngine.phoneticNormalizePhrase(primaryArtist);
 
       // 0. Dual Intent: Does the query contain BOTH the song's title AND the song's artist (including typos/phonetic)?
+      const leadArtistNorm = MatchingEngine.normalize(String(track.artist || '').split(/[,&]/)[0] || '') || primaryArtist;
       const artistTokens = primaryArtist.split(' ').filter((w) => w.length > 2);
       const titleTokens = coreTitle.split(' ').filter((w) => w.length > 2);
       const titleCov = MatchingEngine.phraseTokenCoverage(coreTitle, cleanNormalized);
-      const artistCov = MatchingEngine.phraseTokenCoverage(primaryArtist, cleanNormalized);
+      const artistCov = Math.max(
+        MatchingEngine.phraseTokenCoverage(primaryArtist, cleanNormalized),
+        MatchingEngine.phraseTokenCoverage(leadArtistNorm, cleanNormalized)
+      );
 
       const hasArtistInQuery =
         (artistTokens.length > 0 && artistTokens.some((tok) => cleanNormalized.includes(tok))) ||
@@ -116,13 +207,31 @@ export class RankingEngine {
         (titleTokens.length > 0 && titleTokens.some((tok) => cleanNormalized.includes(tok))) ||
         titleCov >= 0.72;
 
-      if (hasTitleInQuery && hasArtistInQuery) {
+      if (hasTitleInQuery && hasArtistInQuery && !isObscureSelfTitledSpam) {
         score += 1500; // Undisputed authentic master match!
+        if (titleCov >= 0.92 && artistCov >= 0.7) {
+          score += 650; // Complete clean title + artist match without extra title words ("Bad Boy" over "Bad Boy X Bad Girl")
+        }
       }
 
-      // 1. Exact & Phonetic title match
-      if (coreTitle === cleanNormalized || coreTitle === rawNormalized) {
-        score += 1050;
+      const crossoverOps = extractCrossoverOperands(rawNormalized);
+      if (crossoverOps) {
+        const combCand = `${fullTitle} ${fullArtist}`;
+        const leftCov = MatchingEngine.phraseTokenCoverage(crossoverOps.left, combCand);
+        const rightCov = MatchingEngine.phraseTokenCoverage(crossoverOps.right, combCand);
+        if (leftCov >= 0.72 && rightCov >= 0.72) {
+          score += 3200;
+        } else if ((leftCov >= 0.72) !== (rightCov >= 0.72)) {
+          score -= 1400;
+        }
+      }
+
+      // 1. Exact & Phonetic & Spaceless compound title match ("badboy" === "bad boy")
+      if (
+        areTitleEquivalent(coreTitle, cleanNormalized) ||
+        areTitleEquivalent(coreTitle, rawNormalized)
+      ) {
+        score += 1150;
       } else if (tPhon && qPhon && tPhon === qPhon) {
         score += 920;
       } else if (coreTitle.startsWith(cleanNormalized) || cleanNormalized.startsWith(coreTitle)) {
@@ -131,13 +240,19 @@ export class RankingEngine {
         score += 320;
       }
 
-      // 2. Exact & Phonetic artist match
-      if (primaryArtist === cleanNormalized || primaryArtist === rawNormalized) {
-        score += 850;
-      } else if (aPhon && qPhon && aPhon === qPhon) {
-        score += 740;
-      } else if (fullArtist.includes(cleanNormalized) || cleanNormalized.includes(fullArtist)) {
-        score += 420;
+      // 2. Exact & Phonetic artist match (suppressed for obscure self-titled spam where artist merely mirrors title)
+      if (!isObscureSelfTitledSpam) {
+        if (primaryArtist === cleanNormalized || primaryArtist === rawNormalized) {
+          score += 850;
+        } else if (aPhon && qPhon && aPhon === qPhon) {
+          score += 740;
+        } else if (
+          fullArtist.includes(cleanNormalized) ||
+          cleanNormalized.includes(fullArtist) ||
+          (leadArtistNorm.length >= 3 && cleanNormalized.includes(leadArtistNorm))
+        ) {
+          score += 420;
+        }
       }
 
       // 3. Typo-tolerant & phonetic token coverage across title and artist
@@ -180,9 +295,18 @@ export class RankingEngine {
         }
       }
 
-      // Movie / Album match boost (so searching only a movie name ranks ALL original movie OST songs high)
+      // Movie / Album match boost (never award OST boost to self-titled/featuring single covers like "Passive" or "Tu Hai Kahan (feat. ZAYN)")
+      const isSingleAlbum = /\b(?:single|ep|remix|deluxe)\b|\b(?:feat|ft|featuring|with)\.?(?:\s|$)/i.test(track.album || '');
+      const albumCore = MatchingEngine.extractCoreTitle(track.album || '');
+      const isSelfTitled = Boolean(album && coreTitle && (album === coreTitle || (albumCore && albumCore === coreTitle)));
       const albumCov = album ? MatchingEngine.phraseTokenCoverage(cleanNormalized, album) : 0;
-      const isMovieAlbumMatch = Boolean(album && (album === cleanNormalized || albumCov >= 0.72));
+      const isMovieAlbumMatch = Boolean(
+        album &&
+          !isSingleAlbum &&
+          !isSelfTitled &&
+          !isCompRelease &&
+          (album === cleanNormalized || albumCov >= 0.72)
+      );
       if (isMovieAlbumMatch) {
         score += 1350;
       }
@@ -272,22 +396,34 @@ export class RankingEngine {
       if (isSadTrack) score += 120;
     }
 
-    // 7. Deezer worldwide rank boost (top master tracks have rank 700k-999k)
-    if (track.rank && track.rank > 0) {
-      score += Math.min(650, Math.floor(track.rank / 1500));
+    // 7. Normalized Deezer rank & unified logarithmic JioSaavn popularity scoring (filters rank=100k & sub-15k spam)
+    const varTag = extractTrackVariantTag(track.title || '');
+    if (
+      varTag &&
+      !prefs.explicitEditOrCrossover &&
+      !prefs.userWantsRemix &&
+      !prefs.userWantsSlowed &&
+      !prefs.userWantsCover &&
+      !prefs.userWantsInstrumental
+    ) {
+      score -= 1400;
     }
 
-    // 8. Popularity / play count signal (JioSaavn / streaming plays)
-    if (track.playCount && track.playCount > 0) {
-      const playBoost = Math.min(420, Math.floor(Math.log10(track.playCount) * 58));
-      score += playBoost;
-      // Slightly demote very low-play obscure uploads vs multi-million-play studio hits without deleting regional classics
-      if (track.playCount < 15000 && uniqueProviders <= 1 && (track.rank || 0) < 150000) {
-        score -= 220;
-      }
+    if (hasUnrequestedFeatVariant(track.title || '', rawNormalized)) {
+      score -= (track.playCount || 0) === 0 ? 1100 : 550;
+    }
+    if (isObscureSelfTitledSpam) {
+      score -= 3200;
     }
 
-    // 9. Official Video views bonus (e.g. 500M+ views)
+    score += computeCatalogPopularityScore({
+      playCount: track.playCount,
+      deezerRank: effRank,
+      sourceCount: uniqueProviders,
+      hasRegistry: Boolean(track.youtubeVideoId),
+    });
+
+    // 8. Official Video views bonus (e.g. 500M+ views)
     if (track.views && (track.views.includes('M') || track.views.includes('B') || track.views.includes('crore'))) {
       score += 220;
     }

@@ -27,8 +27,11 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
   onComplete,
   minDurationMs = 2800,
 }) => {
-  const [fadingOut, setFadingOut] = useState(false);
-  const [visible, setVisible] = useState(true);
+  const skipSplash =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('autostart') === '1';
+  const [fadingOut, setFadingOut] = useState(skipSplash);
+  const [visible, setVisible] = useState(!skipSplash);
 
   const stageRef = useRef<SVGSVGElement | null>(null);
   const coreRef = useRef<SVGCircleElement | null>(null);
@@ -55,6 +58,10 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
   );
 
   useEffect(() => {
+    if (skipSplash) {
+      onComplete?.();
+      return;
+    }
     const durationSec = Math.max(1.2, minDurationMs / 1000);
     const t0 = performance.now();
     let rafId = 0;

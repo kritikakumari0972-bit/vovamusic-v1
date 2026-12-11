@@ -13,7 +13,6 @@ import {
   ListMusic,
   Disc3,
   UserCheck,
-  SlidersHorizontal,
 } from 'lucide-react';
 import { usePlayer, usePlayerTime } from '../../services/player/playerContext';
 import { dbService } from '../../services/storage/indexedDbService';
@@ -27,28 +26,60 @@ import {
   isCompilationArtworkUrl,
 } from '../../utils/artworkHelper';
 import { MatchingEngine } from '../../services/api/matchingEngine';
-import { LiveBeatVisualizer } from '../common/LiveBeatVisualizer';
-import { EQ_PRESETS } from '../../services/player/audioEqualizerEngine';
+import { useTrackBannerPalette } from '../../hooks/useTrackBannerPalette';
+import { ArtworkNeonPalette } from '../../utils/artworkPalette';
+import { computeFlowOffsets } from '../../services/player/flowingBarMath';
 
 const RightSidebarTimeline: React.FC<{
   fallbackDuration: number;
   seekTo: (s: number) => void;
   formatTime: (s: number) => string;
-}> = ({ fallbackDuration, seekTo, formatTime }) => {
+  isPlaying: boolean;
+  hasTrack: boolean;
+  palette: ArtworkNeonPalette;
+}> = ({ fallbackDuration, seekTo, formatTime, isPlaying, hasTrack, palette }) => {
   const { currentTime, duration } = usePlayerTime();
   const effectiveDuration =
     duration > 0 && isFinite(duration) ? duration : fallbackDuration || 200;
-  const progressPercent = Math.min(100, Math.max(0, (currentTime / effectiveDuration) * 100));
+  const progressRatio = Math.min(1, Math.max(0, currentTime / effectiveDuration));
+  const progressPercent = progressRatio * 100;
+  const progressFlow = computeFlowOffsets(progressRatio);
 
   return (
     <div className="space-y-1 mb-3">
-      <div className="relative group/bar w-full h-1.5 bg-white/10 rounded-full cursor-pointer flex items-center">
-        <div
-          className="h-full bg-gradient-to-r from-cyan-400 to-violet-500 rounded-full relative"
-          style={{ width: `${progressPercent}%` }}
-        >
-          <span className="absolute right-0 -top-1 w-3 h-3 rounded-full bg-white opacity-0 group-hover/bar:opacity-100 transition-opacity" />
+      <div
+        className="relative group/bar w-full h-1.5 bg-white/10 rounded-full cursor-pointer flex items-center transition-[box-shadow,background] duration-300"
+        style={{
+          background: hasTrack
+            ? `linear-gradient(90deg, ${palette.glowSoft} 0%, rgba(255,255,255,0.1) 100%)`
+            : undefined,
+          boxShadow: hasTrack && isPlaying ? `0 0 12px ${palette.glowSoft}` : undefined,
+        }}
+      >
+        <div className="relative w-full h-full rounded-full overflow-hidden">
+          <div
+            className="absolute inset-0 rounded-full overflow-hidden transition-transform duration-150 ease-linear"
+            style={{ transform: progressFlow.maskTransform }}
+          >
+            <div
+              data-testid="sidebar-flowing-bar"
+              className={`w-full h-full rounded-full ${
+                hasTrack
+                  ? `nm-banner-flowing-bar ${isPlaying ? 'nm-banner-flowing-bar-active' : ''}`
+                  : 'bg-gradient-to-r from-cyan-400 to-violet-500'
+              } transition-transform duration-150 ease-linear`}
+              style={{ transform: progressFlow.barTransform }}
+            />
+          </div>
         </div>
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-white opacity-0 group-hover/bar:opacity-100 transition-opacity"
+          style={{
+            left: `${progressPercent}%`,
+            boxShadow: hasTrack ? `0 0 10px ${palette.primary}` : undefined,
+          }}
+        />
         <input
           type="range"
           min={0}
@@ -83,10 +114,6 @@ export const RightSidebar: React.FC = () => {
     playTrack,
     setShowFullPlayer,
     setShowQueueDrawer,
-    setShowEqualizerModal,
-    eqEnabled,
-    eqPreset,
-    inPlayerVideoMode,
   } = usePlayer();
 
   const [isFav, setIsFav] = useState(false);
@@ -95,6 +122,7 @@ export const RightSidebar: React.FC = () => {
   const [artistPortraitMap, setArtistPortraitMap] = useState<Record<string, string>>({});
   const [chartsLoading, setChartsLoading] = useState(true);
   const [nowPlayingImgError, setNowPlayingImgError] = useState(false);
+  const bannerPalette = useTrackBannerPalette(currentTrack, nowPlayingImgError);
 
   useEffect(() => {
     let isMounted = true;
@@ -171,12 +199,6 @@ export const RightSidebar: React.FC = () => {
     return `${m}:${s.toString().padStart(2, '0')}`;
   };
 
-  const activeEqLabel = !eqEnabled
-    ? 'Off'
-    : eqPreset === 'custom'
-    ? 'Custom'
-    : EQ_PRESETS[eqPreset].label;
-
   const uniqueAlbums = useMemo(() => {
     const map = new Map<string, Track>();
     for (const t of topChartsTracks) {
@@ -217,27 +239,57 @@ export const RightSidebar: React.FC = () => {
       ? uniqueArtists
       : topChartsTracks.slice(0, 10);
 
+  const nowPlayingCardStyle = currentTrack
+    ? ({
+        '--nm-song-primary': bannerPalette.primary,
+        '--nm-song-secondary': bannerPalette.secondary,
+        '--nm-song-tertiary': bannerPalette.tertiary,
+        '--nm-song-glow': bannerPalette.glowStrong,
+        '--nm-song-glow-soft': bannerPalette.glowSoft,
+      } as React.CSSProperties)
+    : undefined;
+
   return (
     <aside className="hidden xl:flex flex-col w-[340px] shrink-0 h-full bg-[var(--nm-surface-right-sidebar)] border-l border-[var(--nm-border)] p-4 xl:pb-24 space-y-4 select-none overflow-y-auto transition-colors duration-200">
       {/* 1. Now Playing Card */}
-      <div className="relative rounded-2xl bg-[var(--nm-surface-right-card)] border border-[var(--nm-border)] p-4 shadow-xl overflow-hidden group">
-        <div className="flex items-center justify-between mb-3">
+      <div
+        data-testid="sidebar-now-playing-card"
+        data-banner-primary={currentTrack ? bannerPalette.primary : undefined}
+        style={nowPlayingCardStyle}
+        className="relative rounded-2xl bg-[var(--nm-surface-right-card)] border border-[var(--nm-border)] p-4 shadow-xl overflow-hidden group transition-[box-shadow,border-color] duration-500"
+      >
+        {currentTrack && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 opacity-50 transition-opacity duration-500"
+            style={{
+              background: `radial-gradient(ellipse at 20% 0%, ${bannerPalette.glowSoft}, transparent 60%), radial-gradient(ellipse at 85% 100%, ${bannerPalette.glowSoft}, transparent 58%)`,
+            }}
+          />
+        )}
+        <div className="relative z-10 flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                isPlaying ? 'bg-cyan-400' : 'bg-neutral-500'
-              }`}
+              className="w-1.5 h-1.5 rounded-full transition-colors duration-300"
+              style={{
+                backgroundColor: currentTrack
+                  ? bannerPalette.primary
+                  : isPlaying
+                  ? '#22d3ee'
+                  : '#737373',
+                boxShadow: currentTrack && isPlaying ? `0 0 8px ${bannerPalette.primary}` : undefined,
+              }}
             />
             <span className="text-[11px] font-bold tracking-wider text-neutral-300 uppercase">
               {currentTrack ? (isPlaying ? 'Now Playing' : 'Paused') : 'Ready to Play'}
             </span>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setShowQueueDrawer(true)}
-              className="p-1.5 rounded-lg hover:bg-white/10 text-neutral-400 hover:text-white transition"
+              className="nm-btn-glass w-8 h-8 flex items-center justify-center rounded-lg border border-white/10 text-neutral-300 hover:text-white cursor-pointer"
               title="View Play Queue"
               aria-label="View Play Queue"
             >
@@ -246,7 +298,7 @@ export const RightSidebar: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowFullPlayer(true)}
-              className="p-1.5 rounded-lg hover:bg-white/10 text-neutral-400 hover:text-white transition"
+              className="nm-btn-glass w-8 h-8 flex items-center justify-center rounded-lg border border-white/10 text-neutral-300 hover:text-white cursor-pointer"
               title="Expand Full Player"
               aria-label="Expand Full Player"
             >
@@ -258,7 +310,7 @@ export const RightSidebar: React.FC = () => {
         {/* Album Artwork */}
         <div
           onClick={() => setShowFullPlayer(true)}
-          className="nm-keep-dark relative aspect-[16/10] w-full rounded-xl overflow-hidden mb-3.5 cursor-pointer bg-gradient-to-br from-violet-950 via-neutral-900 to-black border border-white/10 group-hover:border-white/20 transition-all flex items-center justify-center"
+          className="nm-keep-dark relative z-10 aspect-[16/10] w-full rounded-xl overflow-hidden mb-3.5 cursor-pointer bg-gradient-to-br from-violet-950 via-neutral-900 to-black border border-white/10 group-hover:border-white/20 shadow-lg transition-all duration-300 flex items-center justify-center"
         >
           {nowPlayingCover ? (
             <img
@@ -290,8 +342,8 @@ export const RightSidebar: React.FC = () => {
         </div>
 
         {/* Title, Artist and Actions */}
-        <div className="flex items-start justify-between mb-3">
-          <div className="flex-1 min-w-0 pr-2">
+        <div className="flex items-center justify-between mb-3 gap-2">
+          <div className="flex-1 min-w-0">
             <h3 className="font-bold text-sm text-white truncate font-['Plus_Jakarta_Sans']">
               {currentTrack?.title || 'Select any track'}
             </h3>
@@ -301,18 +353,22 @@ export const RightSidebar: React.FC = () => {
           </div>
           <div className="flex items-center gap-1 shrink-0">
             <button
+              type="button"
               onClick={handleToggleFav}
-              className={`p-1.5 rounded-lg transition ${
-                isFav ? 'text-rose-500' : 'text-neutral-400 hover:text-white'
+              className={`nm-btn-transport w-8 h-8 flex items-center justify-center rounded-lg border border-white/10 cursor-pointer ${
+                isFav ? 'text-rose-500 border-rose-500/30 bg-rose-500/10' : 'text-neutral-400 hover:text-white'
               }`}
               title="Favorite"
+              aria-label="Favorite"
             >
               <Heart className={`w-4 h-4 ${isFav ? 'fill-rose-500' : ''}`} />
             </button>
             <button
+              type="button"
               onClick={() => setShowFullPlayer(true)}
-              className="p-1.5 rounded-lg text-neutral-400 hover:text-white transition"
+              className="nm-btn-transport w-8 h-8 flex items-center justify-center rounded-lg border border-white/10 text-neutral-400 hover:text-white cursor-pointer"
               title="More options"
+              aria-label="More options"
             >
               <MoreHorizontal className="w-4 h-4" />
             </button>
@@ -320,36 +376,47 @@ export const RightSidebar: React.FC = () => {
         </div>
 
         {/* Progress Timeline (Isolated time updates) */}
-        <RightSidebarTimeline
-          fallbackDuration={currentTrack?.durationSeconds || 200}
-          seekTo={seekTo}
-          formatTime={formatTime}
-        />
+        <div className="relative z-10">
+          <RightSidebarTimeline
+            fallbackDuration={currentTrack?.durationSeconds || 200}
+            seekTo={seekTo}
+            formatTime={formatTime}
+            isPlaying={isPlaying}
+            hasTrack={Boolean(currentTrack)}
+            palette={bannerPalette}
+          />
+        </div>
 
         {/* Player Controls */}
-        <div className="flex items-center justify-between px-2 mb-3">
+        <div className="relative z-10 grid grid-cols-5 items-center justify-items-center pt-1">
           <button
+            type="button"
             onClick={toggleShuffle}
-            className={`p-1.5 rounded-lg transition ${
-              isShuffled ? 'text-cyan-400' : 'text-neutral-400 hover:text-white'
+            className={`nm-btn-transport w-9 h-9 flex items-center justify-center rounded-xl border border-white/10 cursor-pointer ${
+              isShuffled ? 'text-cyan-400 bg-cyan-400/10 border-cyan-400/30' : 'text-neutral-400 hover:text-white'
             }`}
             title="Shuffle"
+            aria-label="Shuffle"
           >
             <Shuffle className="w-4 h-4" />
           </button>
 
           <button
+            type="button"
             onClick={previousTrack}
-            className="p-1.5 rounded-lg text-neutral-300 hover:text-white transition"
+            className="nm-btn-transport w-9 h-9 flex items-center justify-center rounded-xl border border-white/10 text-neutral-300 hover:text-white cursor-pointer"
             title="Previous"
+            aria-label="Previous"
           >
             <SkipBack className="w-5 h-5 fill-current" />
           </button>
 
           <button
+            type="button"
             onClick={togglePlayPause}
-            className="p-3 rounded-full bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] hover:opacity-90 active:scale-95 transition shadow-lg"
+            className="nm-btn-cta w-11 h-11 flex items-center justify-center rounded-full bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] hover:opacity-95 hover:scale-105 cursor-pointer"
             title={isPlaying ? 'Pause' : 'Play'}
+            aria-label={isPlaying ? 'Pause' : 'Play'}
           >
             {isPlaying ? (
               <Pause className="w-5 h-5 fill-current" />
@@ -359,53 +426,26 @@ export const RightSidebar: React.FC = () => {
           </button>
 
           <button
+            type="button"
             onClick={nextTrack}
-            className="p-1.5 rounded-lg text-neutral-300 hover:text-white transition"
+            className="nm-btn-transport w-9 h-9 flex items-center justify-center rounded-xl border border-white/10 text-neutral-300 hover:text-white cursor-pointer"
             title="Next"
+            aria-label="Next"
           >
             <SkipForward className="w-5 h-5 fill-current" />
           </button>
 
           <button
+            type="button"
             onClick={cycleRepeatMode}
-            className={`p-1.5 rounded-lg transition ${
-              repeatMode !== 'off' ? 'text-violet-400' : 'text-neutral-400 hover:text-white'
+            className={`nm-btn-transport w-9 h-9 flex items-center justify-center rounded-xl border border-white/10 cursor-pointer ${
+              repeatMode !== 'off' ? 'text-violet-400 bg-violet-400/10 border-violet-400/30' : 'text-neutral-400 hover:text-white'
             }`}
             title="Repeat"
+            aria-label="Repeat"
           >
             <Repeat className="w-4 h-4" />
           </button>
-        </div>
-
-        {/* Live Beat-Synced Equalizer Spectrum */}
-        <div className="pt-2.5 border-t border-white/8 space-y-2">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="text-neutral-400 font-medium">
-              Beat Spectrum · {activeEqLabel}
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowEqualizerModal(true)}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/5 hover:bg-cyan-500/20 text-cyan-300 border border-white/10 hover:border-cyan-400/35 text-[11px] font-semibold transition cursor-pointer"
-              title="Open Audio Equalizer"
-            >
-              <SlidersHorizontal className="w-3 h-3" />
-              <span>Equalizer</span>
-            </button>
-          </div>
-          <div
-            onClick={() => setShowEqualizerModal(true)}
-            className="cursor-pointer rounded-xl bg-black/25 px-2 py-1.5 border border-white/5 hover:border-cyan-400/25 transition"
-            title="Click to tune Equalizer"
-          >
-            <LiveBeatVisualizer
-              isPlaying={isPlaying}
-              isVideoFallback={inPlayerVideoMode}
-              bars={28}
-              variant="bars"
-              className="h-9"
-            />
-          </div>
         </div>
       </div>
 
@@ -553,10 +593,10 @@ export const RightSidebar: React.FC = () => {
                       playTrack(track, topChartsTracks);
                     }
                   }}
-                  className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition ${
+                  className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
                     isCurrent && isPlaying
-                      ? 'bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)]'
-                      : 'bg-white/10 text-neutral-200 group-hover:bg-[var(--nm-cta-bg)] group-hover:text-[var(--nm-cta-text)]'
+                      ? 'nm-btn-cta bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)]'
+                      : 'nm-btn-glass text-neutral-200 border border-white/10 group-hover:bg-[var(--nm-cta-bg)] group-hover:text-[var(--nm-cta-text)]'
                   }`}
                   title={`Play ${track.title}`}
                 >

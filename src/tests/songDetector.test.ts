@@ -4,14 +4,25 @@ import {
   isEmojiOrStylizedSpamCandidate,
   isTributeOrImpostorArtist,
   stripWebsiteWatermarkTags,
+  stripFeaturedCredits,
   extractTrackVariantTag,
+  normalizeEffectiveDeezerRank,
+  computeCatalogPopularityScore,
+  artistsShareVerifiedPerson,
   normalizeSourceFamily,
   hasGroundedQueryRelationship,
   isQualifiedDetectionWinner,
   isVerifiedTrackRelevant,
   shouldUseMovieSoundtrackMode,
   tokenFuzzySim,
+  areSpacelessEqual,
+  generateSpacedQueryVariants,
+  extractCrossoverOperands,
+  isExplicitCrossoverOrEditQuery,
+  areTitleEquivalent,
+  hasUnrequestedFeatVariant,
 } from '../services/ai/songDetectorGuardrails';
+import { isPlaylistOrCompilationAlbum } from '../utils/artworkHelper';
 
 describe('Song Detector Guardrails & Anti-Hallucination Regression Suite', () => {
   it('1. Rejects stopword-only traps in lyric matching while matching genuine lyrics', () => {
@@ -350,6 +361,7 @@ We found love in a hopeless place
   it('8. Rejects tribute impostor artists, strips site watermarks, and separates studio originals from acoustic/reloaded/salsa variants', () => {
     expect(isTributeOrImpostorArtist("Hello I'm Adele")).toBe(true);
     expect(isTributeOrImpostorArtist('Originally Performed By Lata Mangeshkar')).toBe(true);
+    expect(isTributeOrImpostorArtist('Goldplay.live')).toBe(true);
     expect(isTributeOrImpostorArtist('Adele')).toBe(false);
     expect(isTributeOrImpostorArtist('Pritam, Arijit Singh')).toBe(false);
 
@@ -365,6 +377,7 @@ We found love in a hopeless place
 
     expect(stripWebsiteWatermarkTags('Pritam, Mohit Chauhan [FusionBD.Com]')).toBe('Pritam, Mohit Chauhan');
     expect(stripWebsiteWatermarkTags('Alka Yagnik (PagalWorld.com)')).toBe('Alka Yagnik');
+    expect(stripFeaturedCredits('Oo Antava Oo Oo Antava (feat. Allu Arjun & Samantha)')).toBe('Oo Antava Oo Oo Antava');
 
     expect(extractTrackVariantTag('Pasoori')).toBe('');
     expect(extractTrackVariantTag('Pasoori (Acoustic)')).toBe('acoustic');
@@ -372,5 +385,129 @@ We found love in a hopeless place
     expect(extractTrackVariantTag('Despacito (Versión Salsa)')).toBe('latin-alt');
     expect(extractTrackVariantTag('Channa Mereya (Lo-Fi Mix)')).toBe('lofi-speed');
     expect(extractTrackVariantTag('Tum Hi Ho (DJ Remix)')).toBe('remix');
+    expect(extractTrackVariantTag('Bachna Ae Haseeno - Phonk')).toBe('phonk');
+    expect(extractTrackVariantTag('Mere Naseeb Mein (Dumber Mix)')).toBe('remix');
+    expect(extractTrackVariantTag('Golden Hour (Indian Version)')).toBe('alt-version');
+    expect(extractTrackVariantTag('Shayad (Film Version)')).toBe('alt-version');
+    expect(extractTrackVariantTag('Bol Na Halke HALKE(MUSIC)')).toBe('instrumental');
+    expect(extractTrackVariantTag('O Haseena Zulfon Wali (Revival)')).toBe('reloaded');
+    expect(extractTrackVariantTag('Kaun Tujhe (Armaan Malik Version)')).toBe('alt-version');
+    expect(extractTrackVariantTag('Stitches (Album Version)')).toBe('');
+    expect(extractTrackVariantTag('Handwritten (Revisited)')).toBe('');
+  });
+
+  it('9. Normalizes Deezer 100k spam ranks, scores popularity logarithmically, and blocks first-name soundalikes while allowing high-rank composer fallbacks', () => {
+    expect(normalizeEffectiveDeezerRank(100000)).toBe(0);
+    expect(normalizeEffectiveDeezerRank(899965)).toBe(899965);
+
+    const obscureScore = computeCatalogPopularityScore({ playCount: 4, deezerRank: 100000, sourceCount: 1 });
+    const blockbusterScore = computeCatalogPopularityScore({ playCount: 47_252_831, deezerRank: 271_000, sourceCount: 2 });
+    const ultraHitScore = computeCatalogPopularityScore({ playCount: 221_702_425, deezerRank: 0, sourceCount: 1 });
+    expect(obscureScore).toBeLessThan(-2000);
+    expect(blockbusterScore).toBeGreaterThan(2500);
+    expect(ultraHitScore).toBeGreaterThan(2700);
+
+    // Block first-name soundalikes like Atif Aslam vs Aatif Rehman / Atif Rashid / Hafiz Atif Alam Qadri
+    expect(artistsShareVerifiedPerson('Atif Aslam', 'Aatif Rehman').isFirstNameSoundalikeMismatch).toBe(true);
+    expect(artistsShareVerifiedPerson('Atif Aslam', 'Atif Rashid').isFirstNameSoundalikeMismatch).toBe(true);
+    expect(artistsShareVerifiedPerson('Atif Aslam', 'Hafiz Atif Alam Qadri').isFirstNameSoundalikeMismatch).toBe(true);
+    expect(artistsShareVerifiedPerson('Atif Aslam', 'Atif Aslam, Sachin-Jigar').matched).toBe(true);
+
+    // Reject first-name soundalike cover even with high synthetic rawScore
+    expect(
+      isVerifiedTrackRelevant({
+        trackTitle: 'Tajdar-E-Haram',
+        trackArtist: 'Aatif Rehman',
+        rawScore: 3000,
+        targetTitle: 'Tajdar-E-Haram',
+        targetArtist: 'Atif Aslam',
+        playCount: 250000,
+      })
+    ).toBe(false);
+
+    // Allow exact high-rank soundtrack composer credit (e.g. Shankar-Ehsaan-Loy for Bol Na Halke Halke)
+    expect(
+      isVerifiedTrackRelevant({
+        trackTitle: 'Bol Na Halke Halke',
+        trackArtist: 'Shankar-Ehsaan-Loy',
+        trackAlbum: 'Jhoom Barabar Jhoom',
+        rawScore: 2250,
+        targetTitle: 'Bol Na Halke Halke',
+        targetArtist: 'Rahat Fateh Ali Khan, Mahalaxmi Iyer',
+        deezerRank: 267032,
+      })
+    ).toBe(true);
+  });
+
+  it('10. Handles compound-word variants, viral crossovers, impostor suffixes, and inflated Deezer rank traps', () => {
+    expect(areSpacelessEqual('badboy', 'Bad Boy')).toBe(true);
+    expect(areSpacelessEqual('superstar', 'Super Star')).toBe(true);
+    expect(areSpacelessEqual('dilruba', 'dil ka rishta')).toBe(false);
+
+    expect(generateSpacedQueryVariants('badboy')).toContain('bad boy');
+    expect(generateSpacedQueryVariants('badboy badshah')).toContain('bad boy badshah');
+
+    expect(extractCrossoverOperands('sajan sajan x batman')).toEqual({
+      isCrossover: true,
+      left: 'sajan sajan',
+      right: 'batman',
+    });
+    expect(extractCrossoverOperands('Shape of You')).toBeNull();
+    expect(isExplicitCrossoverOrEditQuery('sajan sajan x batman')).toBe(true);
+
+    expect(isTributeOrImpostorArtist('Post Malone Zombie')).toBe(true);
+    expect(isTributeOrImpostorArtist('Post Malone')).toBe(false);
+
+    // Inflated Deezer rank paired with 3 plays on Saavn MUST NOT score as a real blockbuster
+    expect(
+      computeCatalogPopularityScore({ playCount: 3, deezerRank: 611075, sourceCount: 1 })
+    ).toBeLessThan(-1000);
+  });
+
+  it('11. Grounds phonetic typos (kesria arjit), matches The-prefixed equivalents, flags unrequested feat remixes, and shields new compilation banners', () => {
+    const kesariyaGround = hasGroundedQueryRelationship({
+      title: 'Kesariya',
+      artist: 'Pritam, Arijit Singh',
+      album: 'Brahmastra',
+      rawQuery: 'kesria arjit',
+      cleanQuery: 'kesria arjit',
+    });
+    expect(kesariyaGround.grounded).toBe(true);
+
+    expect(
+      isQualifiedDetectionWinner({
+        title: 'Kesariya',
+        artist: 'Pritam, Arijit Singh',
+        album: 'Brahmastra',
+        lyricsMatched: false,
+        detectedFromMode: 'typo',
+        score: 3600,
+        sources: new Set(['saavn', 'deezer']),
+        rawQuery: 'kesria arjit',
+        cleanQuery: 'kesria arjit',
+      })
+    ).toBe(true);
+
+    expect(areTitleEquivalent('The Spectre', 'spectre')).toBe(true);
+    expect(areTitleEquivalent('Bad Boy', 'badboy')).toBe(true);
+    expect(areTitleEquivalent('Dilruba', 'dilruba dilnasheen')).toBe(false);
+
+    expect(hasUnrequestedFeatVariant('bad guy (with Justin Bieber)', 'bad guy')).toBe(true);
+    expect(hasUnrequestedFeatVariant('bad guy (with Justin Bieber)', 'bad guy justin bieber')).toBe(false);
+    expect(hasUnrequestedFeatVariant('Tu Hai Kahan (feat. ZAYN)', 'tu hai kahan')).toBe(true);
+    expect(hasUnrequestedFeatVariant('Tu Hai Kahan', 'tu hai kahan')).toBe(false);
+
+    for (const alb of [
+      'Reformed',
+      'Friendship Day Special',
+      'Until the morning 2',
+      'Bollywood Through The Years',
+      'Chase Da Passion (Remix)',
+      'Best song: October 2024',
+      'Pyaar Ki Kashti Mein',
+    ]) {
+      expect(isPlaylistOrCompilationAlbum(alb, 'Artist', 'Song')).toBe(true);
+    }
   });
 });
+

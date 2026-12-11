@@ -235,14 +235,30 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
       const hasDetectedRealSong = Boolean(!isCat && !isDirectArtistSearch && aiHasValidMatch && detectedTitle && detectedArtist);
 
-      // When user entered lyrics, a URL, or a clue and engine resolved a song, fetch its canonical catalog
-      if (
+      const isExplicitCrossoverOrEdit =
+        /\s+x\s+/i.test(q) ||
+        /\b(?:mashup|crossover|remix|slowed|reverb|8d|sped\s+up|nightcore|lofi|lo-fi|edit)\b/i.test(q);
+      const isExplicitLyricOrPromptSyntax =
+        /^https?:\/\//i.test(q) ||
+        /^(?:lyrics?:|what song|who sings|find song|song where|song that)/i.test(q) ||
+        /\b(?:season|movie|film|series|show|theme|soundtrack|lyrics?|goes\s+like|whistling|humming)\b/i.test(q);
+      const titleAlreadyInQuery = Boolean(
+        detectedTitle && MatchingEngine.phraseTokenCoverage(q, detectedTitle) >= 0.72
+      );
+      const shouldRefetchCanonicalCatalog =
         hasDetectedRealSong &&
         !aiFoundMovieSoundtrack &&
-        canonicalKeywords &&
+        !isExplicitCrossoverOrEdit &&
+        Boolean(canonicalKeywords) &&
         canonicalKeywords.toLowerCase() !== q.toLowerCase() &&
-        (isUrlOrClueOrLyric || aiFoundLyricOrClue || !catalogData || catalogData.tracks.length < 3)
-      ) {
+        (aiFoundLyricOrClue ||
+          isExplicitLyricOrPromptSyntax ||
+          !titleAlreadyInQuery ||
+          !catalogData ||
+          catalogData.tracks.length < 3);
+
+      // When user entered lyrics, a URL, typo, or clue and engine resolved a song, fetch its canonical catalog
+      if (shouldRefetchCanonicalCatalog) {
         const canonicalCatalog = await SearchEngine.searchComprehensive(
           canonicalKeywords,
           controller.signal,
@@ -282,19 +298,46 @@ export const SearchView: React.FC<SearchViewProps> = ({
         canonicalKeywords || q
       );
 
-      // Keep verified primary match first when resolving a song/lyric/clue
-      let finalTracks = dedupedTracks;
+      // Keep verified primary match first when resolving a song/lyric/clue and demote unrequested obscure/low-play covers
+      const isStrongOriginalOrCatalog = (t: Track) =>
+        (t.playCount || 0) >= 15000 ||
+        (t.rank && t.rank !== 100000 && t.rank >= 120000) ||
+        (t.availableSources?.length || 0) >= 2;
+      const cleanedNonSpam = dedupedTracks.filter(
+        (t) =>
+          (aiRes?.verifiedTrack && (t.id === aiRes.verifiedTrack.id || MatchingEngine.isSameRecording(t, aiRes.verifiedTrack, canonicalKeywords || q))) ||
+          isStrongOriginalOrCatalog(t)
+      );
+      const orderedPool = cleanedNonSpam.length >= 2 ? cleanedNonSpam : dedupedTracks;
+
+      let finalTracks = orderedPool;
       if (!isCat && !isDirectArtistSearch && aiHasValidMatch && aiRes?.verifiedTrack) {
-        const verifiedIndex = dedupedTracks.findIndex(
+        const verifiedIndex = orderedPool.findIndex(
           (t) =>
             t.id === aiRes.verifiedTrack!.id ||
             MatchingEngine.isSameRecording(t, aiRes.verifiedTrack!, canonicalKeywords || q)
         );
-        if (verifiedIndex > 0) {
-          const [pinned] = dedupedTracks.splice(verifiedIndex, 1);
-          finalTracks = [pinned, ...dedupedTracks];
-        } else if (verifiedIndex === -1) {
-          finalTracks = [aiRes.verifiedTrack, ...dedupedTracks];
+        const mustPinDetected =
+          aiDetMode === 'lyrics' ||
+          aiDetMode === 'clue' ||
+          aiDetMode === 'url' ||
+          aiDetMode === 'typo' ||
+          isUrlOrClueOrLyric ||
+          /\s+x\s+/i.test(q);
+        const topIsStrongerCatalog =
+          !mustPinDetected &&
+          orderedPool.length > 0 &&
+          verifiedIndex !== 0 &&
+          MatchingEngine.phraseTokenCoverage(q, `${orderedPool[0].title} ${orderedPool[0].artist}`) >= 0.72 &&
+          ((orderedPool[0].playCount || 0) >= 500_000 || (orderedPool[0].rank || 0) >= 180_000) &&
+          (orderedPool[0].playCount || 0) >= (aiRes.verifiedTrack.playCount || 0);
+        if (!topIsStrongerCatalog) {
+          if (verifiedIndex > 0) {
+            const [pinned] = orderedPool.splice(verifiedIndex, 1);
+            finalTracks = [pinned, ...orderedPool];
+          } else if (verifiedIndex === -1) {
+            finalTracks = [aiRes.verifiedTrack, ...orderedPool];
+          }
         }
       }
 

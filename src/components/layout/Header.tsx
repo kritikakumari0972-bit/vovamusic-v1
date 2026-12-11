@@ -463,10 +463,10 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={startLiveVoiceDetect}
-            className={`relative p-2 rounded-xl transition mr-1 shrink-0 cursor-pointer flex items-center justify-center ${
+            className={`nm-btn-transport relative p-2 rounded-xl border border-white/10 transition mr-1 shrink-0 cursor-pointer flex items-center justify-center ${
               voiceState === 'listening'
-                ? 'bg-rose-500/20 text-rose-400 border border-rose-500/40'
-                : 'text-neutral-300 hover:text-white hover:bg-white/[0.08]'
+                ? 'bg-rose-500/20 text-rose-400 border-rose-500/40'
+                : 'text-neutral-300 hover:text-white'
             }`}
             title={voiceState === 'listening' ? 'Stop listening & search' : 'Sing or speak lyrics to find song'}
             aria-label={voiceState === 'listening' ? 'Stop voice search' : 'Start voice song search'}
@@ -489,7 +489,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="submit"
             disabled={isAiSearching}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] hover:opacity-90 text-xs font-semibold transition whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] disabled:opacity-75"
+            className="nm-btn-cta flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] hover:opacity-95 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-75"
             title="Search"
             aria-label="Search"
           >

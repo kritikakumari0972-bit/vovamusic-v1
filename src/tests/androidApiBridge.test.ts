@@ -7,6 +7,7 @@ import {
   getApiBaseUrl,
   setCustomApiBaseUrl,
   resolveApiUrl,
+  installNativeApiBridge,
 } from '../utils/apiBase';
 
 describe('Android APK Capacitor API Bridge & URL Routing', () => {
@@ -109,5 +110,39 @@ describe('Android APK Capacitor API Bridge & URL Routing', () => {
     expect(getApiBaseUrl()).toBe('');
     expect(resolveApiUrl('/api/home/feed')).toBe('/api/home/feed');
     expect(resolveApiUrl('/api/stream/video?videoId=123')).toBe('/api/stream/video?videoId=123');
+  });
+
+  it('5. Safely handles getter-only window.fetch without throwing TypeError', async () => {
+    const calledUrls: string[] = [];
+    const mockFetch = async (input: RequestInfo | URL) => {
+      calledUrls.push(String(input));
+      return {} as Response;
+    };
+
+    const webWin: any = {
+      location: { protocol: 'https:', hostname: 'ais-dev-demo.run.app', port: '' },
+      localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    };
+    Object.defineProperty(webWin, 'fetch', {
+      get: () => mockFetch,
+      configurable: false,
+    });
+    (globalThis as any).window = webWin;
+    expect(() => installNativeApiBridge()).not.toThrow();
+    expect(webWin.fetch).toBe(mockFetch);
+
+    // Native Capacitor runtime with configurable getter-only window.fetch replaces via defineProperty cleanly
+    const nativeWin: any = {
+      location: { protocol: 'https:', hostname: 'localhost', port: '' },
+      localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    };
+    Object.defineProperty(nativeWin, 'fetch', {
+      get: () => mockFetch,
+      configurable: true,
+    });
+    (globalThis as any).window = nativeWin;
+    expect(() => installNativeApiBridge()).not.toThrow();
+    await nativeWin.fetch('/api/home/feed');
+    expect(calledUrls[0]).toBe(`${DEFAULT_APK_API_BASE}/api/home/feed`);
   });
 });

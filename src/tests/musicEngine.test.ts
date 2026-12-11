@@ -1024,4 +1024,432 @@ describe('Regression Guards: Stylized Tokens, Fake AI Albums & Metadata Purity',
     expect(ranked).toHaveLength(1);
     expect(ranked[0].id).toBe('itunes-orig-1');
   });
+
+  it('49. Blocks compilation, mood playlist, and live-tour banners while allowing clean studio OST artwork', () => {
+    const blockedAlbums = [
+      'The Diamond Collection',
+      'Monsoon Mood',
+      'vibes for late night drives',
+      'Dua Lipa - Live From Mexico',
+      '+-=÷× (Tour Collection: Live)',
+      'With Love - Arijit Singh',
+      'Love on Repeat',
+      'My Serenity Song',
+      'Kids Club',
+      'Ritorno al futuro',
+      'The Arijit Singh Collection Vol.2',
+      'Artist Spotlight - Akshay Kumar',
+      "Arijit's Aura",
+      'The Hits--Chapter One',
+      'Voice of Yuvanshankar Raja, Vol. 2',
+      'Shape Of Pop',
+      '2U (feat. Justin Bieber) (Remixes)',
+      'Hidden Gems Bollywood',
+      'Arijit Singh 1 AM Mix',
+      'Baarish Vibes With Arijit Singh',
+      'Horoscope Tunes: Cancer',
+      'Mijaaz-E-Monsoon',
+      'Soft Romance Bollywood',
+      'Dil Jhoom with Arijit Singh',
+      'Marine Drive At 2AM',
+    ];
+    for (const alb of blockedAlbums) {
+      const shielded = TrackNormalizer.createTrack({
+        id: `shield-${alb}`,
+        title: 'Sunflower',
+        artist: 'Post Malone, Swae Lee',
+        album: alb,
+        durationSeconds: 158,
+        artworkUrl: 'https://cdn-images.dzcdn.net/images/cover/abc123/500x500.jpg',
+        primarySource: 'deezer',
+        availableSources: [],
+        playbackType: 'full',
+      });
+      expect(getTrackArtwork(shielded)).toMatch(/^data:image\/svg\+xml/);
+    }
+
+    expect(
+      isPlaylistOrCompilationAlbum('Yaaron Ki Yaariyan', 'Arijit Singh', 'Tera Yaar Hoon Main (From "Sonu Ke Titu Ki Sweety")')
+    ).toBe(true);
+    expect(
+      isPlaylistOrCompilationAlbum('Aashiqui 2', 'Arijit Singh', 'Tum Hi Ho (From "Aashiqui 2")')
+    ).toBe(false);
+
+    const ostSunflower = TrackNormalizer.createTrack({
+      id: 'ost-sunflower',
+      title: 'Sunflower',
+      artist: 'Post Malone, Swae Lee',
+      album: 'Spider-Man: Into the Spider-Verse',
+      durationSeconds: 158,
+      artworkUrl: 'https://cdn-images.dzcdn.net/images/cover/realost123/500x500.jpg',
+      primarySource: 'deezer',
+      availableSources: [],
+      playbackType: 'full',
+    });
+    expect(getTrackArtwork(ostSunflower)).toBe('https://cdn-images.dzcdn.net/images/cover/realost123/500x500.jpg');
+  });
+
+  it('50. Keeps distinct recordings separated by year/album/primary artist apart during deduplication', () => {
+    const heeriye2023 = TrackNormalizer.createTrack({
+      id: 'heeriye-2023',
+      title: 'Heeriye',
+      artist: 'Jasleen Royal, Arijit Singh',
+      album: 'Heeriye',
+      releaseDate: '2023-07-25',
+      durationSeconds: 194,
+      artworkUrl: 'https://c.saavncdn.com/022/Heeriye-Hindi-2023-500x500.jpg',
+      primarySource: 'saavn',
+      availableSources: [],
+      playbackType: 'full',
+    });
+
+    const heeriye2019 = TrackNormalizer.createTrack({
+      id: 'heeriye-2019',
+      title: 'Heeriye',
+      artist: 'Arijit Singh, Shreya Ghoshal',
+      album: 'Happy Hardy And Heer',
+      releaseDate: '2019-11-14',
+      durationSeconds: 230,
+      artworkUrl: 'https://c.saavncdn.com/999/Happy-Hardy-And-Heer-500x500.jpg',
+      primarySource: 'saavn',
+      availableSources: [],
+      playbackType: 'full',
+    });
+
+    const merged = MatchingEngine.deduplicateAndMerge([heeriye2023, heeriye2019], 'heeriye');
+    expect(merged).toHaveLength(2);
+  });
+
+  it('51. Stops self-titled minor single covers from hijacking canonical multi-source hits', () => {
+    const minorCover = TrackNormalizer.createTrack({
+      id: 'passive-niels',
+      title: 'Passive',
+      artist: 'Niels',
+      album: 'Passive',
+      durationSeconds: 190,
+      artworkUrl: 'https://cdn-images.dzcdn.net/images/cover/niels/500x500.jpg',
+      primarySource: 'deezer',
+      playCount: 180_000,
+      availableSources: [{ provider: 'deezer', providerTrackId: 'd-niels', isFullTrack: true, isDownloadable: true }],
+      playbackType: 'full',
+    });
+
+    const canonicalOriginal = TrackNormalizer.createTrack({
+      id: 'passive-apc',
+      title: 'Passive',
+      artist: 'A Perfect Circle',
+      album: 'eMOTIVe',
+      durationSeconds: 249,
+      artworkUrl: 'https://cdn-images.dzcdn.net/images/cover/apc/500x500.jpg',
+      primarySource: 'itunes',
+      playCount: 650_000,
+      availableSources: [
+        { provider: 'itunes', providerTrackId: 'i-apc', isFullTrack: true, isDownloadable: true },
+        { provider: 'deezer', providerTrackId: 'd-apc', isFullTrack: true, isDownloadable: true },
+      ],
+      playbackType: 'full',
+    });
+
+    const intent = SearchOrchestrator.parseIntent('passive');
+    const ranked = RankingEngine.rank([minorCover, canonicalOriginal], intent, 'passive');
+    expect(ranked[0].id).toBe('passive-apc');
+  });
+
+  it('52. Deduplicates same-artist compilation repackagings (Rockstar, Dilruba) and shields compilation albums', () => {
+    const compNames = [
+      'Game Day Rap',
+      'Rediscovered Gems: Kailash Kher',
+      'Pura Poesía Rap Anglo',
+      'Javeda Sufiaana',
+      'Talented Madhuri Dixit',
+    ];
+    for (const alb of compNames) {
+      expect(isPlaylistOrCompilationAlbum(alb, 'Artist')).toBe(true);
+    }
+
+    const rockstarOrig = TrackNormalizer.createTrack({
+      id: 'rockstar-orig',
+      title: 'rockstar',
+      artist: 'Post Malone, 21 Savage',
+      album: 'beerbongs & bentleys',
+      durationSeconds: 218,
+      artworkUrl: 'https://cdn-images.dzcdn.net/images/cover/beerbongs/500x500.jpg',
+      primarySource: 'deezer',
+      playCount: 95_000_000,
+      availableSources: [{ provider: 'deezer', providerTrackId: 'd1', isFullTrack: true, isDownloadable: true }],
+      playbackType: 'full',
+    });
+    const rockstarRepack = TrackNormalizer.createTrack({
+      id: 'rockstar-comp',
+      title: 'rockstar',
+      artist: 'Post Malone',
+      album: 'Game Day Rap',
+      durationSeconds: 218,
+      artworkUrl: 'https://cdn-images.dzcdn.net/images/cover/gameday/500x500.jpg',
+      primarySource: 'deezer',
+      playCount: 90_000_000,
+      availableSources: [{ provider: 'itunes', providerTrackId: 'i1', isFullTrack: true, isDownloadable: true }],
+      playbackType: 'full',
+    });
+    const mergedRockstar = MatchingEngine.deduplicateAndMerge([rockstarOrig, rockstarRepack], 'rockstar');
+    expect(mergedRockstar).toHaveLength(1);
+    expect(mergedRockstar[0].album).toBe('beerbongs & bentleys');
+
+    const dilrubaOrig = TrackNormalizer.createTrack({
+      id: 'dilruba-aamir',
+      title: 'Dilruba',
+      artist: 'Kailash Kher',
+      album: 'Aamir',
+      durationSeconds: 256,
+      artworkUrl: 'https://c.saavncdn.com/aamir/500x500.jpg',
+      primarySource: 'saavn',
+      playCount: 4_500_000,
+      availableSources: [],
+      playbackType: 'full',
+    });
+    const dilrubaRepack = TrackNormalizer.createTrack({
+      id: 'dilruba-gems',
+      title: 'Dilruba',
+      artist: 'Kailash Kher',
+      album: 'Rediscovered Gems: Kailash Kher',
+      durationSeconds: 256,
+      artworkUrl: 'https://c.saavncdn.com/gems/500x500.jpg',
+      primarySource: 'saavn',
+      playCount: 4_500_000,
+      availableSources: [],
+      playbackType: 'full',
+    });
+    const mergedDilruba = MatchingEngine.deduplicateAndMerge([dilrubaRepack, dilrubaOrig], 'dilruba');
+    expect(mergedDilruba).toHaveLength(1);
+    expect(mergedDilruba[0].album).toBe('Aamir');
+  });
+
+  it('53. Bridges compound words ("badboy badshah") and crushes glitched low-play impostors ("BadBoy" 3 plays)', () => {
+    const premDhillon = TrackNormalizer.createTrack({
+      id: 'badboy-prem',
+      title: 'BADBOY',
+      artist: 'Prem Dhillon',
+      album: 'BADBOY',
+      durationSeconds: 185,
+      artworkUrl: 'https://example.com/prem.jpg',
+      primarySource: 'saavn',
+      playCount: 1_200_000,
+      availableSources: [{ provider: 'saavn', providerTrackId: 'p1', isFullTrack: true, isDownloadable: true }],
+      playbackType: 'full',
+    });
+    const badshahBadBoy = TrackNormalizer.createTrack({
+      id: 'badboy-badshah',
+      title: 'Bad Boy',
+      artist: 'Badshah, Neeti Mohan',
+      album: 'Saaho',
+      durationSeconds: 178,
+      artworkUrl: 'https://example.com/saaho.jpg',
+      primarySource: 'saavn',
+      playCount: 45_000_000,
+      availableSources: [{ provider: 'saavn', providerTrackId: 'b1', isFullTrack: true, isDownloadable: true }],
+      playbackType: 'full',
+    });
+
+    const intentCombo = SearchOrchestrator.parseIntent('badboy badshah');
+    const rankedCombo = RankingEngine.rank([premDhillon, badshahBadBoy], intentCombo, 'badboy badshah');
+    expect(rankedCombo[0].id).toBe('badboy-badshah');
+
+    const spamGlitched = {
+      ...TrackNormalizer.createTrack({
+        id: 'badboy-2beingbang',
+        title: 'BadBoy',
+        artist: '2beingBang',
+        album: 'BadBoy',
+        durationSeconds: 165,
+        artworkUrl: 'https://example.com/spam.jpg',
+        primarySource: 'deezer',
+        playCount: 3,
+        availableSources: [{ provider: 'deezer', providerTrackId: 'd9', isFullTrack: true, isDownloadable: true }],
+        playbackType: 'full',
+      }),
+      rank: 611075,
+    };
+    const intentSingle = SearchOrchestrator.parseIntent('badboy');
+    const rankedSingle = RankingEngine.rank([spamGlitched, badshahBadBoy], intentSingle, 'badboy');
+    expect(rankedSingle[0].id).toBe('badboy-badshah');
+  });
+
+  it('54. Ranks exact Dilruba #1 above titleless/partial hits and surfaces crossover hits ("sajan sajan x batman")', () => {
+    const titlelessArtistHit = TrackNormalizer.createTrack({
+      id: 'ucmamam',
+      title: 'Uçmamam Ki Neyleyim',
+      artist: 'Dilruba',
+      album: 'Single',
+      durationSeconds: 205,
+      artworkUrl: 'https://example.com/u.jpg',
+      primarySource: 'deezer',
+      playCount: 15_000,
+      availableSources: [],
+      playbackType: 'full',
+    });
+    const partialTitle = TrackNormalizer.createTrack({
+      id: 'dilnasheen',
+      title: 'Dilruba Dilnasheen',
+      artist: 'Rito Riba',
+      album: 'Dilruba Dilnasheen',
+      durationSeconds: 210,
+      artworkUrl: 'https://example.com/dd.jpg',
+      primarySource: 'saavn',
+      playCount: 800_000,
+      availableSources: [],
+      playbackType: 'full',
+    });
+    const kailashOrig = TrackNormalizer.createTrack({
+      id: 'dilruba-orig',
+      title: 'Dilruba',
+      artist: 'Kailash Kher',
+      album: 'Aamir',
+      durationSeconds: 256,
+      artworkUrl: 'https://example.com/aamir.jpg',
+      primarySource: 'saavn',
+      playCount: 4_500_000,
+      availableSources: [{ provider: 'saavn', providerTrackId: 'k1', isFullTrack: true, isDownloadable: true }],
+      playbackType: 'full',
+    });
+
+    const rankedDilruba = RankingEngine.rank(
+      [titlelessArtistHit, partialTitle, kailashOrig],
+      SearchOrchestrator.parseIntent('dilruba'),
+      'dilruba'
+    );
+    expect(rankedDilruba[0].id).toBe('dilruba-orig');
+
+    const sajanOnly = TrackNormalizer.createTrack({
+      id: 'sajan-only',
+      title: 'Sajan Sajan',
+      artist: 'Alka Yagnik',
+      album: 'Dil Ka Rishta',
+      durationSeconds: 310,
+      artworkUrl: 'https://example.com/sajan.jpg',
+      primarySource: 'saavn',
+      playCount: 12_000_000,
+      availableSources: [],
+      playbackType: 'full',
+    });
+    const sajanBatman = TrackNormalizer.createTrack({
+      id: 'sajan-batman',
+      title: 'Sajan Sajan x Batman',
+      artist: 'Viral Crossover',
+      album: 'Viral Crossover',
+      durationSeconds: 112,
+      artworkUrl: 'https://i.ytimg.com/vi/XMoCQsxLPoM/hqdefault.jpg',
+      primarySource: 'youtube',
+      youtubeVideoId: 'XMoCQsxLPoM',
+      availableSources: [{ provider: 'youtube', providerTrackId: 'XMoCQsxLPoM', isFullTrack: true, isDownloadable: true }],
+      playbackType: 'full',
+    });
+    const rankedCross = RankingEngine.rank(
+      [sajanOnly, sajanBatman],
+      SearchOrchestrator.parseIntent('sajan sajan x batman'),
+      'sajan sajan x batman'
+    );
+    expect(rankedCross[0].id).toBe('sajan-batman');
+  });
+
+  it('55. Prevents song titles from category hijacking (alone, wednesday dance song), crushes self-titled spam, and prefers solo masters over unrequested feat remixes', () => {
+    const aloneIntent = SearchOrchestrator.parseIntent('alone');
+    expect(Boolean(aloneIntent.isCategorySearch)).toBe(false);
+
+    const wednesdayIntent = SearchOrchestrator.parseIntent('wednesday dance song');
+    expect(Boolean(wednesdayIntent.isCategorySearch)).toBe(false);
+
+    expect(SearchOrchestrator.parseIntent('sad songs').isCategorySearch).toBe(true);
+    expect(SearchOrchestrator.parseIntent('party dance songs').isCategorySearch).toBe(true);
+
+    const thunderAcDc = TrackNormalizer.createTrack({
+      id: 'acdc-thunderstruck',
+      title: 'Thunderstruck',
+      artist: 'AC/DC',
+      album: 'The Razors Edge',
+      durationSeconds: 292,
+      artworkUrl: 'https://cdn-images.dzcdn.net/images/cover/acdc/500x500.jpg',
+      primarySource: 'deezer',
+      rank: 960_000,
+      availableSources: [{ provider: 'deezer', providerTrackId: 'd-acdc', isFullTrack: true, isDownloadable: true }],
+      playbackType: 'full',
+    });
+    const thunderSpam = TrackNormalizer.createTrack({
+      id: 'spam-thunderstruck',
+      title: 'Thunderstruck',
+      artist: 'Thunderstruck',
+      album: 'Thunderstruck',
+      durationSeconds: 180,
+      artworkUrl: 'https://example.com/spam-t.jpg',
+      primarySource: 'itunes',
+      playCount: 0,
+      availableSources: [{ provider: 'itunes', providerTrackId: 'i-spam', isFullTrack: false, isDownloadable: false }],
+      playbackType: 'preview',
+    });
+    const rankedThunder = RankingEngine.rank(
+      [thunderSpam, thunderAcDc],
+      SearchOrchestrator.parseIntent('thunderstruck'),
+      'thunderstruck'
+    );
+    expect(rankedThunder[0].id).toBe('acdc-thunderstruck');
+
+    const badGuyFeat = TrackNormalizer.createTrack({
+      id: 'badguy-bieber',
+      title: 'bad guy (with Justin Bieber)',
+      artist: 'Billie Eilish, Justin Bieber',
+      album: 'bad guy (with Justin Bieber)',
+      durationSeconds: 194,
+      artworkUrl: 'https://cdn-images.dzcdn.net/images/cover/bieber/500x500.jpg',
+      primarySource: 'deezer',
+      rank: 780_000,
+      availableSources: [{ provider: 'deezer', providerTrackId: 'd-bg2', isFullTrack: true, isDownloadable: true }],
+      playbackType: 'full',
+    });
+    const badGuySolo = TrackNormalizer.createTrack({
+      id: 'badguy-solo',
+      title: 'bad guy',
+      artist: 'Billie Eilish',
+      album: 'WHEN WE ALL FALL ASLEEP, WHERE DO WE GO?',
+      durationSeconds: 194,
+      artworkUrl: 'https://cdn-images.dzcdn.net/images/cover/wwafa/500x500.jpg',
+      primarySource: 'deezer',
+      rank: 950_000,
+      availableSources: [{ provider: 'deezer', providerTrackId: 'd-bg1', isFullTrack: true, isDownloadable: true }],
+      playbackType: 'full',
+    });
+    const mergedBadGuy = MatchingEngine.deduplicateAndMerge([badGuyFeat, badGuySolo], 'bad guy');
+    expect(mergedBadGuy[0].title).toBe('bad guy');
+    expect(mergedBadGuy[0].artist).toBe('Billie Eilish');
+
+    const tuHaiZayn = TrackNormalizer.createTrack({
+      id: 'tuhaikahan-zayn',
+      title: 'Tu Hai Kahan (feat. ZAYN)',
+      artist: 'AUR, ZAYN',
+      album: 'Tu Hai Kahan (feat. ZAYN)',
+      durationSeconds: 263,
+      artworkUrl: 'https://c.saavncdn.com/zayn/500x500.jpg',
+      primarySource: 'saavn',
+      playCount: 15_000_000,
+      availableSources: [{ provider: 'saavn', providerTrackId: 's-zayn', isFullTrack: true, isDownloadable: true }],
+      playbackType: 'full',
+    });
+    const tuHaiSolo = TrackNormalizer.createTrack({
+      id: 'tuhaikahan-solo',
+      title: 'Tu Hai Kahan',
+      artist: 'AUR',
+      album: 'Tu Hai Kahan',
+      durationSeconds: 263,
+      artworkUrl: 'https://c.saavncdn.com/aur/500x500.jpg',
+      primarySource: 'saavn',
+      playCount: 85_000_000,
+      availableSources: [{ provider: 'saavn', providerTrackId: 's-aur', isFullTrack: true, isDownloadable: true }],
+      playbackType: 'full',
+    });
+    const rankedTuHai = RankingEngine.rank(
+      [tuHaiZayn, tuHaiSolo],
+      SearchOrchestrator.parseIntent('tu hai kahan'),
+      'tu hai kahan'
+    );
+    expect(rankedTuHai[0].id).toBe('tuhaikahan-solo');
+  });
 });
+

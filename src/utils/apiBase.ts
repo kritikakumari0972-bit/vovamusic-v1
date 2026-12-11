@@ -104,13 +104,25 @@ export function resolveApiUrl(url: string): string {
 let fetchBridgeInstalled = false;
 
 export function installNativeApiBridge(): void {
-  if (typeof window === 'undefined' || fetchBridgeInstalled || typeof window.fetch !== 'function') {
+  if (typeof window === 'undefined' || fetchBridgeInstalled) {
     return;
   }
-  fetchBridgeInstalled = true;
-  const originalFetch = window.fetch.bind(window);
 
-  window.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  // Only intercept fetch when a remote API base is active (Capacitor APK or custom server)
+  if (!getApiBaseUrl()) {
+    return;
+  }
+
+  const currentFetch = window.fetch;
+  if (typeof currentFetch !== 'function') {
+    return;
+  }
+
+  const originalFetch = currentFetch.bind(window);
+  const wrappedFetch: typeof window.fetch = (
+    input: RequestInfo | URL,
+    init?: RequestInit
+  ): Promise<Response> => {
     try {
       if (typeof input === 'string') {
         const resolved = resolveApiUrl(input);
@@ -129,4 +141,38 @@ export function installNativeApiBridge(): void {
     } catch {}
     return originalFetch(input, init);
   };
+
+  try {
+    const desc = Object.getOwnPropertyDescriptor(window, 'fetch');
+    if (!desc || desc.configurable) {
+      Object.defineProperty(window, 'fetch', {
+        value: wrappedFetch,
+        configurable: true,
+        writable: true,
+      });
+      fetchBridgeInstalled = true;
+      return;
+    }
+    if (desc.writable) {
+      window.fetch = wrappedFetch;
+      fetchBridgeInstalled = true;
+      return;
+    }
+  } catch {
+    // Ignore when window.fetch is non-configurable getter-only
+  }
+
+  try {
+    const globalDesc = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
+    if (!globalDesc || globalDesc.configurable) {
+      Object.defineProperty(globalThis, 'fetch', {
+        value: wrappedFetch,
+        configurable: true,
+        writable: true,
+      });
+      fetchBridgeInstalled = true;
+    }
+  } catch {
+    // Never fail app startup if global fetch cannot be redefined
+  }
 }

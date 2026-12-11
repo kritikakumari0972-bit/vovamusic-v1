@@ -33,13 +33,16 @@ function hashString(str: string): number {
 }
 
 const COMPILATION_URL_SLUG_RE =
-  /(?:old[-_ ]?(?:is[-_ ]?)?gold|popular[-_ ]?hits?|most[-_ ]?(?:popular|liked|played)|top[-_ ]?(?:hits?|\d+|songs?|charts?|bollywood|punjabi|hindi|haryanvi)|best[-_ ]?of[-_ ]|greatest[-_ ]?hits?|all[-_ ]?time[-_ ]?(?:hits?|best|fav|classics?)|golden[-_ ]?(?:collection|hits?|era)|evergreen[-_ ]?(?:hits?|songs?|classics?)|super[-_ ]?hits?|chartbusters?|hits[-_ ]?of[-_ ]|hits[-_ ]?collection|playlist|jukebox|non[-_ ]?stop|nonstop|mixtape|anthology|various[-_ ]?artists?|essential[-_ ]|ultimate[-_ ]?(?:hits?|collection)|midnight[-_ ]?romance|mumbai[-_ ]?monsoon|monsoon[-_ ]?drive|romantic[-_ ]?(?:classics|hits|songs|khan)|sad[-_ ]?songs[-_ ]?for|sad[-_ ]?love|love[-_ ]?(?:songs|hits)|party[-_ ]?mix|motivational[-_ ]?hits|bhajan[-_ ]?collection|bhajans?[-_ ]?(?:and|&)[-_ ]?aartis?|traditional[-_ ]?bhajan|diwali[-_ ]?traditional|bollywood[-_ ]?anthems|film[-_ ]?songs|nightout[-_ ]?sounds|yrf[-_ ]?top|hindi[-_ ]?hit|saregama[-_ ]?carvaan|rewind[-_ ]?\d{2,4}|back[-_ ]?to[-_ ]?the[-_ ]?\d{2}s|90s[-_ ]?(?:hits?|gold|love|romantic|evergreen)|80s[-_ ]?(?:hits?|gold|love|romantic|evergreen)|valentine[-_ ]?special|melodies[-_ ]?of|moments[-_ ]?with|(?:many[-_ ]?)?moods[-_ ]?of|birthday[-_ ]?special|king[-_ ]?of[-_ ]?romance|revival[-_ ]?vol|unwind[-_ ]?mix|t[-_ ]?series[-_ ]?acoustics|covers[-_ ]?at[-_ ]?work|soft[-_ ]?bollywood[-_ ]?covers|apple[-_ ]?music[-_ ]?live)/i;
+  /(?:old[-_ ]?(?:is[-_ ]?)?gold|popular[-_ ]?hits?|most[-_ ]?(?:popular|liked|played)|top[-_ ]?(?:hits?|\d+|songs?|charts?|bollywood|punjabi|hindi|haryanvi)|best[-_ ]?(?:of|song)[-_ ]|greatest[-_ ]?hits?|all[-_ ]?time[-_ ]?(?:hits?|best|fav|classics?)|golden[-_ ]?(?:collection|hits?|era)|evergreen[-_ ]?(?:hits?|songs?|classics?)|super[-_ ]?hits?|chartbusters?|hits[-_ ]?of[-_ ]|hits[-_ ]?collection|(?:diamond|platinum|gold|silver|tour)[-_ ]?collection|the[-_ ]?[a-z]+[-_ ](?:[a-z]+[-_ ])?collection|collection[-_ ]?vol|voice[-_ ]of[-_ ]|shape[-_ ]of[-_ ]pop|lovestruck[-_ ]hindi[-_ ]20\d\d|artist[-_ ]spotlight|couple[-_ ]dance[-_ ]bollywood|hidden[-_ ]?gems|rediscovered[-_ ]?gems|talented[-_ ][a-z]+|star[-_ ]?studded|game[-_ ]?day[-_ ]?rap|pura[-_ ]?poes|rap[-_ ]?anglo|dinner[-_ ]?with[-_ ]?the[-_ ]?parents|javeda[-_ ]?sufiaana|i[-_ ]?popstar|friendship[-_ ]?day[-_ ]?special|through[-_ ]?the[-_ ]?years|until[-_ ]?the[-_ ]?morning|chase[-_ ]?da[-_ ]?passion|pyaar[-_ ]?ki[-_ ]?kashti|\d{1,2}[-_ ]?(?:am|pm)[-_ ]?mix|at[-_ ]?\d{1,2}[-_ ]?(?:am|pm)|soft[-_ ]?romance|jhoom[-_ ]?with|vibes[-_ ]?with|yaaron[-_ ]?ki[-_ ]?yaariyan|mijaaz[-_ ]?e[-_ ]?|horoscope[-_ ]?tunes|karwa[-_ ]?chauth[-_ ]?20\d\d|[-_ ]remixes[-_ ]|the[-_ ]?highlights|kids?[-_ ]?club|ritorno[-_ ]?al[-_ ]?futuro|in[-_ ]?the[-_ ]?words[-_ ]?of|my[-_ ]?serenity[-_ ]?song|monsoon[-_ ]?mood|cozy[-_ ]?fall[-_ ]?feels|rupture[-_ ]?amoureuse|hashtag[-_ ]?trending|hits[-_ ]?en[-_ ]?ingl|driving[-_ ]?on[-_ ]?a[-_ ]?sunny|vibes[-_ ]?for[-_ ]?late[-_ ]?night|pov[-_ ]?it'?s[-_ ]?20\d\d|with[-_ ]?love[-_ ]?[-_]|love[-_ ]?on[-_ ]?repeat|love[-_ ]?mode[-_ ]?on|heartbeats[-_ ]?bollywood|dil[-_ ]?se[-_ ]?dance|(?:ram[-_ ]?navami|janmashtami|shivratri|navratri|jayanti)[-_ ]?special[-_ ]?bhajans?|peaceful[-_ ]?mantras?|calm[-_ ]?devotional|playlist|jukebox|non[-_ ]?stop|nonstop|mixtape|anthology|various[-_ ]?artists?|essential[-_ ]|ultimate[-_ ]?(?:hits?|collection)|midnight[-_ ]?romance|mumbai[-_ ]?monsoon|monsoon[-_ ]?drive|romantic[-_ ]?(?:classics|hits|songs|khan)|sad[-_ ]?songs[-_ ]?for|sad[-_ ]?love|love[-_ ]?(?:songs|hits)|party[-_ ]?mix|motivational[-_ ]?hits|bhajan[-_ ]?collection|bhajans?[-_ ]?(?:and|&)[-_ ]?aartis?|traditional[-_ ]?bhajan|diwali[-_ ]?traditional|bollywood[-_ ]?anthems|film[-_ ]?songs|nightout[-_ ]?sounds|yrf[-_ ]?top|hindi[-_ ]?hit|saregama[-_ ]?carvaan|rewind[-_ ]?\d{2,4}|back[-_ ]?to[-_ ]?the[-_ ]?\d{2}s|90s[-_ ]?(?:hits?|gold|love|romantic|evergreen)|80s[-_ ]?(?:hits?|gold|love|romantic|evergreen)|valentine[-_ ]?special|melodies[-_ ]?of|moments[-_ ]?with|(?:many[-_ ]?)?moods[-_ ]?of|birthday[-_ ]?special|king[-_ ]?of[-_ ]?romance|revival[-_ ]?vol|unwind[-_ ]?mix|t[-_ ]?series[-_ ]?acoustics|covers[-_ ]?at[-_ ]?work|soft[-_ ]?bollywood[-_ ]?covers|apple[-_ ]?music[-_ ]?live|disc[-_ ]?\d+[-_ ]?live|live[-_ ]?from[-_ ]?(?:mexico|london|paris|tokyo|los[-_ ]?angeles|new[-_ ]?york|sydney))/i;
 
 const COMPILATION_ALBUM_NAME_RE =
-  /\b(?:popular\s+hits?|most\s+popular|top\s+hits?|top\s+songs?|top\s*\d+|hot\s+hits?|chart\s*toppers?|old\s+(?:is\s+)?gold|golden\s+(?:hits?|collection|era|classics?|oldies|melodies)|gold\s+(?:collection|hits?|classics?)|best\s+of\b|the\s+very\s+best|greatest\s+hits?|all[\s-]*time\s+(?:hits?|best|classics?|fav(?:ou)?rites?)|evergreen\s+(?:hits?|songs?|classics?|melodies|love)|super\s*hits?|chartbusters?|mega\s+(?:hits?|party\s+mix)|blockbuster\s+hits?|viral\s+hits?|trending\s+(?:now|hits?|songs?)|most\s+(?:played|liked|streamed)|ultimate\s+(?:hits?|collection|playlist)|(?:the\s+)?essential\b|anthology|complete\s+collection|collection\s+of\b|playlist|jukebox|non[\s-]*stop|mixtape|various\s+artists?|medley|world\s+music\s+day|now\s+that'?s\s+what\s+i\s+call|ministry\s+of\s+sound|apple\s+music\s+live:?|carvaan|legends\s+of\b|melodies\s+of\b|moments\s+with\b|(?:many\s+)?moods\s+of\b|birthday\s+special\b|king\s+of\s+romance\b|revival\s+vol\.?\s*\d+|unwind\s+mix|t[\s-]?series\s+acoustics|covers?\s+at\s+work|soft\s+bollywood\s+covers?|sufi\s+version|traditional\s+bhajans?|bhajans?\s*(?:&|and)\s*aartis?|hindi\s+film\s+songs?|hindi\s+hit\s+love|nightout\s+sounds?|rewind\s*\d{2,4}|back\s+to\s+the\s+\d{2}s|\d{2}s\s+(?:gold|hits?|bollywood|love\s+songs?|romantic|evergreen|sadabahar|specials?|classics?)|hits\s+(?:of|from)\b|hits[\s,]+vol\.?\s*\d+|anthems[\s,(]+vol\.?\s*\d+|sings\s+for\b.*hits?)\b/i;
+  /\b(?:popular\s+hits?|most\s+popular|top\s+hits?|top\s+songs?|top\s*\d+|hot\s+hits?|chart\s*toppers?|old\s+(?:is\s+)?gold|golden\s+(?:hits?|collection|era|classics?|oldies|melodies)|gold\s+(?:collection|hits?|classics?)|best\s+of\b|best\s+song\s*:|the\s+very\s+best|greatest\s+hits?|all[\s-]*time\s+(?:hits?|best|classics?|fav(?:ou)?rites?)|evergreen\s+(?:hits?|songs?|classics?|melodies|love)|super\s*hits?|chartbusters?|mega\s+(?:hits?|party\s+mix)|blockbuster\s+hits?|viral\s+hits?|trending\s+(?:now|hits?|songs?)|most\s+(?:played|liked|streamed)|ultimate\s+(?:hits?|collection|playlist)|(?:the\s+)?(?:diamond|platinum|gold|silver|ultimate|complete|definitive|essential|tour)\s+collection|the\s+(?:[a-z]+\s+){1,3}collection(?:\s+vol\.?\s*\d+)?|collection\s+vol\.?\s*\d+|voice\s+of\s+(?:[a-z.'-]+\s*){1,4}(?:,?\s*vol\.?\s*\d+)?|shape\s+of\s+pop|artist\s+spotlight(?:\s*-\s*[a-z]+)?|couple\s+dance(?:\s+bollywood)?|hidden\s+gems(?:\s+bollywood)?|rediscovered\s+gems(?:\s*[:\-]\s*[a-z\s.'-]+)?|talented\s+(?:madhuri\s+dixit|shah\s*rukh|salman|aamir|hrithik|ranbir|ranveer|alia|deepika|kajol|katrina|kareena|priyanka|akshay|amitabh|arijit|shreya|lata|kishore|rafi|alka|udit|sonu)|star\s+studded(?:\s+truth)?|game\s+day\s+rap|pura\s+poes[ií]a(?:\s+rap\s+anglo)?|rap\s+anglo|dinner\s+with\s+the\s+parents|javeda\s+sufiaana|i[\s-]*popstar(?::|\s+vol|\s+episode)|(?:episode\s+\d+\s*$)|friendship\s+day\s+special|through\s+the\s+years|until\s+the\s+morning\s*\d*|chase\s+da\s+passion|pyaar\s+ki\s+kashti\s+mein|(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+20\d\d|\d{1,2}\s*(?:am|pm)\s+mix|at\s+\d{1,2}\s*(?:am|pm)|soft\s+romance(?:\s+bollywood)?|(?:vibes|jhoom|moments|evenings|nights)\s+with\b|yaaron\s+ki\s+yaariyan|mijaaz[\s-]+e[\s-]+|horoscope\s+tunes(?::\s*[a-z]+)?|karwa\s+chauth\s+20\d\d|(?:arijit|shreya|atif|sonu|kk|pritam|udit|kishore|rafi|lata)'?s\s+aura|the\s+hits(?:\s*[-–—]{1,2}\s*chapter|\b)|remixes|the\s+highlights|(?:the\s+)?essential\b|anthology|complete\s+collection|collection\s+of\b|playlist|jukebox|non[\s-]*stop|mixtape|various\s+artists?|medley|world\s+music\s+day|kids?\s+club|ritorno\s+al\s+futuro|20\d\d\s+[èe]\s+il\s+nuovo\s+20\d\d|in\s+the\s+words\s+of\b|my\s+serenity\s+song|a\s+musical\s+tribute\b|now\s+that'?s\s+what\s+i\s+call|ministry\s+of\s+sound|apple\s+music\s+live:?|carvaan|legends\s+of\b|melodies\s+of\b|moments\s+with\b|(?:many\s+)?moods\s+of\b|birthday\s+special\b|king\s+of\s+romance\b|revival\s+vol\.?\s*\d+|romantic\s+khan'?s?|valentine'?s?\s+special|t[\s-]*series\s+acoustics|the\s+unwind\s+mix|unwind\s+mix|covers?\s+at\s+work|soft\s+bollywood\s+covers?|sufi\s+version|unplugged\s+version|traditional\s+bhajans?|bhajans?\s*(?:&|and)\s*aartis?|hindi\s+film\s+songs?|hindi\s+hit\s+love|nightout\s+sounds?|monsoon\s+mood|cozy\s+fall\s+feels|rupture\s+amoureuse|hashtag\s+trending|hits\s+en\s+ingl[eé]s|driving\s+on\s+a\s+sunny|vibes\s+for\s+late\s+night(?:\s+drives)?|pov:\s*it'?s\s+20\d\d\s+again|with\s+love\s*-\s*[a-z]+|love\s+on\s+repeat|love\s+mode\s+on|heartbeats\s+bollywood|dil\s+se\s+dance|(?:ram\s+navami|shri\s+krishna\s+janmashtami|janmashtami|mahashivratri|shivratri|navratri|hanuman\s+jayanti|ganesh\s+chaturthi)\s+special\s+bhajans?|peaceful\s+mantras?|calm\s+devotional\s+chants?|rewind\s*\d{2,4}|back\s+to\s+the\s+\d{2}s|\d{2}s\s+(?:gold|hits?|bollywood|love\s+songs?|romantic|evergreen|sadabahar|specials?|classics?)|hits\s+(?:of|from)\b|hits[\s,]+vol\.?\s*\d+|anthems[\s,(]+vol\.?\s*\d+|sings\s+for\b.*hits?)\b/i;
 
 const THEME_COMPILATION_ALBUM_RE =
-  /\b(?:romantic|sad|love|party|monsoon|midnight|morning|evening|night|rain|drive|road\s*trip|workout|gym|fitness|wedding|sangeet|diwali|navratri|holi|valentine'?s?|patriotic|bhakti|bhajan|classic|retro|bollywood|punjabi|haryanvi|hindi|bengali|telugu|tamil|english|pop|lofi|lo-fi|chill|sadabahar|indie|desi|motivational|soft|unwind|acoustic(?:s)?|sufi)\b(?:\s+\w+){0,2}\s+(?:classics?|hits?|mix|songs?|vibes?|special|spical|drive|diaries|collection|fav(?:ou)?rites?|playlist|anthems?|gold|covers?|acoustics?|melodies|memories|sessions?|love\s+hits?)\b|\b(?:romantic|love|evergreen|golden|magical)\s+(?:khan'?s?|kapoor'?s?|hits|oldies|gems)\b/i;
+  /\b(?:romantic|sad|love|party|monsoon|midnight|morning|evening|night|rain|drive|road\s*trip|workout|gym|fitness|wedding|sangeet|diwali|navratri|holi|valentine'?s?|patriotic|bhakti|bhajan|classic|retro|bollywood|punjabi|haryanvi|hindi|bengali|telugu|tamil|english|pop|lofi|lo-fi|chill|sadabahar|indie|desi|motivational|soft|unwind|acoustic(?:s)?|sufi|fall|sunny|late\s+night|peaceful|calm|devotional)\b(?:\s+\w+){0,2}\s+(?:classics?|hits?|mix|songs?|vibes?|special|spical|drive|drives|diaries|collection|fav(?:ou)?rites?|playlist|anthems?|gold|covers?|acoustics?|melodies|memories|sessions?|mood|feels|life|on\s+repeat|mode\s+on|bhajans?|mantras?|chants?|tributes?|love\s+hits?)\b|\b(?:romantic|love|evergreen|golden|magical)\s+(?:khan'?s?|kapoor'?s?|hits|oldies|gems)\b/i;
+
+export const LIVE_CONCERT_ALBUM_NAME_RE =
+  /\b(?:apple\s+music\s+live:?|live\s+from\s+(?!the\s+moon\b)[a-z]|live\s+at\s+(?!my\s+own\b)[a-z]|live\s+in\s+(?:concert|paris|london|tokyo|texas)|disc\s+\d+\s+live|tour\s+collection|queen\s+rock\s+montreal|t[\s-]*series\s+acoustics|rock\s+am\s+ring|tiny\s+desk|stone\s+and\s+echo)\b/i;
 
 export function isBlankArtistPlaceholderUrl(rawUrl?: string): boolean {
   if (!rawUrl || typeof rawUrl !== 'string') return true;
@@ -56,6 +59,14 @@ export function isBlankArtistPlaceholderUrl(rawUrl?: string): boolean {
 export function isCompilationArtworkUrl(rawUrl?: string): boolean {
   if (!rawUrl || typeof rawUrl !== 'string') return false;
   return COMPILATION_URL_SLUG_RE.test(rawUrl);
+}
+
+export function isLiveConcertAlbum(albumTitle?: string, query?: string): boolean {
+  const alb = String(albumTitle || '').trim();
+  if (!alb) return false;
+  const q = String(query || '').toLowerCase();
+  if (/\b(?:live|concert|unplugged|acoustic|tour)\b/i.test(q)) return false;
+  return LIVE_CONCERT_ALBUM_NAME_RE.test(alb);
 }
 
 export function isPlaylistOrCompilationAlbum(
@@ -78,7 +89,10 @@ export function isPlaylistOrCompilationAlbum(
     return false;
   }
 
-  if (/^(?:top|top\s+charts|old\s*gold|old\s*is\s*gold|chartbusters?|super\s*hits?|jukebox|playlist|greatest\s+hits)$/i.test(alb)) {
+  if (/^(?:top|top\s+charts|old\s*gold|old\s*is\s*gold|chartbusters?|super\s*hits?|jukebox|playlist|greatest\s+hits|the\s+highlights|soft\s+life|reformed)$/i.test(alb)) {
+    return true;
+  }
+  if (/\(\s*remix\s*\)\s*$/i.test(alb) && _trackTitle && !/\bremix\b/i.test(_trackTitle) && !/\bremix\b/i.test(q)) {
     return true;
   }
 
@@ -88,8 +102,26 @@ export function isPlaylistOrCompilationAlbum(
   }
 
   const albLower = alb.toLowerCase();
+  if (albLower === 'lovestruck' && _trackTitle && !/lovestruck/i.test(_trackTitle)) {
+    return true;
+  }
   if (q && q.length >= 4 && albLower === q && !/\|/.test(alb)) {
     return false;
+  }
+
+  if (
+    _trackTitle &&
+    !/\b(?:soundtrack|motion\s+picture|ost)\b/i.test(alb)
+  ) {
+    const fromMatch = String(_trackTitle).match(/[\(\[]\s*from\s+["']([^"']{3,})["']\s*[\)\]]/i);
+    if (fromMatch?.[1]) {
+      const movieNorm = fromMatch[1].toLowerCase().replace(/[^a-z0-9\s]/g, ' ').trim();
+      const albNorm = albLower.replace(/[^a-z0-9\s]/g, ' ').trim();
+      const movieWords = movieNorm.split(/\s+/).filter(w => w.length >= 3);
+      if (movieWords.length > 0 && !movieWords.some(w => albNorm.includes(w))) {
+        return true;
+      }
+    }
   }
 
   if (
@@ -101,7 +133,7 @@ export function isPlaylistOrCompilationAlbum(
   }
 
   if (
-    /\b(?:midnight\s+romance\s+bollywood|mumbai\s+monsoon\s+drive|sad\s+songs\s+for\s+empty|acoustic\s+covers?|t[\s-]?series\s+acoustics|soft\s+bollywood\s+covers|the\s+unwind\s+mix|grand\s+theft\s+auto\s*(?:vi|6)|gtavi|young\s+manhood|donatable\s+organs|sad\s+hours)\b/i.test(
+    /\b(?:midnight\s+romance\s+bollywood|mumbai\s+monsoon\s+drive|sad\s+songs\s+for\s+empty|acoustic\s+covers?|t[\s-]*series\s+acoustics|soft\s+bollywood\s+covers|the\s+unwind\s+mix|grand\s+theft\s+auto\s*(?:vi|6)|gtavi|young\s+manhood|donatable\s+organs|sad\s+hours|dua\s+lipa\s*-\s*live\s+from|dinner\s+with\s+the\s+parents|pura\s+poes[ií]a|game\s+day\s+rap|rediscovered\s+gems|javeda\s+sufiaana)\b/i.test(
       alb
     )
   ) {
@@ -251,8 +283,11 @@ export function getTrackArtwork(track?: {
 }): string {
   if (!track) return generateDistinctiveArtworkUrl('Nova Music', 'Studio');
 
-  // Shield: never render playlist/compilation banners (Popular Hits, Top Hits, Old Gold, Best Of, etc.)
-  if (isPlaylistOrCompilationAlbum(track.album, track.artist, track.title)) {
+  // Shield: never render playlist/compilation banners or live-tour compilation banners
+  if (
+    isPlaylistOrCompilationAlbum(track.album, track.artist, track.title) ||
+    isLiveConcertAlbum(track.album)
+  ) {
     return generateDistinctiveArtworkUrl(track.title || 'Track', track.artist || 'Artist');
   }
 

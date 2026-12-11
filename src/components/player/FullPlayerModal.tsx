@@ -26,12 +26,13 @@ import {
   Trash2,
   ExternalLink,
   Upload,
-  SlidersHorizontal,
   ChevronUp,
   ChevronDown,
   ListStart,
   Plus,
   RefreshCw,
+  Disc3,
+  Sun,
 } from 'lucide-react';
 import { usePlayer, usePlayerTime } from '../../services/player/playerContext';
 import { dbService } from '../../services/storage/indexedDbService';
@@ -42,7 +43,14 @@ import { WavyProgressBar } from './WavyProgressBar';
 import { RealYouTubeVideoPlayer } from './RealYouTubeVideoPlayer';
 import { SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
 import { LiveBeatVisualizer } from '../common/LiveBeatVisualizer';
+import { VisualizerEngine } from './VisualizerEngine';
+import { usePlayerCustomization } from '../../hooks/usePlayerCustomization';
+import { VISUALIZER_MODES } from '../../services/player/visualizerConfig';
+import { classifyGestureSwipe } from '../../services/player/gestureEngine';
 import { resolveApiUrl } from '../../utils/apiBase';
+import { useTrackBannerPalette } from '../../hooks/useTrackBannerPalette';
+import { SONG_ENDING_TRANSITION_MS } from '../../services/player/trackTransition';
+import { computeFlowOffsets } from '../../services/player/flowingBarMath';
 
 const SPEED_OPTIONS = [0.75, 1.0, 1.25, 1.5];
 
@@ -88,9 +96,6 @@ export const FullPlayerModal: React.FC = () => {
     cycleRepeatMode,
     setShowFullPlayer,
     setShowLyricsModal,
-    setShowEqualizerModal,
-    eqEnabled,
-    eqPreset,
     downloadTrack,
     downloadVideo,
     downloadProgressMap,
@@ -100,14 +105,36 @@ export const FullPlayerModal: React.FC = () => {
     userInterestCluster,
     userInterestUpcoming,
     isOfflinePlayback,
+    trackTransitionPhase,
+    trackTransitionSeq,
   } = usePlayer();
   const { currentTime, duration } = usePlayerTime();
+  const { customization, visualizerConfig, updateVisualizerConfig } =
+    usePlayerCustomization();
 
   const [isFav, setIsFav] = useState(false);
   const [showAddToPlaylist, setShowAddToPlaylist] = useState(false);
   const [showSleepTimer, setShowSleepTimer] = useState(false);
   const [showDownloadMenu, setShowDownloadMenu] = useState(false);
   const [showUpNextPanel, setShowUpNextPanel] = useState(false);
+  const [artworkOverrideUrl, setArtworkOverrideUrl] = useState<string | null>(null);
+  const [outgoingTrackVisual, setOutgoingTrackVisual] = useState<{
+    key: string;
+    artwork: string;
+    title: string;
+    primary: string;
+    secondary: string;
+  } | null>(null);
+  const prevTrackVisualRef = useRef<{
+    id: string;
+    artwork: string;
+    title: string;
+    primary: string;
+    secondary: string;
+  } | null>(null);
+  const [brightnessPct, setBrightnessPct] = useState<number>(100);
+  const [gestureHud, setGestureHud] = useState<string | null>(null);
+  const [tiltDeg, setTiltDeg] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [copiedShare, setCopiedShare] = useState(false);
   const [imgError, setImgError] = useState(false);
   const [isCinemaMode, setIsCinemaMode] = useState(false);
@@ -116,18 +143,29 @@ export const FullPlayerModal: React.FC = () => {
   const [cookiesText, setCookiesText] = useState('');
   const [cookiesSaving, setCookiesSaving] = useState(false);
   const [cookiesError, setCookiesError] = useState<string | null>(null);
+  const bannerPalette = useTrackBannerPalette(currentTrack, imgError);
 
   const nativeVideoRef = useRef<HTMLVideoElement | null>(null);
   const currentTimeRef = useRef<number>(currentTime);
   const isPlayingRef = useRef<boolean>(isPlaying);
   const playbackSpeedRef = useRef<number>(playbackSpeed);
+  const gestureStartRef = useRef<{ x: number; y: number; ts: number; width: number } | null>(null);
+  const lastArtworkTapRef = useRef<number>(0);
+  const gestureHudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   currentTimeRef.current = currentTime;
   isPlayingRef.current = isPlaying;
   playbackSpeedRef.current = playbackSpeed;
 
+  const flashGestureHud = (label: string) => {
+    setGestureHud(label);
+    if (gestureHudTimerRef.current) clearTimeout(gestureHudTimerRef.current);
+    gestureHudTimerRef.current = setTimeout(() => setGestureHud(null), 1300);
+  };
+
   useEffect(() => {
     setImgError(false);
+    setArtworkOverrideUrl(null);
     setShowCookiesInput(false);
     setCookiesError(null);
     let cancelled = false;
@@ -156,11 +194,49 @@ export const FullPlayerModal: React.FC = () => {
     };
 
     window.addEventListener('novamusic:favorites-changed', handleFavChanged);
+    const handleArtworkOverride = (ev: Event) => {
+      const detail = (ev as CustomEvent)?.detail;
+      if (detail?.trackId === currentTrack?.id && detail?.artworkUrl) {
+        setArtworkOverrideUrl(detail.artworkUrl);
+      }
+    };
+    window.addEventListener('novamusic:artwork-updated', handleArtworkOverride);
     return () => {
       cancelled = true;
       window.removeEventListener('novamusic:favorites-changed', handleFavChanged);
+      window.removeEventListener('novamusic:artwork-updated', handleArtworkOverride);
     };
   }, [currentTrack?.id, currentTrack?.title, currentTrack?.artist]);
+
+  useEffect(() => {
+    if (!currentTrack) {
+      prevTrackVisualRef.current = null;
+      return;
+    }
+    const nextSnapshot = {
+      id: currentTrack.id,
+      artwork: getTrackArtwork(currentTrack),
+      title: currentTrack.title,
+      primary: bannerPalette.primary,
+      secondary: bannerPalette.secondary,
+    };
+    const prev = prevTrackVisualRef.current;
+    if (prev && prev.id !== currentTrack.id) {
+      setOutgoingTrackVisual({
+        key: `${prev.id}-${trackTransitionSeq}`,
+        artwork: prev.artwork,
+        title: prev.title,
+        primary: prev.primary,
+        secondary: prev.secondary,
+      });
+      const timer = setTimeout(() => {
+        setOutgoingTrackVisual(null);
+      }, SONG_ENDING_TRANSITION_MS);
+      prevTrackVisualRef.current = nextSnapshot;
+      return () => clearTimeout(timer);
+    }
+    prevTrackVisualRef.current = nextSnapshot;
+  }, [currentTrack?.id, trackTransitionSeq]);
 
   const handleToggleFav = async () => {
     if (!currentTrack) return;
@@ -315,70 +391,179 @@ export const FullPlayerModal: React.FC = () => {
   const effectiveVolume = isMuted ? 0 : volume;
   const downloadState = downloadProgressMap[currentTrack.id];
   const videoDownloadState = downloadProgressMap[`video-${currentTrack.id}`];
-  const activeArtwork = imgError
+  const activeArtwork = artworkOverrideUrl
+    ? artworkOverrideUrl
+    : imgError
     ? generateDistinctiveArtworkUrl(currentTrack.title, currentTrack.artist)
     : getTrackArtwork(currentTrack);
 
+  const layout = customization.playerLayout;
+  const isAmoled = layout === 'amoled' || customization.amoledPureBlack;
+  const isGlass = layout === 'glass';
+  const isMinimal = layout === 'minimal';
+  const isCompact = layout === 'compact';
+  const isVisualizerLayout = layout === 'visualizer_focused';
+  const isFullscreenLayout = layout === 'fullscreen';
+  const effectiveArtworkStyle =
+    layout === 'vinyl' ? 'vinyl' : customization.artworkStyle;
+  const seekStep = customization.gestures.seekStepSeconds || 10;
+
   const queueStartIndex = queueIndex >= 0 ? queueIndex + 1 : 0;
   const upcomingInQueue = queue.slice(queueStartIndex);
+  const fullPlayerStyle = {
+    '--nm-song-primary': bannerPalette.primary,
+    '--nm-song-secondary': bannerPalette.secondary,
+    '--nm-song-tertiary': bannerPalette.tertiary,
+    '--nm-song-glow': bannerPalette.glowStrong,
+    '--nm-song-glow-soft': bannerPalette.glowSoft,
+    filter: brightnessPct !== 100 ? `brightness(${brightnessPct}%)` : undefined,
+  } as React.CSSProperties;
+
+  const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const tag = (e.target as HTMLElement)?.tagName;
+    if (tag === 'INPUT' || tag === 'BUTTON' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    gestureStartRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      ts: performance.now(),
+      width: rect.width || 360,
+    };
+  };
+
+  const handleStagePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const start = gestureStartRef.current;
+    gestureStartRef.current = null;
+    if (!start) return;
+    const deltaX = e.clientX - start.x;
+    const deltaY = e.clientY - start.y;
+    const elapsedMs = performance.now() - start.ts;
+    const startXRatio = start.x / Math.max(1, start.width);
+    const outcome = classifyGestureSwipe(
+      { deltaX, deltaY, elapsedMs, startXRatio },
+      customization.gestures
+    );
+
+    if (outcome.action === 'next_track') {
+      flashGestureHud('Next Track');
+      nextTrack();
+    } else if (outcome.action === 'previous_track') {
+      flashGestureHud('Previous Track');
+      previousTrack();
+    } else if (outcome.action === 'open_queue') {
+      flashGestureHud('Queue Opened');
+      setShowUpNextPanel(true);
+    } else if (outcome.action === 'minimize_player') {
+      if (inPlayerVideoMode) setInPlayerVideoMode(false);
+      setShowFullPlayer(false);
+    } else if (outcome.action === 'volume_delta' && typeof outcome.value === 'number') {
+      const nextV = Math.max(0, Math.min(1, volume + outcome.value));
+      setVolumeLevel(nextV);
+      flashGestureHud(`Volume ${Math.round(nextV * 100)}%`);
+    } else if (outcome.action === 'brightness_delta' && typeof outcome.value === 'number') {
+      const nextB = Math.max(45, Math.min(130, Math.round(brightnessPct + outcome.value * 70)));
+      setBrightnessPct(nextB);
+      flashGestureHud(`Brightness ${nextB}%`);
+    }
+  };
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Full music player"
-      className="nm-keep-dark fixed inset-0 z-50 bg-[#05060d] select-none overflow-hidden full-player-reveal"
+      data-banner-primary={bannerPalette.primary}
+      data-banner-secondary={bannerPalette.secondary}
+      data-player-layout={layout}
+      data-transition-phase={trackTransitionPhase}
+      style={fullPlayerStyle}
+      onPointerDown={handleStagePointerDown}
+      onPointerUp={handleStagePointerUp}
+      className={`nm-keep-dark fixed inset-0 z-50 ${
+        isAmoled ? 'bg-black' : 'bg-[#05060d]'
+      } select-none overflow-hidden full-player-reveal`}
     >
       {/* Rich GPU-Cached Blurred Album Artwork Backdrop */}
-      <div
-        className="pointer-events-none absolute inset-0 overflow-hidden"
-        aria-hidden="true"
-      >
-        <img
-          key={`bg-a-${currentTrack.id}`}
-          src={activeArtwork}
-          alt=""
-          referrerPolicy="no-referrer"
-          onError={() => setImgError(true)}
-          className="w-full h-full object-cover blur-3xl scale-125 opacity-48 saturate-150 transform-gpu"
-        />
+      {!isAmoled && (
         <div
-          className="absolute inset-0 opacity-60"
-          style={{
-            background:
-              'radial-gradient(ellipse at 24% 26%, var(--nm-secondary-glow), transparent 58%), radial-gradient(ellipse at 76% 74%, var(--nm-accent-glow), transparent 58%)',
-          }}
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#05060d]/65 via-[#05060d]/50 to-[#05060d]/90" />
-      </div>
+          className="pointer-events-none absolute inset-0 overflow-hidden"
+          aria-hidden="true"
+        >
+          <img
+            key={`bg-a-${currentTrack.id}`}
+            src={activeArtwork}
+            alt=""
+            referrerPolicy="no-referrer"
+            onError={() => setImgError(true)}
+            className={`w-full h-full object-cover ${
+              customization.blurIntensity === 'off'
+                ? 'blur-none opacity-20'
+                : customization.blurIntensity === 'rich'
+                ? 'blur-3xl opacity-55'
+                : 'blur-2xl opacity-42'
+            } scale-125 saturate-150 transform-gpu`}
+          />
+          <div
+            className="absolute inset-0 opacity-75 transition-all duration-500"
+            style={{
+              background: `radial-gradient(ellipse at 24% 26%, ${bannerPalette.glowStrong}, transparent 58%), radial-gradient(ellipse at 76% 74%, ${bannerPalette.glowSoft}, transparent 58%)`,
+            }}
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#05060d]/65 via-[#05060d]/50 to-[#05060d]/90" />
+        </div>
+      )}
+
+      {isFullscreenLayout && !inPlayerVideoMode && (
+        <div className="pointer-events-none fixed inset-0 z-[2] opacity-55">
+          <VisualizerEngine
+            isPlaying={isPlaying}
+            isVideoMode={inPlayerVideoMode}
+            palette={bannerPalette}
+            modeOverride={visualizerConfig.mode}
+            heightClass="h-full"
+            className="border-none rounded-none bg-transparent"
+            showStatusBadge={false}
+          />
+        </div>
+      )}
+
+      {/* Gesture HUD Feedback Toast */}
+      {gestureHud && (
+        <div className="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-[75] px-3.5 py-1.5 rounded-xl bg-black/85 border border-cyan-400/35 text-xs font-semibold text-white shadow-2xl flex items-center gap-1.5">
+          {gestureHud.startsWith('Brightness') && <Sun className="w-3.5 h-3.5 text-amber-300" />}
+          <span>{gestureHud}</span>
+        </div>
+      )}
 
       {/* Interactive Scrollable Foreground Content */}
       <div className="relative z-10 flex flex-col justify-between w-full h-full p-4 sm:p-6 md:p-8 overflow-y-auto">
       {/* Balanced Top Header */}
-      <div className="flex items-center justify-between gap-3 w-full max-w-6xl mx-auto">
-        <div className="flex items-center sm:flex-1">
+      <div className="grid grid-cols-[auto_1fr_auto] sm:grid-cols-[1fr_auto_1fr] items-center gap-2 w-full max-w-6xl mx-auto">
+        <div className="flex items-center justify-self-start">
           <button
             type="button"
             onClick={() => {
               if (inPlayerVideoMode) setInPlayerVideoMode(false);
               setShowFullPlayer(false);
             }}
-            className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-neutral-300 hover:text-white transition"
+            className="nm-btn-glass w-9 h-9 flex items-center justify-center rounded-xl border border-white/12 text-neutral-300 hover:text-white cursor-pointer"
             title="Minimize player (Esc)"
             aria-label="Minimize player"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Center Media Switcher */}
-        <div className="flex items-center justify-center gap-2">
-          <div className="flex items-center p-1 rounded-xl bg-white/5 border border-white/10">
+        {/* Center Media Switcher: Artwork | Video + Lyrics */}
+        <div className="flex items-center justify-center justify-self-center gap-1.5 sm:gap-2">
+          <div className="h-9 flex items-center p-1 rounded-xl bg-white/5 border border-white/10">
             <button
               type="button"
               onClick={() => setInPlayerVideoMode(false)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition whitespace-nowrap ${
-                !inPlayerVideoMode ? 'bg-white text-black shadow-sm' : 'text-neutral-300 hover:text-white'
+              className={`h-7 flex items-center gap-1.5 px-2.5 sm:px-3 rounded-lg text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
+                !inPlayerVideoMode
+                  ? 'nm-btn-cta text-black shadow-sm'
+                  : 'text-neutral-300 hover:text-white'
               }`}
             >
               <ImageIcon className="w-3.5 h-3.5" />
@@ -387,8 +572,8 @@ export const FullPlayerModal: React.FC = () => {
             <button
               type="button"
               onClick={() => setInPlayerVideoMode(true)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition whitespace-nowrap ${
-                inPlayerVideoMode ? 'bg-cyan-400 text-black shadow-sm' : 'text-neutral-300 hover:text-white'
+              className={`h-7 flex items-center gap-1.5 px-2.5 sm:px-3 rounded-lg text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
+                inPlayerVideoMode ? 'nm-btn-accent bg-cyan-400 text-black shadow-sm' : 'text-neutral-300 hover:text-white'
               }`}
             >
               <Film className="w-3.5 h-3.5" />
@@ -399,8 +584,9 @@ export const FullPlayerModal: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowLyricsModal(true)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-neutral-200 hover:text-white border border-white/10 text-xs font-semibold transition whitespace-nowrap"
+            className="nm-btn-glass h-9 flex items-center justify-center gap-1.5 px-2.5 sm:px-3 rounded-xl text-neutral-200 hover:text-white border border-white/12 text-xs font-semibold whitespace-nowrap cursor-pointer"
             title="Open Synchronized Lyrics"
+            aria-label="Open Synchronized Lyrics"
           >
             <svg
               viewBox="0 0 24 24"
@@ -426,33 +612,20 @@ export const FullPlayerModal: React.FC = () => {
             </svg>
             <span className="hidden sm:inline">Lyrics</span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => setShowEqualizerModal(true)}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
-              eqEnabled && eqPreset !== 'flat'
-                ? 'bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border-cyan-400/35'
-                : 'bg-white/5 hover:bg-white/10 text-neutral-200 hover:text-white border-white/10'
-            }`}
-            title="Open Audio Equalizer"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
-            <span className="hidden sm:inline">EQ</span>
-          </button>
         </div>
 
-        {/* Right Header Actions */}
-        <div className="flex items-center justify-end gap-1.5 sm:gap-2 sm:flex-1">
+        {/* Right Header Actions: Up Next & Add to Playlist */}
+        <div className="flex items-center justify-end justify-self-end gap-1.5 sm:gap-2 relative">
           <button
             type="button"
             onClick={() => setShowUpNextPanel((p) => !p)}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition border whitespace-nowrap ${
+            className={`h-9 flex items-center justify-center gap-1.5 px-2.5 sm:px-3 rounded-xl text-xs font-semibold transition border whitespace-nowrap cursor-pointer ${
               showUpNextPanel
-                ? 'bg-white text-black border-white'
-                : 'bg-white/5 hover:bg-white/10 text-neutral-200 border-white/10'
+                ? 'nm-btn-cta text-black border-white'
+                : 'nm-btn-glass text-neutral-200 border-white/12'
             }`}
             title="Toggle Up Next Queue"
+            aria-label="Toggle Up Next Queue"
           >
             <ListMusic className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Up Next</span>
@@ -464,8 +637,9 @@ export const FullPlayerModal: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowAddToPlaylist(true)}
-            className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-neutral-300 hover:text-white transition"
+            className="nm-btn-glass w-9 h-9 flex items-center justify-center rounded-xl border border-white/12 text-neutral-300 hover:text-white cursor-pointer"
             title="Add to playlist"
+            aria-label="Add to playlist"
           >
             <ListPlus className="w-4 h-4" />
           </button>
@@ -486,9 +660,17 @@ export const FullPlayerModal: React.FC = () => {
         >
           {inPlayerVideoMode ? (
             <div
-              className={`w-full aspect-[16/9] ${
+              style={{
+                '--nm-neon-border-width': '2px',
+                boxShadow: isPlaying
+                  ? `0 24px 60px rgba(0, 0, 0, 0.72), 0 0 34px ${bannerPalette.glowStrong}`
+                  : `0 20px 50px rgba(0, 0, 0, 0.6), 0 0 14px ${bannerPalette.glowSoft}`,
+              } as React.CSSProperties}
+              className={`nm-banner-neon-border ${
+                isPlaying ? 'nm-banner-neon-border-active' : 'nm-banner-neon-border-paused'
+              } w-full aspect-[16/9] ${
                 isCinemaMode ? 'max-h-[62vh]' : 'max-h-[46vh] sm:max-h-[52vh]'
-              } rounded-2xl overflow-hidden shadow-2xl border border-white/15 bg-black relative flex items-center justify-center`}
+              } rounded-2xl overflow-hidden bg-black relative flex items-center justify-center transition-shadow duration-500`}
             >
               <div className="absolute top-3 right-3 z-30 flex items-center gap-2">
                 {videoDownloadState?.status === 'completed' && (videoDownloadState.blobUrl || videoDownloadState.downloadUrl) ? (
@@ -652,47 +834,203 @@ export const FullPlayerModal: React.FC = () => {
                 </div>
               )}
             </div>
-          ) : (
-            /* Album Artwork Stage with GPU-Cached Ambient Halo */
-            <div className="relative flex items-center justify-center">
-              <div
-                aria-hidden="true"
-                className={`pointer-events-none absolute -inset-6 rounded-full bg-cover bg-center blur-2xl scale-105 transform-gpu transition-opacity duration-300 ${
-                  isPlaying ? 'opacity-50' : 'opacity-30'
-                }`}
-                style={{ backgroundImage: `url(${activeArtwork})` }}
+          ) : isVisualizerLayout ? (
+            /* Dedicated 20-Mode Visualizer Stage Inside Player */
+            <div className="w-full max-w-2xl space-y-3">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <div className="flex items-center gap-2 min-w-0">
+                  <img
+                    src={activeArtwork}
+                    alt={currentTrack.title}
+                    className="w-10 h-10 rounded-xl object-cover border border-white/15 shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white truncate">{currentTrack.title}</div>
+                    <div className="text-[11px] text-slate-400 truncate">{currentTrack.artist}</div>
+                  </div>
+                </div>
+                <select
+                  aria-label="Visualizer Mode"
+                  value={visualizerConfig.mode}
+                  onChange={(e) =>
+                    updateVisualizerConfig({
+                      mode: e.target.value as typeof visualizerConfig.mode,
+                    })
+                  }
+                  className="rounded-xl bg-white/10 border border-white/15 px-3 py-1.5 text-xs font-semibold text-white focus:outline-none focus:border-cyan-400"
+                >
+                  {VISUALIZER_MODES.map((m) => (
+                    <option key={m.id} value={m.id} className="bg-[#0b0d19] text-white">
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <VisualizerEngine
+                isPlaying={isPlaying}
+                isVideoMode={inPlayerVideoMode}
+                palette={bannerPalette}
+                heightClass={isMinimal ? 'h-56' : 'h-64 sm:h-72'}
+                className="shadow-2xl"
               />
-              <div className="relative w-64 h-64 sm:w-80 sm:h-80 rounded-3xl overflow-hidden shadow-2xl border border-white/15 bg-neutral-900">
+            </div>
+          ) : (
+            /* Adaptive Artwork Stage: 3D Parallax, Vinyl Turntable, Circle, Rounded, Square + Song Ending/Starting Transitions */
+            <div
+              className={`relative flex items-center justify-center ${
+                isCompact ? 'scale-90' : ''
+              } ${trackTransitionPhase === 'ending' ? 'nm-track-near-end' : ''}`}
+              onMouseMove={(e) => {
+                if (!customization.parallax3dEnabled || effectiveArtworkStyle === 'vinyl') return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const nx = ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2;
+                const ny = ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2;
+                setTiltDeg({ x: -ny * 9, y: nx * 9 });
+              }}
+              onMouseLeave={() => setTiltDeg({ x: 0, y: 0 })}
+              onClick={() => {
+                const now = performance.now();
+                if (now - lastArtworkTapRef.current < 320) {
+                  lastArtworkTapRef.current = 0;
+                  if (customization.gestures.doubleTapArtworkLike) {
+                    handleToggleFav();
+                    flashGestureHud(isFav ? 'Removed Favorite' : 'Liked Track');
+                  } else if (customization.gestures.doubleTapPlayPause) {
+                    handleTogglePlayPause();
+                  }
+                } else {
+                  lastArtworkTapRef.current = now;
+                }
+              }}
+            >
+              {!isMinimal && customization.animatedArtworkGlow && (
+                <>
+                  <div
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute -inset-8 rounded-full blur-3xl scale-105 transform-gpu transition-all duration-500 ${
+                      isPlaying ? 'opacity-70' : 'opacity-35'
+                    }`}
+                    style={{
+                      background: `radial-gradient(circle, ${bannerPalette.glowStrong} 0%, ${bannerPalette.glowSoft} 45%, transparent 72%)`,
+                    }}
+                  />
+                  <div
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute -inset-5 rounded-full bg-cover bg-center blur-2xl scale-105 transform-gpu transition-opacity duration-300 ${
+                      isPlaying ? 'opacity-45' : 'opacity-25'
+                    }`}
+                    style={{ backgroundImage: `url(${activeArtwork})` }}
+                  />
+                </>
+              )}
+              {trackTransitionPhase === 'starting' && (
+                <div
+                  key={`halo-${currentTrack.id}-${trackTransitionSeq}`}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-10 rounded-full blur-2xl nm-song-enter-halo z-0"
+                  style={{
+                    background: `radial-gradient(circle, ${bannerPalette.primary} 0%, ${bannerPalette.glowStrong} 42%, transparent 74%)`,
+                  }}
+                />
+              )}
+              {outgoingTrackVisual && (
+                <div
+                  key={outgoingTrackVisual.key}
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-0 z-10 ${
+                    effectiveArtworkStyle === 'square'
+                      ? 'rounded-lg'
+                      : effectiveArtworkStyle === 'circle' || effectiveArtworkStyle === 'vinyl'
+                      ? 'rounded-full'
+                      : 'rounded-3xl'
+                  } overflow-hidden bg-neutral-900 nm-song-exit-art`}
+                  style={{
+                    boxShadow: `0 18px 46px rgba(0,0,0,0.6), 0 0 28px ${outgoingTrackVisual.primary}55`,
+                  }}
+                >
+                  <img
+                    src={outgoingTrackVisual.artwork}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
+              <div
+                key={`art-${currentTrack.id}-${trackTransitionSeq}`}
+                data-testid="full-player-artwork-frame"
+                style={{
+                  '--nm-neon-border-width': customization.dynamicBannerNeon ? '2.5px' : '1px',
+                  transform:
+                    customization.parallax3dEnabled && effectiveArtworkStyle !== 'vinyl'
+                      ? `perspective(900px) rotateX(${tiltDeg.x.toFixed(2)}deg) rotateY(${tiltDeg.y.toFixed(2)}deg)`
+                      : undefined,
+                  boxShadow: isPlaying
+                    ? `0 24px 60px rgba(0, 0, 0, 0.72), 0 0 42px ${bannerPalette.glowStrong}, 0 0 18px ${bannerPalette.glowSoft}`
+                    : `0 18px 46px rgba(0, 0, 0, 0.58), 0 0 16px ${bannerPalette.glowSoft}`,
+                } as React.CSSProperties}
+                className={`${
+                  customization.dynamicBannerNeon ? 'nm-banner-neon-border' : 'border border-white/15'
+                } ${
+                  isPlaying && customization.dynamicBannerNeon
+                    ? 'nm-banner-neon-border-active'
+                    : 'nm-banner-neon-border-paused'
+                } relative z-20 ${
+                  layout === 'artwork_focused'
+                    ? 'w-72 h-72 sm:w-96 sm:h-96'
+                    : isCompact
+                    ? 'w-52 h-52 sm:w-64 sm:h-64'
+                    : 'w-64 h-64 sm:w-80 sm:h-80'
+                } ${
+                  effectiveArtworkStyle === 'square'
+                    ? 'rounded-lg'
+                    : effectiveArtworkStyle === 'circle' || effectiveArtworkStyle === 'vinyl'
+                    ? 'rounded-full'
+                    : 'rounded-3xl'
+                } ${
+                  trackTransitionPhase === 'starting' ? 'nm-song-enter-art' : ''
+                } overflow-hidden bg-neutral-900 transition-[box-shadow,transform] duration-300`}
+              >
                 <img
                   src={activeArtwork}
                   alt={currentTrack.title}
                   referrerPolicy="no-referrer"
                   onError={() => setImgError(true)}
-                  className="w-full h-full object-cover"
+                  className={`w-full h-full object-cover ${
+                    effectiveArtworkStyle === 'vinyl' && isPlaying ? 'animate-[spin_14s_linear_infinite]' : ''
+                  }`}
                 />
+                {effectiveArtworkStyle === 'vinyl' && (
+                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                    <div className="w-12 h-12 rounded-full bg-black/80 border-2 border-white/30 flex items-center justify-center">
+                      <Disc3 className="w-5 h-5 text-white/75" />
+                    </div>
+                  </div>
+                )}
                 {isPlaying && (
-                  <button
-                    type="button"
-                    onClick={() => setShowEqualizerModal(true)}
-                    className="absolute top-3.5 right-3.5 h-7 flex items-center bg-black/80 hover:bg-black/95 px-2.5 rounded-lg border border-white/10 cursor-pointer transition"
-                    title="Open Beat Equalizer"
-                    aria-label="Open Beat Equalizer"
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-3.5 right-3.5 h-7 flex items-center bg-black/80 px-2.5 rounded-lg border border-white/10 z-30"
                   >
                     <LiveBeatVisualizer
                       isPlaying={isPlaying}
                       bars={4}
                       variant="compact"
+                      palette={bannerPalette}
                       className="h-3.5"
                     />
-                  </button>
+                  </div>
                 )}
               </div>
             </div>
           )}
 
           {/* Track Metadata & Quick Favorite/Share */}
-          <div className="mt-6 w-full max-w-xl flex items-start justify-between gap-4 px-1">
-            <div className="min-w-0 flex-1">
+          <div className="mt-6 w-full max-w-xl flex items-center justify-between gap-4 px-1">
+            <div
+              key={`meta-${currentTrack.id}-${trackTransitionSeq}`}
+              className={`min-w-0 flex-1 ${trackTransitionPhase === 'starting' ? 'nm-song-enter-meta' : ''}`}
+            >
               <h2 className="text-xl sm:text-2xl font-bold text-white truncate tracking-tight font-['Plus_Jakarta_Sans']">
                 {currentTrack.title}
               </h2>
@@ -717,117 +1055,137 @@ export const FullPlayerModal: React.FC = () => {
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={handleShareTrack}
-                className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-neutral-300 hover:text-white transition"
+                className="nm-btn-glass w-10 h-10 flex items-center justify-center rounded-xl border border-white/12 text-neutral-300 hover:text-white cursor-pointer"
                 title="Copy song info"
+                aria-label="Copy song info"
               >
-                {copiedShare ? <Check className="w-5 h-5 text-emerald-400" /> : <Share2 className="w-5 h-5" />}
+                {copiedShare ? <Check className="w-4 h-4 text-emerald-400" /> : <Share2 className="w-4 h-4" />}
               </button>
               <button
                 type="button"
                 onClick={handleToggleFav}
-                className={`p-2.5 rounded-xl bg-white/5 hover:bg-white/10 transition ${
-                  isFav ? 'text-rose-500' : 'text-neutral-300 hover:text-white'
+                className={`nm-btn-glass w-10 h-10 flex items-center justify-center rounded-xl border transition cursor-pointer ${
+                  isFav ? 'text-rose-500 border-rose-500/35 bg-rose-500/15' : 'border-white/12 text-neutral-300 hover:text-white'
                 }`}
                 title="Save to favorites"
+                aria-label="Save to favorites"
               >
-                <Heart className={`w-5 h-5 ${isFav ? 'fill-rose-500' : ''}`} />
+                <Heart className={`w-4 h-4 ${isFav ? 'fill-rose-500' : ''}`} />
               </button>
             </div>
           </div>
 
-          {/* Butter-Smooth Single-Line Moving Wave Progress / Seek Bar */}
+          {/* Butter-Smooth Progress / Seek Bar */}
           <WavyProgressBar
             currentTime={currentTime}
             duration={effectiveDuration}
             isPlaying={isPlaying}
             playbackSpeed={playbackSpeed}
+            palette={bannerPalette}
+            styleMode={customization.seekBarStyle}
             onSeek={handleSeek}
             formatTime={formatTime}
           />
 
-          {/* Main Transport Bar with -10s / +10s Quick Skip */}
-          <div className="w-full max-w-xl flex items-center justify-between px-1 mt-4">
+          {/* Main Transport Bar with Configurable Seek Step */}
+          <div
+            data-testid="full-player-transport"
+            className={`w-full max-w-xl grid grid-cols-5 sm:grid-cols-7 items-center justify-items-center mt-4 ${
+              isGlass ? 'rounded-2xl bg-white/[0.06] backdrop-blur-xl border border-white/15 px-3 py-2.5' : 'px-1 py-1'
+            }`}
+          >
             <button
               type="button"
               onClick={toggleShuffle}
-              className={`p-2 rounded-xl transition ${
-                isShuffled ? 'text-cyan-400 bg-cyan-400/10' : 'text-neutral-400 hover:text-white'
+              style={isShuffled ? { color: bannerPalette.primary, backgroundColor: bannerPalette.glowSoft } : undefined}
+              className={`nm-btn-transport w-10 h-10 flex items-center justify-center rounded-xl border border-white/10 cursor-pointer ${
+                isShuffled ? '' : 'text-neutral-400 hover:text-white'
               }`}
               title="Shuffle"
+              aria-label="Shuffle"
             >
               <Shuffle className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
 
-            <div className="flex items-center gap-2 sm:gap-4">
-              <button
-                type="button"
-                onClick={previousTrack}
-                className="p-2.5 rounded-xl text-neutral-200 hover:text-white hover:bg-white/5 transition"
-                title="Previous track (Shift + Left)"
-              >
-                <SkipBack className="w-6 h-6 fill-current" />
-              </button>
+            <button
+              type="button"
+              onClick={previousTrack}
+              className="nm-btn-transport w-11 h-11 flex items-center justify-center rounded-xl border border-white/10 text-neutral-200 hover:text-white cursor-pointer"
+              title="Previous track (Shift + Left)"
+              aria-label="Previous track"
+            >
+              <SkipBack className="w-6 h-6 fill-current" />
+            </button>
 
-              <button
-                type="button"
-                onClick={() => handleSeekBy(-10)}
-                className="p-2 rounded-xl text-neutral-300 hover:text-white hover:bg-white/5 transition hidden sm:flex items-center gap-0.5 text-[11px] font-mono tabular-nums"
-                title="Rewind 10 seconds"
-              >
-                <RotateCcw className="w-4 h-4" />
-                <span>10</span>
-              </button>
+            <button
+              type="button"
+              onClick={() => handleSeekBy(-seekStep)}
+              className="nm-btn-transport h-10 px-2.5 rounded-xl border border-white/10 text-neutral-300 hover:text-white hidden sm:flex items-center justify-center gap-1 text-[11px] font-mono tabular-nums cursor-pointer"
+              title={`Rewind ${seekStep} seconds`}
+              aria-label={`Rewind ${seekStep} seconds`}
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>{seekStep}</span>
+            </button>
 
-              <button
-                type="button"
-                onClick={handleTogglePlayPause}
-                className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white hover:bg-neutral-200 text-black flex items-center justify-center shadow-xl transition-transform hover:scale-105 active:scale-95"
-                title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
-              >
-                {isBuffering ? (
-                  <SonicBufferingIndicator size="md" variant="light" label="Loading song stream" />
-                ) : isPlaying ? (
-                  <Pause className="w-7 h-7 fill-black" />
-                ) : (
-                  <Play className="w-7 h-7 fill-black translate-x-0.5" />
-                )}
-              </button>
+            <button
+              type="button"
+              onClick={handleTogglePlayPause}
+              style={{
+                boxShadow: isPlaying
+                  ? `inset 0 1.5px 0 rgba(255,255,255,0.96), inset 0 -2px 0 rgba(15,23,42,0.22), 0 10px 28px rgba(0, 0, 0, 0.5), 0 0 28px ${bannerPalette.glowStrong}`
+                  : 'inset 0 1.5px 0 rgba(255,255,255,0.96), inset 0 -2px 0 rgba(15,23,42,0.2), 0 10px 24px rgba(0, 0, 0, 0.45)',
+              }}
+              className="nm-btn-cta w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white text-black flex items-center justify-center hover:scale-105 cursor-pointer"
+              title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+              aria-label={isPlaying ? 'Pause' : 'Play'}
+            >
+              {isBuffering ? (
+                <SonicBufferingIndicator size="md" variant="light" label="Loading song stream" />
+              ) : isPlaying ? (
+                <Pause className="w-7 h-7 fill-black" />
+              ) : (
+                <Play className="w-7 h-7 fill-black translate-x-0.5" />
+              )}
+            </button>
 
-              <button
-                type="button"
-                onClick={() => handleSeekBy(10)}
-                className="p-2 rounded-xl text-neutral-300 hover:text-white hover:bg-white/5 transition hidden sm:flex items-center gap-0.5 text-[11px] font-mono tabular-nums"
-                title="Forward 10 seconds"
-              >
-                <span>10</span>
-                <RotateCw className="w-4 h-4" />
-              </button>
+            <button
+              type="button"
+              onClick={() => handleSeekBy(seekStep)}
+              className="nm-btn-transport h-10 px-2.5 rounded-xl border border-white/10 text-neutral-300 hover:text-white hidden sm:flex items-center justify-center gap-1 text-[11px] font-mono tabular-nums cursor-pointer"
+              title={`Forward ${seekStep} seconds`}
+              aria-label={`Forward ${seekStep} seconds`}
+            >
+              <span>{seekStep}</span>
+              <RotateCw className="w-4 h-4" />
+            </button>
 
-              <button
-                type="button"
-                onClick={nextTrack}
-                className="p-2.5 rounded-xl text-neutral-200 hover:text-white hover:bg-white/5 transition"
-                title="Next track (Shift + Right)"
-              >
-                <SkipForward className="w-6 h-6 fill-current" />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={nextTrack}
+              className="nm-btn-transport w-11 h-11 flex items-center justify-center rounded-xl border border-white/10 text-neutral-200 hover:text-white cursor-pointer"
+              title="Next track (Shift + Right)"
+              aria-label="Next track"
+            >
+              <SkipForward className="w-6 h-6 fill-current" />
+            </button>
 
             <button
               type="button"
               onClick={cycleRepeatMode}
-              className={`p-2 rounded-xl transition relative ${
-                repeatMode !== 'off' ? 'text-cyan-400 bg-cyan-400/10' : 'text-neutral-400 hover:text-white'
+              className={`nm-btn-transport w-10 h-10 flex items-center justify-center rounded-xl border border-white/10 relative cursor-pointer ${
+                repeatMode !== 'off' ? 'text-cyan-400 bg-cyan-400/10 border-cyan-400/30' : 'text-neutral-400 hover:text-white'
               }`}
               title={`Repeat: ${repeatMode}`}
+              aria-label={`Repeat: ${repeatMode}`}
             >
               <Repeat className="w-4 h-4 sm:w-5 sm:h-5" />
               {repeatMode === 'one' && (
-                <span className="absolute -top-0.5 -right-0.5 text-[9px] font-bold bg-cyan-400 text-black rounded-full w-3.5 h-3.5 flex items-center justify-center">
+                <span className="absolute top-1 right-1 text-[9px] font-bold bg-cyan-400 text-black rounded-full w-3.5 h-3.5 flex items-center justify-center leading-none">
                   1
                 </span>
               )}
@@ -1004,12 +1362,15 @@ export const FullPlayerModal: React.FC = () => {
           )}
 
           {/* Bottom Utility Strip: Speed, Sleep Timer, Download, Volume */}
-          <div className="w-full max-w-xl flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 pt-4 mt-5 border-t border-white/10 text-neutral-300 px-1">
-            <div className="flex items-center gap-2 shrink-0">
+          <div
+            data-testid="full-player-utility-strip"
+            className="w-full max-w-xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-4 mt-5 border-t border-white/10 text-neutral-300 px-1"
+          >
+            <div className="grid grid-cols-3 sm:flex items-center gap-2 w-full sm:w-auto shrink-0">
               <button
                 type="button"
                 onClick={cycleSpeed}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-mono tabular-nums font-semibold transition border ${
+                className={`h-9 px-3 rounded-xl flex items-center justify-center text-xs font-mono tabular-nums font-semibold transition border cursor-pointer ${
                   playbackSpeed !== 1
                     ? 'bg-cyan-400/15 text-cyan-300 border-cyan-400/40'
                     : 'bg-white/5 hover:bg-white/10 text-neutral-200 border-white/10'
@@ -1022,14 +1383,14 @@ export const FullPlayerModal: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowSleepTimer(true)}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition border ${
+                className={`h-9 flex items-center justify-center gap-1.5 px-3 rounded-xl text-xs font-semibold transition border cursor-pointer ${
                   sleepTimerRemaining !== null && sleepTimerRemaining > 0
                     ? 'bg-violet-500/20 text-violet-200 border-violet-500/40'
                     : 'bg-white/5 hover:bg-white/10 text-neutral-300 border-white/10'
                 }`}
                 title="Sleep Timer"
               >
-                <Moon className="w-3.5 h-3.5" />
+                <Moon className="w-3.5 h-3.5 shrink-0" />
                 <span className="font-mono tabular-nums">
                   {sleepTimerRemaining !== null && sleepTimerRemaining > 0
                     ? `${Math.floor(sleepTimerRemaining / 60)}:${(sleepTimerRemaining % 60)
@@ -1045,7 +1406,7 @@ export const FullPlayerModal: React.FC = () => {
                   type="button"
                   onClick={() => setShowDownloadMenu((prev) => !prev)}
                   disabled={downloadState?.status === 'downloading' || videoDownloadState?.status === 'downloading'}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition border ${
+                  className={`h-9 w-full sm:w-auto flex items-center justify-center gap-1.5 px-3 rounded-xl text-xs font-semibold transition border cursor-pointer ${
                     downloadState?.status === 'completed' || videoDownloadState?.status === 'completed'
                       ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
                       : 'bg-white/5 hover:bg-white/10 text-neutral-200 border-white/10'
@@ -1081,7 +1442,7 @@ export const FullPlayerModal: React.FC = () => {
                       className="fixed inset-0 z-40"
                       onClick={() => setShowDownloadMenu(false)}
                     />
-                    <div className="absolute bottom-full left-0 mb-2 w-64 bg-[#111322] border border-white/15 rounded-2xl p-1.5 shadow-2xl z-50 flex flex-col gap-1">
+                    <div className="absolute bottom-full right-0 sm:left-0 sm:right-auto mb-2 w-64 bg-[#111322] border border-white/15 rounded-2xl p-1.5 shadow-2xl z-50 flex flex-col gap-1">
                       {videoDownloadState?.status === 'completed' && (videoDownloadState.blobUrl || videoDownloadState.downloadUrl) ? (
                         <a
                           href={videoDownloadState.blobUrl || videoDownloadState.downloadUrl}
@@ -1150,12 +1511,12 @@ export const FullPlayerModal: React.FC = () => {
               </div>
             </div>
 
-            {/* Clean Visible Custom Volume Slider */}
-            <div className="flex items-center gap-2.5 ml-auto">
+            {/* Default NovaMusic Clean Volume Slider (No song colors or glow) */}
+            <div className="flex items-center justify-between sm:justify-end gap-2.5 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={toggleMute}
-                className="p-1.5 rounded-lg hover:bg-white/10 text-neutral-300 hover:text-white transition"
+                className="nm-btn-transport w-9 h-9 flex items-center justify-center rounded-xl border border-white/10 text-neutral-300 hover:text-white shrink-0 cursor-pointer"
                 title="Mute (M)"
                 aria-label={isMuted || volume === 0 ? 'Unmute' : 'Mute'}
               >
@@ -1166,16 +1527,21 @@ export const FullPlayerModal: React.FC = () => {
                 )}
               </button>
 
-              <div className="relative w-24 sm:w-28 h-6 flex items-center group cursor-pointer">
-                <div className="w-full h-1.5 bg-white/15 rounded-full overflow-hidden">
+              <div className="relative flex-1 sm:flex-none sm:w-28 h-9 flex items-center group cursor-pointer">
+                <div
+                  data-testid="full-volume-track"
+                  className="relative w-full h-1.5 bg-white/15 rounded-full overflow-hidden"
+                >
                   <div
-                    className="h-full bg-gradient-to-r from-cyan-400 to-violet-400 rounded-full"
+                    data-testid="full-volume-fill"
+                    className="h-full rounded-full bg-gradient-to-r from-violet-500 to-cyan-400 transition-[width] duration-75"
                     style={{ width: `${effectiveVolume * 100}%` }}
                   />
                 </div>
                 <span
+                  data-testid="full-volume-thumb"
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white shadow-[0_0_8px_rgba(34,211,238,0.75)] border border-cyan-100 group-hover:scale-115 transition-transform"
+                  className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white border border-white/80 shadow-sm group-hover:scale-115 transition-transform"
                   style={{ left: `${effectiveVolume * 100}%` }}
                 />
                 <input
@@ -1185,12 +1551,12 @@ export const FullPlayerModal: React.FC = () => {
                   step={0.01}
                   value={effectiveVolume}
                   onChange={(e) => setVolumeLevel(parseFloat(e.target.value))}
-                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+                  className="nm-volume-range absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
                   aria-label="Volume"
                 />
               </div>
 
-              <span className="text-[11px] font-mono tabular-nums text-neutral-300 w-9 text-right">
+              <span className="text-[11px] font-mono tabular-nums text-neutral-300 w-9 text-right shrink-0">
                 {Math.round(effectiveVolume * 100)}%
               </span>
             </div>

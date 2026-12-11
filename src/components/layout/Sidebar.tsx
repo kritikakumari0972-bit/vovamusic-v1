@@ -13,6 +13,9 @@ import {
   X,
   PanelLeftClose,
   PanelLeftOpen,
+  FolderKanban,
+  Bot,
+  BarChart3,
 } from 'lucide-react';
 import { Playlist } from '../../types/music';
 import { dbService } from '../../services/storage/indexedDbService';
@@ -23,10 +26,13 @@ export type ActiveNavTab =
   | 'home'
   | 'search'
   | 'discover'
+  | 'library'
   | 'playlists'
   | 'downloads'
   | 'favorites'
   | 'history'
+  | 'assistant'
+  | 'analytics'
   | 'settings';
 
 interface SidebarProps {
@@ -126,13 +132,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
   };
 
-  const mainNav = [
-    { id: 'home' as ActiveNavTab, label: 'Home', icon: Home },
-    { id: 'search' as ActiveNavTab, label: 'Search', icon: Search },
-    { id: 'discover' as ActiveNavTab, label: 'Your Library', icon: Library },
-    { id: 'favorites' as ActiveNavTab, label: 'Liked Songs', icon: Heart, count: favoritesCount },
-    { id: 'downloads' as ActiveNavTab, label: 'Downloads', icon: Download },
-    { id: 'playlists' as ActiveNavTab, label: 'Playlists', icon: ListMusic, count: playlists.length },
+  const mainNav: Array<{ id: ActiveNavTab; label: string; icon: React.ComponentType<{ className?: string }>; count?: number }> = [
+    { id: 'home', label: 'Home', icon: Home },
+    { id: 'search', label: 'Search', icon: Search },
+    { id: 'discover', label: 'Discover', icon: Library },
+    { id: 'library', label: 'Smart Library', icon: FolderKanban },
+    { id: 'favorites', label: 'Liked Songs', icon: Heart, count: favoritesCount },
+    { id: 'playlists', label: 'Playlists', icon: ListMusic, count: playlists.length },
+    { id: 'downloads', label: 'Downloads', icon: Download },
+    { id: 'assistant', label: 'AI Assistant', icon: Bot },
+    { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   ];
 
   return (
@@ -177,7 +186,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             aria-expanded={!isCollapsed}
             title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="p-2 rounded-xl text-neutral-400 hover:text-white hover:bg-white/10 border border-transparent hover:border-white/10 transition shrink-0 cursor-pointer"
+            className="nm-btn-transport p-2 rounded-xl text-neutral-400 hover:text-white border border-white/10 shrink-0 cursor-pointer"
           >
             {isCollapsed ? (
               <PanelLeftOpen className="w-4 h-4" />
@@ -204,14 +213,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   title={isCollapsed ? item.label : undefined}
                   aria-label={item.label}
                   className={`w-full flex items-center rounded-2xl text-xs font-semibold transition-all cursor-pointer ${
-                    isCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-4 py-2.5'
+                    isCollapsed ? 'justify-center px-0 py-2' : 'justify-between px-4 py-2'
                   } ${
                     isActive
-                      ? 'nm-keep-white bg-gradient-to-r from-violet-600 via-indigo-600 to-violet-600 text-white font-bold shadow-[0_0_20px_var(--nm-active-shadow)]'
+                      ? 'nm-keep-white nm-btn-accent bg-gradient-to-r from-violet-600 via-indigo-600 to-violet-600 text-white font-bold shadow-[0_0_20px_var(--nm-active-shadow)]'
                       : 'text-neutral-400 hover:text-white hover:bg-white/5'
                   }`}
                 >
-                  <div className={`flex items-center ${isCollapsed ? 'justify-center' : 'gap-3.5'}`}>
+                  <div className={`flex items-center min-w-0 ${isCollapsed ? 'justify-center' : 'gap-3'}`}>
                     <Icon
                       className={`w-4 h-4 shrink-0 ${
                         isActive
@@ -221,11 +230,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           : 'text-neutral-400'
                       }`}
                     />
-                    {!isCollapsed && <span>{item.label}</span>}
+                    {!isCollapsed && <span className="truncate whitespace-nowrap">{item.label}</span>}
                   </div>
                   {!isCollapsed && typeof item.count === 'number' && item.count > 0 && (
                     <span
-                      className={`text-[10px] font-mono tabular-nums ${
+                      className={`text-[10px] font-mono tabular-nums shrink-0 ${
                         isActive ? 'text-white/90' : 'text-neutral-500'
                       }`}
                     >
@@ -236,24 +245,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
               );
             })}
 
-            {/* More / Settings */}
+            {/* Settings */}
             <button
               onClick={() => onSelectTab('settings')}
               title={isCollapsed ? 'Settings' : undefined}
               aria-label="Settings"
               className={`w-full flex items-center rounded-2xl text-xs font-semibold transition-all cursor-pointer ${
-                isCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-4 py-2.5'
+                isCollapsed ? 'justify-center px-0 py-2' : 'justify-between px-4 py-2'
               } ${
                 activeTab === 'settings'
-                  ? 'nm-keep-white bg-gradient-to-r from-violet-600 via-indigo-600 to-violet-600 text-white font-bold shadow-[0_0_20px_var(--nm-active-shadow)]'
+                  ? 'nm-keep-white nm-btn-accent bg-gradient-to-r from-violet-600 via-indigo-600 to-violet-600 text-white font-bold shadow-[0_0_20px_var(--nm-active-shadow)]'
                   : 'text-neutral-400 hover:text-white hover:bg-white/5'
               }`}
             >
-              <div className={`flex items-center ${isCollapsed ? 'justify-center' : 'gap-3.5'}`}>
+              <div className={`flex items-center min-w-0 ${isCollapsed ? 'justify-center' : 'gap-3'}`}>
                 <MoreHorizontal className={`w-4 h-4 shrink-0 ${activeTab === 'settings' ? 'text-white' : 'text-neutral-400'}`} />
-                {!isCollapsed && <span>Settings</span>}
+                {!isCollapsed && <span className="truncate whitespace-nowrap">Settings</span>}
               </div>
-              {!isCollapsed && <ChevronRight className="w-3.5 h-3.5 text-neutral-500" />}
+              {!isCollapsed && <ChevronRight className="w-3.5 h-3.5 text-neutral-500 shrink-0" />}
             </button>
           </nav>
 
@@ -314,7 +323,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowCreateModal(true)}
-                    className="p-1.5 rounded-full text-neutral-300 hover:text-white bg-white/5 hover:bg-violet-600/80 transition"
+                    className="nm-btn-glass p-1.5 rounded-full text-neutral-300 hover:text-white border border-white/10 hover:bg-violet-600/80 transition cursor-pointer"
                     title="Create New Playlist"
                     aria-label="Create New Playlist"
                   >
@@ -330,7 +339,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowCreateModal(true)}
-                      className="nm-keep-white w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-bold transition active:scale-[0.98]"
+                      className="nm-keep-white nm-btn-accent w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-bold transition cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Create Playlist</span>

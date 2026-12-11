@@ -1,7 +1,33 @@
 import { Track, Playlist, DownloadedItem, LyricsData } from '../../types/music';
 
 const DB_NAME = 'NovaMusicDB';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
+
+export interface LocalTrackRecord {
+  id: string;
+  track: Track;
+  blob: Blob;
+  fileName: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  addedAt: number;
+  folderName: string;
+  sha256?: string;
+}
+
+export interface AnalyticsListenEvent {
+  id: string;
+  trackId: string;
+  title: string;
+  artist: string;
+  album?: string;
+  genre?: string;
+  timestamp: number;
+  listenedSeconds: number;
+  durationSeconds: number;
+  completed: boolean;
+  source?: string;
+}
 
 class IndexedDbService {
   private db: IDBDatabase | null = null;
@@ -14,6 +40,9 @@ class IndexedDbService {
   private fallbackFavorites = new Map<string, Track>();
   private fallbackHistory: { id: string; track: Track; timestamp: number }[] = [];
   private fallbackLyrics = new Map<string, LyricsData>();
+  private fallbackLocalTracks = new Map<string, LocalTrackRecord>();
+  private fallbackAnalyticsEvents: AnalyticsListenEvent[] = [];
+  private trackMetadataOverrides = new Map<string, Partial<Track>>();
 
   constructor() {
     this.hydrateFromLocalStorage();
@@ -37,6 +66,22 @@ class IndexedDbService {
         const storedHistory = localStorage.getItem('novamusic_history');
         if (storedHistory) {
           this.fallbackHistory = JSON.parse(storedHistory);
+        }
+
+        const storedAnalytics = localStorage.getItem('novamusic_analytics_events');
+        if (storedAnalytics) {
+          const evs = JSON.parse(storedAnalytics);
+          if (Array.isArray(evs)) {
+            this.fallbackAnalyticsEvents = evs.slice(0, 1500);
+          }
+        }
+
+        const storedOverrides = localStorage.getItem('novamusic_track_metadata_overrides');
+        if (storedOverrides) {
+          const obj = JSON.parse(storedOverrides) as Record<string, Partial<Track>>;
+          Object.entries(obj).forEach(([k, v]) => {
+            if (k && v) this.trackMetadataOverrides.set(k, v);
+          });
         }
       }
     } catch {
@@ -108,6 +153,20 @@ class IndexedDbService {
           // Lyrics cache
           if (!db.objectStoreNames.contains('lyricsCache')) {
             db.createObjectStore('lyricsCache', { keyPath: 'trackId' });
+          }
+
+          // Local imported music files store (v2)
+          if (!db.objectStoreNames.contains('localTracks')) {
+            const store = db.createObjectStore('localTracks', { keyPath: 'id' });
+            store.createIndex('addedAt', 'addedAt', { unique: false });
+            store.createIndex('folderName', 'folderName', { unique: false });
+          }
+
+          // Personal listening analytics events (v2)
+          if (!db.objectStoreNames.contains('analyticsEvents')) {
+            const store = db.createObjectStore('analyticsEvents', { keyPath: 'id' });
+            store.createIndex('timestamp', 'timestamp', { unique: false });
+            store.createIndex('trackId', 'trackId', { unique: false });
           }
         };
 
@@ -529,6 +588,247 @@ class IndexedDbService {
     });
   }
 
+  // --- Local Imported Tracks ---
+  public async saveLocalTrack(record: LocalTrackRecord): Promise<void> {
+    this.fallbackLocalTracks.set(record.id, record);
+    const db = await this.getDb();
+    if (!db || this.isFallback) {
+      this.emitEvent('novamusic:local-tracks-changed', record);
+      return;
+    }
+
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction('localTracks', 'readwrite');
+        tx.objectStore('localTracks').put(record);
+        tx.oncomplete = () => {
+          this.emitEvent('novamusic:local-tracks-changed', record);
+          resolve();
+        };
+        tx.onerror = () => {
+          this.emitEvent('novamusic:local-tracks-changed', record);
+          resolve();
+        };
+      } catch {
+        this.emitEvent('novamusic:local-tracks-changed', record);
+        resolve();
+      }
+    });
+  }
+
+  public async getLocalTracks(): Promise<LocalTrackRecord[]> {
+    const db = await this.getDb();
+    if (!db || this.isFallback) {
+      return Array.from(this.fallbackLocalTracks.values()).sort((a, b) => b.addedAt - a.addedAt);
+    }
+
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction('localTracks', 'readonly');
+        const req = tx.objectStore('localTracks').getAll();
+        req.onsuccess = () => {
+          const rows = (req.result || []) as LocalTrackRecord[];
+          resolve(rows.sort((a, b) => b.addedAt - a.addedAt));
+        };
+        req.onerror = () => resolve(Array.from(this.fallbackLocalTracks.values()));
+      } catch {
+        resolve(Array.from(this.fallbackLocalTracks.values()));
+      }
+    });
+  }
+
+  public async getLocalTrackById(id: string): Promise<LocalTrackRecord | undefined> {
+    const db = await this.getDb();
+    if (!db || this.isFallback) {
+      return this.fallbackLocalTracks.get(id);
+    }
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction('localTracks', 'readonly');
+        const req = tx.objectStore('localTracks').get(id);
+        req.onsuccess = () => resolve(req.result || this.fallbackLocalTracks.get(id));
+        req.onerror = () => resolve(this.fallbackLocalTracks.get(id));
+      } catch {
+        resolve(this.fallbackLocalTracks.get(id));
+      }
+    });
+  }
+
+  public async deleteLocalTrack(id: string): Promise<void> {
+    this.fallbackLocalTracks.delete(id);
+    const db = await this.getDb();
+    if (!db || this.isFallback) {
+      this.emitEvent('novamusic:local-tracks-changed', { deletedId: id });
+      return;
+    }
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction('localTracks', 'readwrite');
+        tx.objectStore('localTracks').delete(id);
+        tx.oncomplete = () => {
+          this.emitEvent('novamusic:local-tracks-changed', { deletedId: id });
+          resolve();
+        };
+        tx.onerror = () => {
+          this.emitEvent('novamusic:local-tracks-changed', { deletedId: id });
+          resolve();
+        };
+      } catch {
+        this.emitEvent('novamusic:local-tracks-changed', { deletedId: id });
+        resolve();
+      }
+    });
+  }
+
+  // --- Metadata Overrides (Safe Non-Destructive Edits) ---
+  public getTrackMetadataOverrides(): Record<string, Partial<Track>> {
+    const out: Record<string, Partial<Track>> = {};
+    this.trackMetadataOverrides.forEach((v, k) => {
+      out[k] = v;
+    });
+    return out;
+  }
+
+  public applyMetadataOverride(track: Track): Track {
+    const ov = this.trackMetadataOverrides.get(track.id);
+    if (!ov) return track;
+    return { ...track, ...ov };
+  }
+
+  public async saveTrackMetadataOverride(trackId: string, patch: Partial<Track>): Promise<void> {
+    const prev = this.trackMetadataOverrides.get(trackId) || {};
+    const merged = { ...prev, ...patch };
+    this.trackMetadataOverrides.set(trackId, merged);
+    this.persistLocalStorage('novamusic_track_metadata_overrides', this.getTrackMetadataOverrides());
+
+    // Propagate override cleanly into favorites, localTracks, and playlists
+    if (this.fallbackFavorites.has(trackId)) {
+      const f = this.fallbackFavorites.get(trackId)!;
+      this.fallbackFavorites.set(trackId, { ...f, ...patch });
+      this.persistLocalStorage('novamusic_favorites', Array.from(this.fallbackFavorites.values()));
+    }
+
+    const localRec = await this.getLocalTrackById(trackId);
+    if (localRec) {
+      localRec.track = { ...localRec.track, ...patch };
+      await this.saveLocalTrack(localRec);
+    }
+
+    this.emitEvent('novamusic:metadata-changed', { trackId, patch: merged });
+  }
+
+  public exportMetadataOverridesJson(): string {
+    return JSON.stringify(
+      {
+        version: 1,
+        exportedAt: Date.now(),
+        overrides: this.getTrackMetadataOverrides(),
+      },
+      null,
+      2
+    );
+  }
+
+  public importMetadataOverridesJson(rawJson: string): number {
+    const parsed = JSON.parse(rawJson);
+    const mapObj = (parsed?.overrides && typeof parsed.overrides === 'object'
+      ? parsed.overrides
+      : parsed) as Record<string, Partial<Track>>;
+    let count = 0;
+    Object.entries(mapObj).forEach(([k, v]) => {
+      if (k && v && typeof v === 'object') {
+        this.trackMetadataOverrides.set(k, v);
+        count++;
+      }
+    });
+    this.persistLocalStorage('novamusic_track_metadata_overrides', this.getTrackMetadataOverrides());
+    this.emitEvent('novamusic:metadata-changed', { importedCount: count });
+    return count;
+  }
+
+  // --- Analytics Listen Events ---
+  public async addAnalyticsEvent(ev: AnalyticsListenEvent): Promise<void> {
+    this.fallbackAnalyticsEvents.unshift(ev);
+    if (this.fallbackAnalyticsEvents.length > 2000) {
+      this.fallbackAnalyticsEvents.length = 2000;
+    }
+    this.persistLocalStorage('novamusic_analytics_events', this.fallbackAnalyticsEvents.slice(0, 600));
+
+    const db = await this.getDb();
+    if (!db || this.isFallback) {
+      this.emitEvent('novamusic:analytics-changed', ev);
+      return;
+    }
+
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction('analyticsEvents', 'readwrite');
+        tx.objectStore('analyticsEvents').put(ev);
+        tx.oncomplete = () => {
+          this.emitEvent('novamusic:analytics-changed', ev);
+          resolve();
+        };
+        tx.onerror = () => {
+          this.emitEvent('novamusic:analytics-changed', ev);
+          resolve();
+        };
+      } catch {
+        this.emitEvent('novamusic:analytics-changed', ev);
+        resolve();
+      }
+    });
+  }
+
+  public async getAnalyticsEvents(limit = 2000): Promise<AnalyticsListenEvent[]> {
+    const db = await this.getDb();
+    if (!db || this.isFallback) {
+      return this.fallbackAnalyticsEvents.slice(0, limit);
+    }
+
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction('analyticsEvents', 'readonly');
+        const req = tx.objectStore('analyticsEvents').getAll();
+        req.onsuccess = () => {
+          const rows = ((req.result || []) as AnalyticsListenEvent[]).sort(
+            (a, b) => b.timestamp - a.timestamp
+          );
+          resolve((rows.length > 0 ? rows : this.fallbackAnalyticsEvents).slice(0, limit));
+        };
+        req.onerror = () => resolve(this.fallbackAnalyticsEvents.slice(0, limit));
+      } catch {
+        resolve(this.fallbackAnalyticsEvents.slice(0, limit));
+      }
+    });
+  }
+
+  public async clearAnalyticsEvents(): Promise<void> {
+    this.fallbackAnalyticsEvents = [];
+    this.persistLocalStorage('novamusic_analytics_events', []);
+    const db = await this.getDb();
+    if (!db || this.isFallback) {
+      this.emitEvent('novamusic:analytics-changed', { cleared: true });
+      return;
+    }
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction('analyticsEvents', 'readwrite');
+        tx.objectStore('analyticsEvents').clear();
+        tx.oncomplete = () => {
+          this.emitEvent('novamusic:analytics-changed', { cleared: true });
+          resolve();
+        };
+        tx.onerror = () => {
+          this.emitEvent('novamusic:analytics-changed', { cleared: true });
+          resolve();
+        };
+      } catch {
+        this.emitEvent('novamusic:analytics-changed', { cleared: true });
+        resolve();
+      }
+    });
+  }
+
   // --- Clear All Storage ---
   public async clearAll(): Promise<void> {
     this.fallbackDownloads.clear();
@@ -536,12 +836,17 @@ class IndexedDbService {
     this.fallbackFavorites.clear();
     this.fallbackHistory = [];
     this.fallbackLyrics.clear();
+    this.fallbackLocalTracks.clear();
+    this.fallbackAnalyticsEvents = [];
+    this.trackMetadataOverrides.clear();
 
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         localStorage.removeItem('novamusic_playlists');
         localStorage.removeItem('novamusic_favorites');
         localStorage.removeItem('novamusic_history');
+        localStorage.removeItem('novamusic_analytics_events');
+        localStorage.removeItem('novamusic_track_metadata_overrides');
       }
     } catch {
       //
@@ -553,22 +858,27 @@ class IndexedDbService {
       this.emitEvent('novamusic:favorites-changed', { cleared: true });
       this.emitEvent('novamusic:downloads-changed', { cleared: true });
       this.emitEvent('novamusic:history-changed', { cleared: true });
+      this.emitEvent('novamusic:local-tracks-changed', { cleared: true });
+      this.emitEvent('novamusic:analytics-changed', { cleared: true });
       return;
     }
 
     return new Promise((resolve) => {
       try {
-        const tx = db.transaction(['downloads', 'playlists', 'favorites', 'history', 'lyricsCache'], 'readwrite');
-        tx.objectStore('downloads').clear();
-        tx.objectStore('playlists').clear();
-        tx.objectStore('favorites').clear();
-        tx.objectStore('history').clear();
-        tx.objectStore('lyricsCache').clear();
+        const storeNames = ['downloads', 'playlists', 'favorites', 'history', 'lyricsCache'];
+        if (db.objectStoreNames.contains('localTracks')) storeNames.push('localTracks');
+        if (db.objectStoreNames.contains('analyticsEvents')) storeNames.push('analyticsEvents');
+        const tx = db.transaction(storeNames, 'readwrite');
+        for (const s of storeNames) {
+          tx.objectStore(s).clear();
+        }
         tx.oncomplete = () => {
           this.emitEvent('novamusic:playlists-changed', { cleared: true });
           this.emitEvent('novamusic:favorites-changed', { cleared: true });
           this.emitEvent('novamusic:downloads-changed', { cleared: true });
           this.emitEvent('novamusic:history-changed', { cleared: true });
+          this.emitEvent('novamusic:local-tracks-changed', { cleared: true });
+          this.emitEvent('novamusic:analytics-changed', { cleared: true });
           resolve();
         };
         tx.onerror = () => {
@@ -576,6 +886,8 @@ class IndexedDbService {
           this.emitEvent('novamusic:favorites-changed', { cleared: true });
           this.emitEvent('novamusic:downloads-changed', { cleared: true });
           this.emitEvent('novamusic:history-changed', { cleared: true });
+          this.emitEvent('novamusic:local-tracks-changed', { cleared: true });
+          this.emitEvent('novamusic:analytics-changed', { cleared: true });
           resolve();
         };
       } catch {
@@ -583,6 +895,8 @@ class IndexedDbService {
         this.emitEvent('novamusic:favorites-changed', { cleared: true });
         this.emitEvent('novamusic:downloads-changed', { cleared: true });
         this.emitEvent('novamusic:history-changed', { cleared: true });
+        this.emitEvent('novamusic:local-tracks-changed', { cleared: true });
+        this.emitEvent('novamusic:analytics-changed', { cleared: true });
         resolve();
       }
     });
@@ -592,6 +906,9 @@ class IndexedDbService {
   public async getStorageEstimate(): Promise<{ usedBytes: number; quotaBytes: number }> {
     let fallbackBytes = 0;
     this.fallbackDownloads.forEach((item) => {
+      fallbackBytes += item.fileSizeBytes || 0;
+    });
+    this.fallbackLocalTracks.forEach((item) => {
       fallbackBytes += item.fileSizeBytes || 0;
     });
 

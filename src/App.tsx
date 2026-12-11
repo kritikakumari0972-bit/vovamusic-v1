@@ -18,6 +18,7 @@ import { RomanticCornerAccent } from './components/layout/RomanticCornerAccent';
 import { HomeView } from './components/views/HomeView';
 import { SearchView } from './components/views/SearchView';
 import { DiscoverView } from './components/views/DiscoverView';
+import { SmartLibraryView } from './components/views/SmartLibraryView';
 import { PlaylistsView } from './components/views/PlaylistsView';
 import { PlaylistDetailView } from './components/views/PlaylistDetailView';
 import { AlbumDetailView } from './components/views/AlbumDetailView';
@@ -25,9 +26,15 @@ import { DownloadsView } from './components/views/DownloadsView';
 import { FavoritesView } from './components/views/FavoritesView';
 import { HistoryView } from './components/views/HistoryView';
 import { ArtistDetailView } from './components/views/ArtistDetailView';
+import { AiAssistantView } from './components/views/AiAssistantView';
+import { AnalyticsView } from './components/views/AnalyticsView';
 import { SettingsView } from './components/views/SettingsView';
 import { RightSidebar } from './components/layout/RightSidebar';
 import { Playlist, Album } from './types/music';
+import {
+  applyCustomizationToDom,
+  loadPlayerCustomization,
+} from './services/player/playerCustomization';
 
 function AppContent() {
   const [activeTab, setActiveTab] = useState<ActiveNavTab>('home');
@@ -48,6 +55,10 @@ function AppContent() {
     showQueueDrawer,
     setShowQueueDrawer,
   } = usePlayer();
+
+  useEffect(() => {
+    applyCustomizationToDom(loadPlayerCustomization());
+  }, []);
 
   const backStateRef = useRef({
     showEqualizerModal,
@@ -259,6 +270,10 @@ function AppContent() {
                   />
                 )}
 
+                {activeTab === 'library' && (
+                  <SmartLibraryView />
+                )}
+
                 {activeTab === 'playlists' && (
                   <PlaylistsView
                     onOpenPlaylist={handleOpenPlaylist}
@@ -281,8 +296,16 @@ function AppContent() {
                   />
                 )}
 
+                {activeTab === 'assistant' && (
+                  <AiAssistantView />
+                )}
+
+                {activeTab === 'analytics' && (
+                  <AnalyticsView />
+                )}
+
                 {activeTab === 'settings' && (
-                  <SettingsView />
+                  <SettingsView onNavigate={handleNavigate} />
                 )}
               </>
             )}

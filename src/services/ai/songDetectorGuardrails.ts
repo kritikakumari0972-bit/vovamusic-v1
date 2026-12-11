@@ -45,6 +45,14 @@ export function cleanTitleForLookupStrict(raw: string): string {
     .trim();
 }
 
+export function stripFeaturedCredits(raw: string): string {
+  return String(raw || '')
+    .replace(/[\(\[]\s*(?:feat|ft|featuring|with)\.?\s+[^)\]]+[\)\]]/gi, ' ')
+    .replace(/\s+(?:feat|ft|featuring)\.?\s+[^(\[\-|•]+$/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function extractCoreTitleStrict(title: unknown): string {
   if (!title) return '';
   if (typeof title === 'object' && title !== null) {
@@ -52,14 +60,15 @@ export function extractCoreTitleStrict(title: unknown): string {
     title = obj.title || obj.name || '';
   }
   let clean = decodeBasicHtmlEntities(String(title));
+  clean = stripFeaturedCredits(clean);
   clean = clean.replace(
-    /[\(\[]\s*(official\s*(music\s*)?video|official\s*audio|full\s*(song|video|track)|lyric(s|al)?(\s*video)?|audio|video|4k|8k|hd|1080p|remastered|visualizer|acoustic(\s*version)?|live|unplugged|mashup|remix)\s*[\)\]]/gi,
+    /[\(\[]\s*(official\s*(music\s*)?video|official\s*audio|full\s*(song|video|track)|lyric(s|al)?(\s*video)?|audio|video|4k|8k|hd|1080p|remaster(?:ed)?(?:\s*\d{4})?|visualizer|acoustic(\s*version)?|live|unplugged|mashup|remix|album\s*version|original\s*version|single\s*version|film\s*version|indian\s*version|hindi\s*version|coke\s*studio[^)\]]*)\s*[\)\]]/gi,
     ''
   );
   clean = clean.replace(/[\(\[]\s*from\s+[^)\]]+[\)\]]/gi, '');
   clean = clean.replace(/\s+by\s+.*$/i, '');
   clean = clean.replace(
-    /\s*[-–—]\s*(official\s*(music\s*)?video|official\s*audio|full\s*(song|video|track)|lyric(al)?\s*video|4k|8k|hd|audio|video).*$/gi,
+    /\s*[-–—]\s*(official\s*(music\s*)?video|official\s*audio|full\s*(song|video|track)|lyric(al)?\s*video|4k|8k|hd|audio|video|phonk|remix|lofi|lo[\s-]?fi|slowed(?:\s*\+?\s*reverb)?).*$/gi,
     ''
   );
   clean = clean.split('|')[0].trim();
@@ -114,7 +123,8 @@ export function phoneticToken(raw: string): string {
     .replace(/z/g, 's')
     .replace(/ck/g, 'k')
     .replace(/aa+/g, 'a')
-    .replace(/ee+|ea|ie|ei/g, 'i')
+    .replace(/ee+|ea|ie|ei|iy/g, 'i')
+    .replace(/eh|ae/g, 'e')
     .replace(/oo+|ou/g, 'u')
     .replace(/([aeiou][bcdfghjklmnpqrstvwxyz])e(s?)$/g, '$1$2')
     .replace(/(.)\1+/g, '$1');
@@ -157,17 +167,105 @@ export function tokenFuzzySim(rawA: string, rawB: string): number {
   return Math.max(simRaw, simPhonetic, prefixBonus);
 }
 
+export function areSpacelessEqual(a: string, b: string): boolean {
+  const ca = normalizeTextForMatch(a).replace(/\s+/g, '');
+  const cb = normalizeTextForMatch(b).replace(/\s+/g, '');
+  return Boolean(ca && cb && ca === cb);
+}
+
+export function areTitleEquivalent(a: string, b: string): boolean {
+  if (areSpacelessEqual(a, b)) return true;
+  const na = normalizeTextForMatch(a).replace(/^the\s+/, '').trim();
+  const nb = normalizeTextForMatch(b).replace(/^the\s+/, '').trim();
+  return Boolean(na && nb && (na === nb || na.replace(/\s+/g, '') === nb.replace(/\s+/g, '')));
+}
+
+export function hasUnrequestedFeatVariant(rawTitle: string, rawQuery: string): boolean {
+  const m = String(rawTitle || '').match(/[\(\[]\s*(?:feat\.?|ft\.?|featuring|with)\s+([^)\]]+)[\)\]]/i);
+  if (!m?.[1]) return false;
+  const guestTokens = normalizeTextForMatch(m[1]).split(/\s+/).filter((w) => w.length >= 3);
+  if (guestTokens.length === 0) return false;
+  const qNorm = normalizeTextForMatch(rawQuery || '');
+  return !guestTokens.some((tok) => qNorm.includes(tok));
+}
+
+const COMPOUND_SPLIT_PREFIX_RE = /^(bad|good|big|old|new|hot|cold|dark|high|low|top|one|two|red|blue|gold|dead|sad|mad|soft|hard|wild|real|fake|last|first|fast|slow|rock|pop|sun|moon|star|day|night|rain|fire|ice|heart|soul|mind|play|super|hyper|ultra|over|under|black|white|sweet|dirty|crazy|free|deep|full|long|hard)$/i;
+const COMPOUND_SPLIT_SUFFIX_RE = /^(boy|boys|girl|girls|man|men|woman|women|star|stars|night|nights|day|days|time|way|life|love|song|songs|beat|beats|king|queen|mind|eyes|out|back|down|up|light|lights|burn|side|line|game|town|land|ride|step|drop|flip|work|home|world)$/i;
+
+export function generateSpacedQueryVariants(rawQuery: string): string[] {
+  const norm = normalizeTextForMatch(rawQuery);
+  if (!norm) return [];
+  const tokens = norm.split(' ').filter(Boolean);
+  let changed = false;
+  const expandedTokens = tokens.map((tok) => {
+    if (tok.length < 5) return tok;
+    for (let splitAt = 2; splitAt <= tok.length - 2; splitAt++) {
+      const left = tok.slice(0, splitAt);
+      const right = tok.slice(splitAt);
+      if (COMPOUND_SPLIT_PREFIX_RE.test(left) && COMPOUND_SPLIT_SUFFIX_RE.test(right)) {
+        changed = true;
+        return `${left} ${right}`;
+      }
+    }
+    return tok;
+  });
+  if (!changed) return [];
+  const variant = expandedTokens.join(' ').replace(/\s+/g, ' ').trim();
+  return variant && variant !== norm ? [variant] : [];
+}
+
+export function extractCrossoverOperands(rawQuery: string): { isCrossover: boolean; left: string; right: string } | null {
+  const cleaned = normalizeTextForMatch(rawQuery);
+  const m = cleaned.match(/^(.{2,}?)\s+x\s+(.{2,})$/i);
+  if (!m) return null;
+  const left = m[1].trim();
+  const right = m[2].trim();
+  if (!left || !right) return null;
+  return { isCrossover: true, left, right };
+}
+
+export function isExplicitCrossoverOrEditQuery(rawQuery: string): boolean {
+  const q = String(rawQuery || '').toLowerCase();
+  if (extractCrossoverOperands(q)) return true;
+  return /\b(?:remix|mashup|dark\s*flip|flip|bootleg|edit|lofi|lo[\s-]?fi|phonk|slowed|sped\s*up|speed\s*up)\b/i.test(q);
+}
+
 export function phraseCoverageStrict(queryStr: string, candidateStr: string): number {
   const qTokens = normalizeTextForMatch(queryStr).split(' ').filter((w) => w.length >= 2);
   const cTokens = normalizeTextForMatch(candidateStr).split(' ').filter((w) => w.length >= 2);
   if (qTokens.length === 0 || cTokens.length === 0) return 0;
 
   let matchedSum = 0;
-  for (const qt of qTokens) {
+  for (let qi = 0; qi < qTokens.length; qi++) {
+    const qt = qTokens[qi];
     let best = 0;
-    for (const ct of cTokens) {
+    for (let ci = 0; ci < cTokens.length; ci++) {
+      const ct = cTokens[ci];
       const sim = tokenFuzzySim(qt, ct);
       if (sim > best) best = sim;
+      // Compound word bridge: "badboy" matches adjacent ["bad", "boy"]
+      if (best < 0.95 && ci + 1 < cTokens.length && qt.length >= 5) {
+        const joined2 = `${ct}${cTokens[ci + 1]}`;
+        const joinedSim2 = tokenFuzzySim(qt, joined2);
+        if (joinedSim2 > best) best = joinedSim2;
+        if (best < 0.95 && ci + 2 < cTokens.length) {
+          const joined3 = `${joined2}${cTokens[ci + 2]}`;
+          const joinedSim3 = tokenFuzzySim(qt, joined3);
+          if (joinedSim3 > best) best = joinedSim3;
+        }
+      }
+      // Split query bridge: ["bad", "boy"] matches single target token "badboy"
+      if (best < 0.95 && qi + 1 < qTokens.length && ct.length >= 5) {
+        const qJoined = `${qt}${qTokens[qi + 1]}`;
+        if (tokenFuzzySim(qJoined, ct) >= 0.90) {
+          best = 0.96;
+        }
+      } else if (best < 0.95 && qi > 0 && ct.length >= 5) {
+        const qJoinedPrev = `${qTokens[qi - 1]}${qt}`;
+        if (tokenFuzzySim(qJoinedPrev, ct) >= 0.90) {
+          best = 0.96;
+        }
+      }
     }
     if (best >= 0.76) {
       matchedSum += best;
@@ -342,17 +440,50 @@ export function isEmojiOrStylizedSpamCandidate(title: string, artist: string): b
   return false;
 }
 
+const FAMOUS_SOLO_OR_DUO_IMPOSTOR_BASES = [
+  'post malone', 'the weeknd', 'taylor swift', 'ed sheeran', 'billie eilish', 'dua lipa',
+  'arijit singh', 'atif aslam', 'kishore kumar', 'lata mangeshkar', 'alka yagnik',
+  'shreya ghoshal', 'sonu nigam', 'diljit dosanjh', 'sidhu moose wala', 'karan aujla',
+  'sabrina carpenter', 'bruno mars', 'lady gaga', 'harry styles', 'travis scott',
+  'linkin park', 'imagine dragons', 'nickelback', 'badshah', 'justin bieber', 'eminem',
+  'drake', 'dababy', 'marwa loud', 'bigbang', 'kailash kher',
+];
+
 export function isTributeOrImpostorArtist(artist: string, rawQuery = ''): boolean {
   const a = decodeBasicHtmlEntities(String(artist || '')).trim();
   const q = String(rawQuery || '').toLowerCase();
   if (!a) return false;
+  const aLower = a.toLowerCase();
+  if (q && q.includes(aLower)) return false;
   if (
     /^(?:hello\s+i'?m|hi\s+i'?m|originally\s+performed\s+by|made\s+famous\s+by|tribute\s+to|in\s+the\s+style\s+of|cover(?:ed)?\s+by|sound[\s-]?alike)\b/i.test(
       a
-    ) &&
-    !q.includes(a.toLowerCase())
+    )
   ) {
     return true;
+  }
+  if (
+    /\.(?:live|band|official)\b/i.test(a) ||
+    /\b(?:sad\s+vibes|dark\s+vibes|lofi\s+vibes|tribute\s+(?:band|players|to)|cover\s+band|sound[\s-]?alike|united\s+studio\s+orchestra|countdown\s+singers|goldplay|sing\s+king|kidz\s+bop|rockabye\s+baby|vitamin\s+string\s+quartet|power\s+music\s+workout)\b/i.test(
+      a
+    )
+  ) {
+    return true;
+  }
+  // Catch superstar impersonator aliases like "Post Malone Zombie" or "Taylor Swift Band" inside single credits
+  const credits = a
+    .split(/[,;&\/]+|\b(?:feat|ft|featuring|with)\.?\b/i)
+    .map((c) => normalizeTextForMatch(c))
+    .filter(Boolean);
+  for (const credit of credits) {
+    for (const base of FAMOUS_SOLO_OR_DUO_IMPOSTOR_BASES) {
+      if (credit !== base && credit.startsWith(`${base} `)) {
+        const extra = credit.slice(base.length + 1).trim();
+        if (extra && (!q || !normalizeTextForMatch(q).includes(extra))) {
+          return true;
+        }
+      }
+    }
   }
   return false;
 }
@@ -373,16 +504,124 @@ export function extractTrackVariantTag(title: string): string {
   for (const m of matches) {
     parenTags.push(m[1].toLowerCase());
   }
-  const checkText = parenTags.length > 0 ? parenTags.join(' ') : t;
-  if (/\b(?:reloaded|reprise|recreated|remake)\b/i.test(checkText)) return 'reloaded';
+  const dashIdx = raw.search(/\s+[-–—]\s+/);
+  if (dashIdx > 0) {
+    parenTags.push(raw.slice(dashIdx + 3).toLowerCase());
+  }
+  const tagText = parenTags.join(' ').trim();
+  const checkText = tagText || t;
+  if (/\b(?:slowed|sped\s*up|speed\s*up|reverb|lofi|lo[\s-]?fi|nightcore|daycore|8d|9d|16d|24d)\b/i.test(checkText)) return 'lofi-speed';
+  if (/\bphonk\b/i.test(checkText) || /\bbrazilian\s*phonk\b/i.test(t)) return 'phonk';
   if (/\b(?:acoustic|unplugged)\b/i.test(checkText)) return 'acoustic';
+  if (/\b(?:reloaded|reprise|recreated|remake|reimagined|revival)\b|(?:bollywood|classic|retro|old)\s+revisited|\brevisited\s+vol/i.test(checkText)) return 'reloaded';
   if (/\b(?:vers[ií]on\s+salsa|salsa(?:\s+version)?|vers[ií]on\s+cumbia|cumbia|merengue|bachata)\b/i.test(checkText)) return 'latin-alt';
-  if (/\b(?:remix|rework|bootleg|club\s*mix|extended\s*mix|vip\s*mix|dj\s+mix)\b/i.test(checkText)) return 'remix';
-  if (/\b(?:slowed|sped\s*up|speed\s*up|reverb|lofi|lo[\s-]?fi|nightcore|8d)\b/i.test(checkText)) return 'lofi-speed';
-  if (/\b(?:karaoke|instrumental)\b/i.test(checkText)) return 'instrumental';
-  if (/\b(?:live|concert)\b/i.test(checkText)) return 'live';
-  if (/\b(?:demo|alternate)\b/i.test(checkText)) return 'demo';
+  if (
+    /\b(?:indian\s+version|hindi\s+version|punjabi\s+version|tamil\s+version|telugu\s+version|bengali\s+version|english\s+version|spanish\s+version|korean\s+version|film\s+version)\b/i.test(checkText) ||
+    (tagText &&
+      /\b[a-z][a-z\s.'-]{2,}\s+version\b/i.test(tagText) &&
+      !/\b(?:album|original|single|radio|deluxe|clean|explicit|standard|international|master|remaster(?:ed)?|soundtrack|motion\s+picture)\s+version\b/i.test(tagText))
+  ) {
+    return 'alt-version';
+  }
+  if (
+    /\b(?:remix|rework|bootleg|mashup|flip)\b/i.test(checkText) ||
+    /\b(?:club|extended|vip|dj|dance|dancehall|house|deep\s*house|trap|chill|dub(?:\s*up)?|radio|dhol|party|dumber|unwind|mega)\s*mix\b/i.test(checkText) ||
+    (tagText && /\bmix\b/i.test(tagText) && !/\balbum\s+version\b/i.test(tagText))
+  ) {
+    return 'remix';
+  }
+  if (
+    /\b(?:karaoke|instrumental|piano\s+version|guitar\s+version|flute\s+version|violin\s+version|bgm|theme\s+music)\b/i.test(checkText) ||
+    (tagText && /^\s*(?:music|bgm)\s*$/i.test(tagText))
+  ) {
+    return 'instrumental';
+  }
+  if (tagText && /\b(?:live|concert|mtv\s+unplugged)\b/i.test(tagText)) return 'live';
+  if (tagText && /\b(?:demo|alternate)\b/i.test(tagText)) return 'demo';
   return '';
+}
+
+export function normalizeEffectiveDeezerRank(rank?: number): number {
+  const n = Number(rank || 0);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  // Deezer assigns exact 100000 as an unranked/spam placeholder floor
+  if (n === 100000) return 0;
+  return n;
+}
+
+export function computeCatalogPopularityScore(params: {
+  playCount?: number;
+  deezerRank?: number;
+  ytViews?: number;
+  sourceCount?: number;
+  hasRegistry?: boolean;
+  isCanonicalArtist?: boolean;
+  isClassicOrig?: boolean;
+  ytmPos?: number;
+}): number {
+  const plays = Math.max(0, Number(params.playCount || 0));
+  const rawEffRank = normalizeEffectiveDeezerRank(params.deezerRank);
+  // If JioSaavn explicitly proves this upload has virtually zero real plays (< 5,000), discount inflated Deezer algorithmic rank spikes (like 2beingBang p:3 r:611k)
+  const isSuspiciousLowPlayRank =
+    plays > 0 && plays < 5_000 && !params.hasRegistry && !params.isCanonicalArtist && !params.isClassicOrig;
+  const effRank = isSuspiciousLowPlayRank ? Math.min(rawEffRank, 110_000) : rawEffRank;
+  const ytViews = Math.max(0, Number(params.ytViews || 0));
+  const sourceCount = Math.max(0, Number(params.sourceCount || 0));
+  let s = 0;
+
+  // JioSaavn play count logarithmic + tiered boost
+  if (plays >= 150_000_000) {
+    s += 2700 + Math.min(200, Math.floor((Math.log10(plays) - 8.17) * 200));
+  } else if (plays >= 50_000_000) {
+    s += 2300 + Math.min(250, Math.floor((Math.log10(plays) - 7.7) * 180));
+  } else if (plays >= 10_000_000) {
+    s += 1850 + Math.floor((Math.log10(plays) - 7) * 420);
+  } else if (plays >= 2_000_000) {
+    s += 1350 + Math.floor((Math.log10(plays) - 6.3) * 420);
+  } else if (plays >= 500_000) {
+    s += 850 + Math.floor((Math.log10(plays) - 5.7) * 420);
+  } else if (plays >= 100_000) {
+    s += 320 + Math.floor((Math.log10(plays) - 5) * 420);
+  } else if (plays >= 15_000) {
+    s += 90;
+  } else if (plays > 0 && plays < 5_000) {
+    // 1..4,999 plays -> harsh obscurity penalty (blocks 3-play/123-play junk uploads even with glitched rank)
+    s -= 1950;
+  } else if (plays > 0) {
+    // 5,000..14,999 plays
+    s -= 1150;
+  }
+
+  // Deezer worldwide rank boost (real popular hits sit at 200k-999k)
+  if (effRank >= 850_000) {
+    s += 2250;
+  } else if (effRank >= 650_000) {
+    s += 1800;
+  } else if (effRank >= 400_000) {
+    s += 1350;
+  } else if (effRank >= 200_000) {
+    s += 950;
+  } else if (effRank >= 120_000) {
+    s += 450;
+  } else if (effRank > 0 && effRank < 50_000) {
+    s -= 900;
+  }
+
+  // Combine single-source obscurity penalty when ZERO high-signal authority exists
+  if (
+    plays < 15_000 &&
+    effRank < 120_000 &&
+    ytViews < 500_000 &&
+    sourceCount <= 1 &&
+    !params.hasRegistry &&
+    !params.isCanonicalArtist &&
+    !params.isClassicOrig &&
+    typeof params.ytmPos !== 'number'
+  ) {
+    s -= 1300;
+  }
+
+  return s;
 }
 
 export function normalizeSourceFamily(sourceTag: string): string {
@@ -444,7 +683,7 @@ export function hasGroundedQueryRelationship(input: GroundingEvaluationInput): {
 
   let contentOverlapCount = 0;
   for (const qc of qContent) {
-    if (candCombinedTokens.some((ct) => ct === qc || tokenFuzzySim(qc, ct) >= 0.84)) {
+    if (candCombinedTokens.some((ct) => ct === qc || tokenFuzzySim(qc, ct) >= 0.78)) {
       contentOverlapCount++;
     }
   }
@@ -453,20 +692,22 @@ export function hasGroundedQueryRelationship(input: GroundingEvaluationInput): {
     Boolean(
       coreTitle &&
         (coreTitle === qNorm ||
-          (lookupQuery && lookupTitle === lookupQuery) ||
-          titleSim >= 0.80 ||
+          areTitleEquivalent(coreTitle, qNorm) ||
+          (lookupQuery && (lookupTitle === lookupQuery || areTitleEquivalent(lookupTitle, lookupQuery))) ||
+          titleSim >= 0.78 ||
           (qTokens.length <= 3 && titleCov >= 0.65) ||
           (qTokens.length >= 4 && titleCov >= 0.72 && revTitleCov >= 0.62))
     );
 
-  // Handles combined searches like "chaleya jawan", "kesariya arijit", "blinding lites weeknd"
+  // Handles combined searches like "chaleya jawan", "kesariya arijit", "badboy badshah", "blinding lites weeknd", "kesria arjit"
   const songTitleContainedInQuery =
     Boolean(coreTitle) && coreTitle.split(' ').filter(Boolean).length >= 1 && revTitleCov >= 0.72;
   const queryContextMatchesArtistOrAlbum = artistCov >= 0.45 || albumCov >= 0.60;
   const directComboHit =
     Boolean(
       (songTitleContainedInQuery && queryContextMatchesArtistOrAlbum) ||
-        (comboTokensMatch >= 0.72 && titleCov >= 0.35 && (qContent.length <= 2 || contentOverlapCount >= Math.ceil(qContent.length * 0.65)))
+        (comboTokensMatch >= 0.70 && titleCov >= 0.35 && (qContent.length <= 2 || contentOverlapCount >= Math.ceil(qContent.length * 0.65))) ||
+        (qContent.length >= 2 && contentOverlapCount >= qContent.length && (titleCov >= 0.5 || revTitleCov >= 0.65))
     );
 
   const hasLyricProof = Boolean(
@@ -551,6 +792,64 @@ export function isQualifiedDetectionWinner(cand: DetectionWinnerCandidate | unde
   return true;
 }
 
+export function artistsShareVerifiedPerson(artistA: string, artistB: string): {
+  matched: boolean;
+  isFirstNameSoundalikeMismatch: boolean;
+} {
+  const splitParts = (raw: string) =>
+    decodeBasicHtmlEntities(raw || '')
+      .split(/[,;&\/]+|\b(?:feat|ft|featuring|with)\.?\b/i)
+      .map((s) => normalizeTextForMatch(s))
+      .filter((s) => s.length >= 2);
+
+  const partsA = splitParts(artistA);
+  const partsB = splitParts(artistB);
+  if (partsA.length === 0 || partsB.length === 0) {
+    return { matched: false, isFirstNameSoundalikeMismatch: false };
+  }
+
+  let hasFirstNameMismatch = false;
+  for (const pa of partsA) {
+    for (const pb of partsB) {
+      if (pa === pb) return { matched: true, isFirstNameSoundalikeMismatch: false };
+      if (Math.min(pa.length, pb.length) >= 4 && (pa.includes(pb) || pb.includes(pa))) {
+        return { matched: true, isFirstNameSoundalikeMismatch: false };
+      }
+
+      const ta = pa.split(' ').filter((w) => w.length >= 2);
+      const tb = pb.split(' ').filter((w) => w.length >= 2);
+      if (ta.length === 0 || tb.length === 0) continue;
+
+      if (ta.length === 1 || tb.length === 1) {
+        if (tokenFuzzySim(pa, pb) >= 0.86) return { matched: true, isFirstNameSoundalikeMismatch: false };
+        // Handle stage aliases like "A.R. Rahman" vs "Rahman"
+        const longer = ta.length > 1 ? ta : tb;
+        const single = ta.length === 1 ? ta[0] : tb[0];
+        if (single.length >= 4 && longer.some((tok) => tokenFuzzySim(single, tok) >= 0.90)) {
+          return { matched: true, isFirstNameSoundalikeMismatch: false };
+        }
+        continue;
+      }
+
+      // Both have >= 2 tokens (e.g. "Atif Aslam" vs "Aatif Rehman", "Atif Aslam" vs "Atif Rashid")
+      let matchedTokens = 0;
+      for (const x of ta) {
+        if (tb.some((y) => tokenFuzzySim(x, y) >= 0.84)) {
+          matchedTokens++;
+        }
+      }
+      if (matchedTokens >= 2 && matchedTokens / Math.min(ta.length, tb.length) >= 0.75) {
+        return { matched: true, isFirstNameSoundalikeMismatch: false };
+      }
+      if (matchedTokens === 1) {
+        hasFirstNameMismatch = true;
+      }
+    }
+  }
+
+  return { matched: false, isFirstNameSoundalikeMismatch: hasFirstNameMismatch };
+}
+
 export interface VerifiedTrackScoreInput {
   trackTitle: string;
   trackArtist: string;
@@ -558,6 +857,9 @@ export interface VerifiedTrackScoreInput {
   rawScore: number;
   targetTitle: string;
   targetArtist: string;
+  playCount?: number;
+  deezerRank?: number;
+  sourceCount?: number;
 }
 
 export function isVerifiedTrackRelevant(input: VerifiedTrackScoreInput): boolean {
@@ -567,25 +869,41 @@ export function isVerifiedTrackRelevant(input: VerifiedTrackScoreInput): boolean
   const coreT = extractCoreTitleStrict(input.trackTitle);
   const lookupT = cleanTitleForLookupStrict(input.trackTitle);
   const normA = normalizeTextForMatch(input.trackArtist);
-  const candTargetNorm = normalizeTextForMatch(input.targetTitle);
+  const candTargetNorm = normalizeTextForMatch(extractCoreTitleStrict(input.targetTitle) || input.targetTitle);
   const candTargetLookup = cleanTitleForLookupStrict(input.targetTitle);
   const candArtistNorm = normalizeTextForMatch(input.targetArtist);
 
   if (!coreT || !candTargetNorm) return false;
 
-  const titleMatched =
+  const exactTitle =
     coreT === candTargetNorm ||
-    (Boolean(candTargetLookup) && lookupT === candTargetLookup) ||
+    (Boolean(candTargetLookup) && lookupT === candTargetLookup);
+  const titleMatched =
+    exactTitle ||
     tokenFuzzySim(candTargetNorm, coreT) >= 0.78 ||
     (phraseCoverageStrict(candTargetNorm, coreT) >= 0.65 && phraseCoverageStrict(coreT, candTargetNorm) >= 0.55);
 
   if (!titleMatched) return false;
 
   if (candArtistNorm && !/^(?:unknown|popular artist|official artist|artist)$/i.test(candArtistNorm)) {
+    const personMatch = artistsShareVerifiedPerson(input.targetArtist, input.trackArtist);
+    if (personMatch.isFirstNameSoundalikeMismatch) {
+      return false;
+    }
     const artCov = phraseCoverageStrict(candArtistNorm, normA);
     const revArtCov = phraseCoverageStrict(normA, candArtistNorm);
-    if (artCov < 0.35 && revArtCov < 0.35 && input.rawScore < 2000) {
-      return false;
+    const effRank = normalizeEffectiveDeezerRank(input.deezerRank);
+    const highPopStudioMaster =
+      effRank >= 180_000 ||
+      (input.playCount || 0) >= 400_000 ||
+      (input.sourceCount || 0) >= 2;
+    const isVariant = Boolean(extractTrackVariantTag(input.trackTitle));
+
+    if (!personMatch.matched && artCov < 0.35 && revArtCov < 0.35) {
+      // Only allow composer-vs-singer divergence (e.g. "Shankar-Ehsaan-Loy" vs "Rahat Fateh Ali Khan") on high-rank exact original studio tracks
+      if (!(exactTitle && !isVariant && highPopStudioMaster && input.rawScore >= 1500)) {
+        if (input.rawScore < 2000) return false;
+      }
     }
   }
 

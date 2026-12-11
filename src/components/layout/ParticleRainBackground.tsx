@@ -5,6 +5,7 @@ import {
   getColorPlateById,
   getStoredColorPlateId,
 } from '../../services/theme/colorPlates';
+import { loadPlayerCustomization } from '../../services/player/playerCustomization';
 
 type ParticleKind = 'bokeh' | 'petal' | 'spark';
 type ParticleSlot = 0 | 1 | 2 | 3;
@@ -125,9 +126,25 @@ export const ParticleRainBackground: React.FC = () => {
   const [activePlate, setActivePlate] = useState<ColorPlate>(() =>
     getColorPlateById(getStoredColorPlateId())
   );
+  const [rainEnabled, setRainEnabled] = useState<boolean>(() => {
+    const c = loadPlayerCustomization();
+    return Boolean(c.particleRainEnabled && !c.reduceAnimations);
+  });
   const plateRef = useRef<ColorPlate>(activePlate);
 
   useEffect(() => {
+    const syncCustom = (e?: Event) => {
+      const detail = (e as CustomEvent<ReturnType<typeof loadPlayerCustomization>>)?.detail;
+      const c = detail || loadPlayerCustomization();
+      const nextEnabled = Boolean(c.particleRainEnabled && !c.reduceAnimations);
+      setRainEnabled((prev) => (prev === nextEnabled ? prev : nextEnabled));
+    };
+    window.addEventListener('novamusic:customization-changed', syncCustom);
+    return () => window.removeEventListener('novamusic:customization-changed', syncCustom);
+  }, []);
+
+  useEffect(() => {
+    if (!rainEnabled) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -322,6 +339,18 @@ export const ParticleRainBackground: React.FC = () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       motionQuery.removeEventListener('change', handleMotionChange);
     };
+  }, [rainEnabled]);
+
+  useEffect(() => {
+    const handlePlateOnly = (ev: Event) => {
+      const nextPlate =
+        ((ev as CustomEvent)?.detail?.plate as ColorPlate | undefined) ||
+        getColorPlateById(getStoredColorPlateId());
+      plateRef.current = nextPlate;
+      setActivePlate(nextPlate);
+    };
+    window.addEventListener(COLOR_PLATE_EVENT, handlePlateOnly);
+    return () => window.removeEventListener(COLOR_PLATE_EVENT, handlePlateOnly);
   }, []);
 
   return (
@@ -339,7 +368,7 @@ export const ParticleRainBackground: React.FC = () => {
           background: activePlate.particles.aurora,
         }}
       />
-      <canvas ref={canvasRef} className="relative h-full w-full" />
+      {rainEnabled && <canvas ref={canvasRef} className="relative h-full w-full" />}
     </div>
   );
 };

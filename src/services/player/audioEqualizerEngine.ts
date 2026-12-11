@@ -2,11 +2,26 @@ export type EqPresetId =
   | 'flat'
   | 'hifi'
   | 'bass_boost'
+  | 'treble_boost'
   | 'vocal'
-  | 'electronic'
-  | 'late_night'
+  | 'classical'
   | 'rock'
+  | 'pop'
+  | 'jazz'
+  | 'electronic'
+  | 'acoustic'
+  | 'late_night'
   | 'custom';
+
+export type EqBandCount = 5 | 8 | 10;
+
+export type DeviceAudioProfileId =
+  | 'none'
+  | 'studio_monitors'
+  | 'over_ear'
+  | 'iem'
+  | 'car_audio'
+  | 'phone_speaker';
 
 export interface EqBandMeta {
   index: number;
@@ -18,6 +33,14 @@ export interface EqBandMeta {
   q: number;
 }
 
+export const EQ_BANDS_5_META: EqBandMeta[] = [
+  { index: 0, freq: 60, label: '60 Hz', shortLabel: '60', role: 'Sub Bass', type: 'lowshelf', q: 0.707 },
+  { index: 1, freq: 230, label: '230 Hz', shortLabel: '230', role: 'Warmth', type: 'peaking', q: 1.1 },
+  { index: 2, freq: 910, label: '910 Hz', shortLabel: '910', role: 'Mids', type: 'peaking', q: 1.1 },
+  { index: 3, freq: 3600, label: '3.6 kHz', shortLabel: '3.6k', role: 'Presence', type: 'peaking', q: 1.1 },
+  { index: 4, freq: 14000, label: '14 kHz', shortLabel: '14k', role: 'Air', type: 'highshelf', q: 0.707 },
+];
+
 export const EQ_BANDS_META: EqBandMeta[] = [
   { index: 0, freq: 65, label: '65 Hz', shortLabel: '65', role: 'Sub Bass', type: 'lowshelf', q: 0.707 },
   { index: 1, freq: 170, label: '170 Hz', shortLabel: '170', role: 'Kick Punch', type: 'peaking', q: 1.25 },
@@ -28,6 +51,25 @@ export const EQ_BANDS_META: EqBandMeta[] = [
   { index: 6, freq: 6000, label: '6 kHz', shortLabel: '6k', role: 'Detail', type: 'peaking', q: 1.25 },
   { index: 7, freq: 11500, label: '11.5 kHz', shortLabel: '12k', role: 'Air', type: 'highshelf', q: 0.707 },
 ];
+
+export const EQ_BANDS_10_META: EqBandMeta[] = [
+  { index: 0, freq: 31, label: '31 Hz', shortLabel: '31', role: 'Sub', type: 'lowshelf', q: 0.707 },
+  { index: 1, freq: 62, label: '62 Hz', shortLabel: '62', role: 'Bass', type: 'peaking', q: 1.4 },
+  { index: 2, freq: 125, label: '125 Hz', shortLabel: '125', role: 'Punch', type: 'peaking', q: 1.4 },
+  { index: 3, freq: 250, label: '250 Hz', shortLabel: '250', role: 'Body', type: 'peaking', q: 1.4 },
+  { index: 4, freq: 500, label: '500 Hz', shortLabel: '500', role: 'Low Mid', type: 'peaking', q: 1.4 },
+  { index: 5, freq: 1000, label: '1 kHz', shortLabel: '1k', role: 'Vocals', type: 'peaking', q: 1.4 },
+  { index: 6, freq: 2000, label: '2 kHz', shortLabel: '2k', role: 'Upper Mid', type: 'peaking', q: 1.4 },
+  { index: 7, freq: 4000, label: '4 kHz', shortLabel: '4k', role: 'Presence', type: 'peaking', q: 1.4 },
+  { index: 8, freq: 8000, label: '8 kHz', shortLabel: '8k', role: 'Brilliance', type: 'peaking', q: 1.4 },
+  { index: 9, freq: 16000, label: '16 kHz', shortLabel: '16k', role: 'Air', type: 'highshelf', q: 0.707 },
+];
+
+export function getEqBandsMetaForCount(bandCount: EqBandCount): EqBandMeta[] {
+  if (bandCount === 5) return EQ_BANDS_5_META;
+  if (bandCount === 10) return EQ_BANDS_10_META;
+  return EQ_BANDS_META;
+}
 
 export const EQ_PRESETS: Record<
   Exclude<EqPresetId, 'custom'>,
@@ -48,27 +90,99 @@ export const EQ_PRESETS: Record<
     description: 'Deep tight sub-bass punch with transparent limiter protection',
     bands: [5.5, 3.5, 0.5, -0.5, 0, 1, 1.5, 1.5],
   },
+  treble_boost: {
+    label: 'Treble Boost',
+    description: 'Sparkling articulation, cymbals, and upper-harmonic air',
+    bands: [0, 0, 0, 0, 0.5, 2.5, 4.5, 5.5],
+  },
   vocal: {
-    label: 'Vocal Clear',
+    label: 'Vocal',
     description: 'Forward crystal-clear vocals without boxy midrange',
     bands: [-1.5, -1, 0, 1.5, 3.5, 3, 1.5, 1],
   },
-  electronic: {
-    label: 'Electronic',
-    description: 'Punchy club low-end with wide shimmering highs',
-    bands: [4, 2.5, -0.5, -1, 0.5, 2, 3, 3.5],
-  },
-  late_night: {
-    label: 'Late Night',
-    description: 'Smooth warm balance for effortless low-volume listening',
-    bands: [2.5, 1.5, 0.5, 0.5, 1, -0.5, -1.5, -2],
+  classical: {
+    label: 'Classical',
+    description: 'Wide orchestral staging, natural strings, and concert air',
+    bands: [2, 1, 0, 0, 0, 1, 2.5, 3],
   },
   rock: {
     label: 'Rock',
     description: 'Tight drum impact and energetic guitar articulation',
     bands: [3.5, 2.5, 0, -0.5, 1.5, 2.5, 2, 2.5],
   },
+  pop: {
+    label: 'Pop',
+    description: 'Clean studio gloss with snappy kick and present hooks',
+    bands: [1.5, 2, 0.5, 0, 1, 2, 1.5, 1],
+  },
+  jazz: {
+    label: 'Jazz',
+    description: 'Warm upright bass and expressive brass shimmer',
+    bands: [2.5, 1.5, 1, 0.5, 1, 1.5, 2, 1.5],
+  },
+  electronic: {
+    label: 'Electronic',
+    description: 'Punchy club low-end with wide shimmering highs',
+    bands: [4, 2.5, -0.5, -1, 0.5, 2, 3, 3.5],
+  },
+  acoustic: {
+    label: 'Acoustic',
+    description: 'Natural wooden guitar resonance and intimate clarity',
+    bands: [1, 1.5, 1, 0.5, 1.5, 2, 1.5, 1],
+  },
+  late_night: {
+    label: 'Late Night',
+    description: 'Smooth warm balance for effortless low-volume listening',
+    bands: [2.5, 1.5, 0.5, 0.5, 1, -0.5, -1.5, -2],
+  },
 };
+
+export const DEVICE_AUDIO_PROFILES: Record<
+  DeviceAudioProfileId,
+  { label: string; description: string; trimOffset8: number[] }
+> = {
+  none: {
+    label: 'Default Output',
+    description: 'No headphone or speaker correction curve applied',
+    trimOffset8: [0, 0, 0, 0, 0, 0, 0, 0],
+  },
+  over_ear: {
+    label: 'Over-Ear Headphones',
+    description: 'Sub-bass extension and airy upper-treble headroom',
+    trimOffset8: [1.5, 0.5, -0.5, 0, 0.5, 1, 1.5, 1.5],
+  },
+  iem: {
+    label: 'In-Ear Monitors (IEM)',
+    description: 'Tames 3kHz ear-canal resonance for long sessions',
+    trimOffset8: [1, 0.5, 0, 0, 0, -1.5, -1, 1],
+  },
+  studio_monitors: {
+    label: 'Studio Reference',
+    description: 'Tight neutral transient response with mild room compensation',
+    trimOffset8: [0, -0.5, -0.5, 0, 0, 0.5, 0.5, 0.5],
+  },
+  car_audio: {
+    label: 'Car Cabin',
+    description: 'Cuts road-noise mud and lifts vocal intelligibility',
+    trimOffset8: [2.5, 1, -1.5, -1, 1.5, 2, 1.5, 1],
+  },
+  phone_speaker: {
+    label: 'Mobile Speaker',
+    description: 'Protects tiny drivers while boosting clear vocal presence',
+    trimOffset8: [-3, -1, 1, 1.5, 2.5, 2, 1, 0],
+  },
+};
+
+export interface CustomEqProfile {
+  id: string;
+  name: string;
+  bandCount: EqBandCount;
+  bands: number[];
+  bassBoostDb: number;
+  trebleBoostDb: number;
+  preampBoost: number;
+  createdAt: number;
+}
 
 export interface BeatAnalysisSnapshot {
   bass: number;
@@ -77,17 +191,47 @@ export interface BeatAnalysisSnapshot {
   overall: number;
   beatPulse: number;
   hasLiveSignal: boolean;
+  peakDbfs: number;
+  isClipping: boolean;
 }
 
-interface PersistedEqState {
+export interface AudioOutputDiagnostics {
+  sampleRateHz: number;
+  baseLatencyMs: number;
+  outputLatencyMs: number;
+  contextState: AudioContextState | 'uninitialized';
+  dspActive: boolean;
+  analyserConnected: boolean;
+  hasLiveSignal: boolean;
+  channelMode: 'stereo' | 'mono';
+  virtualSurround: boolean;
+  normalizationEnabled: boolean;
+  clippingDetected: boolean;
+  clippingCount: number;
+  peakDbfs: number;
+  bandCount: EqBandCount;
+  deviceProfile: DeviceAudioProfileId;
+}
+
+export interface PersistedEqState {
   enabled: boolean;
   preset: EqPresetId;
+  bandCount: EqBandCount;
   bands: number[];
   preampBoost: number;
+  bassBoostDb: number;
+  trebleBoostDb: number;
+  balance: number; // -1 (L) to +1 (R)
+  monoMode: boolean;
+  normalizationEnabled: boolean;
+  replayGainDb: number; // -12 to +12 dB
+  virtualSurround: boolean;
+  deviceProfile: DeviceAudioProfileId;
+  customProfiles: CustomEqProfile[];
 }
 
-const EQ_STORAGE_KEY = 'novamusic_eq_state_v4';
-const DEFAULT_BANDS = [...EQ_PRESETS.flat.bands];
+const EQ_STORAGE_KEY = 'novamusic_eq_state_v5';
+const LEGACY_EQ_STORAGE_KEY = 'novamusic_eq_state_v4';
 const CANONICAL_BAR_COUNT = 64;
 
 function clampBandDb(val: number): number {
@@ -97,38 +241,103 @@ function clampBandDb(val: number): number {
 
 function clampBoost(val: number): number {
   if (!Number.isFinite(val)) return 1.0;
-  return Math.max(1.0, Math.min(1.5, Math.round(val * 100) / 100));
+  return Math.max(0.5, Math.min(1.5, Math.round(val * 100) / 100));
+}
+
+function clampBalance(val: number): number {
+  if (!Number.isFinite(val)) return 0;
+  return Math.max(-1, Math.min(1, Math.round(val * 20) / 20));
+}
+
+export function resampleBands(sourceBands: number[], targetCount: EqBandCount): number[] {
+  if (sourceBands.length === targetCount) {
+    return sourceBands.map(clampBandDb);
+  }
+  const out: number[] = [];
+  for (let i = 0; i < targetCount; i++) {
+    const pos = targetCount > 1 ? (i / (targetCount - 1)) * (sourceBands.length - 1) : 0;
+    const lo = Math.floor(pos);
+    const hi = Math.min(sourceBands.length - 1, Math.ceil(pos));
+    const frac = pos - lo;
+    const interpolated = sourceBands[lo] * (1 - frac) + sourceBands[hi] * frac;
+    out.push(clampBandDb(interpolated));
+  }
+  return out;
+}
+
+function buildDefaultState(): PersistedEqState {
+  return {
+    enabled: true,
+    preset: 'flat',
+    bandCount: 8,
+    bands: [...EQ_PRESETS.flat.bands],
+    preampBoost: 1.0,
+    bassBoostDb: 0,
+    trebleBoostDb: 0,
+    balance: 0,
+    monoMode: false,
+    normalizationEnabled: false,
+    replayGainDb: 0,
+    virtualSurround: false,
+    deviceProfile: 'none',
+    customProfiles: [],
+  };
 }
 
 function loadPersistedEqState(): PersistedEqState {
+  const def = buildDefaultState();
   try {
     if (typeof window === 'undefined' || !window.localStorage) {
-      return { enabled: true, preset: 'flat', bands: [...DEFAULT_BANDS], preampBoost: 1.0 };
+      return def;
     }
-    const raw = window.localStorage.getItem(EQ_STORAGE_KEY);
-    if (!raw) {
-      return { enabled: true, preset: 'flat', bands: [...DEFAULT_BANDS], preampBoost: 1.0 };
-    }
+    const raw =
+      window.localStorage.getItem(EQ_STORAGE_KEY) ||
+      window.localStorage.getItem(LEGACY_EQ_STORAGE_KEY);
+    if (!raw) return def;
     const parsed = JSON.parse(raw);
     const rawPreset = parsed?.preset === 'studio' ? 'hifi' : parsed?.preset;
     const validPreset: EqPresetId =
-      rawPreset && (rawPreset === 'custom' || rawPreset in EQ_PRESETS)
-        ? rawPreset
-        : 'flat';
-    const bands =
-      Array.isArray(parsed?.bands) && parsed.bands.length === EQ_BANDS_META.length
-        ? parsed.bands.map((v: unknown) => clampBandDb(Number(v)))
-        : validPreset !== 'custom'
-        ? [...EQ_PRESETS[validPreset].bands]
-        : [...DEFAULT_BANDS];
+      rawPreset && (rawPreset === 'custom' || rawPreset in EQ_PRESETS) ? rawPreset : 'flat';
+    const bandCount: EqBandCount =
+      parsed?.bandCount === 5 || parsed?.bandCount === 10 ? parsed.bandCount : 8;
+
+    let bands: number[];
+    if (Array.isArray(parsed?.bands) && parsed.bands.length === bandCount) {
+      bands = parsed.bands.map((v: unknown) => clampBandDb(Number(v)));
+    } else if (validPreset !== 'custom') {
+      bands = resampleBands(EQ_PRESETS[validPreset].bands, bandCount);
+    } else {
+      bands = new Array(bandCount).fill(0);
+    }
+
+    const customProfiles: CustomEqProfile[] = Array.isArray(parsed?.customProfiles)
+      ? parsed.customProfiles.filter(
+          (p: unknown): p is CustomEqProfile =>
+            Boolean(p && typeof p === 'object' && typeof (p as CustomEqProfile).name === 'string' && Array.isArray((p as CustomEqProfile).bands))
+        )
+      : [];
+
     return {
       enabled: parsed?.enabled !== false,
       preset: validPreset,
+      bandCount,
       bands,
       preampBoost: clampBoost(Number(parsed?.preampBoost ?? 1.0)),
+      bassBoostDb: clampBandDb(Number(parsed?.bassBoostDb ?? 0)),
+      trebleBoostDb: clampBandDb(Number(parsed?.trebleBoostDb ?? 0)),
+      balance: clampBalance(Number(parsed?.balance ?? 0)),
+      monoMode: Boolean(parsed?.monoMode),
+      normalizationEnabled: Boolean(parsed?.normalizationEnabled),
+      replayGainDb: clampBandDb(Number(parsed?.replayGainDb ?? 0)),
+      virtualSurround: Boolean(parsed?.virtualSurround),
+      deviceProfile:
+        parsed?.deviceProfile && parsed.deviceProfile in DEVICE_AUDIO_PROFILES
+          ? parsed.deviceProfile
+          : 'none',
+      customProfiles,
     };
   } catch {
-    return { enabled: true, preset: 'flat', bands: [...DEFAULT_BANDS], preampBoost: 1.0 };
+    return def;
   }
 }
 
@@ -137,20 +346,34 @@ class AudioEqualizerEngine {
   private ctx: AudioContext | null = null;
   private sourceNode: MediaElementAudioSourceNode | null = null;
   private attachedAudio: HTMLAudioElement | null = null;
+  private attachedCorsReadable = false;
+
   private inputTrimNode: GainNode | null = null;
   private subsonicFilter: BiquadFilterNode | null = null;
   private filters: BiquadFilterNode[] = [];
+  private bassToneFilter: BiquadFilterNode | null = null;
+  private trebleToneFilter: BiquadFilterNode | null = null;
+  private pannerNode: StereoPannerNode | null = null;
+  private monoMixNode: GainNode | null = null;
+  private surroundDelayNode: DelayNode | null = null;
+  private surroundWetGain: GainNode | null = null;
   private limiterNode: DynamicsCompressorNode | null = null;
   private makeupGainNode: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
+
   private isFilterChainConnected = false;
   private freqBins: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(256));
+  private timeDomainBuf: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(512 * 4));
   private nativeRestoreHandler: ((preservePlayback?: boolean) => void) | null = null;
 
   private bassEma = 0.08;
   private beatPulse = 0;
   private lastSampleTs = 0;
   private lastFrameComputeTs = 0;
+  private clippingCount = 0;
+  private lastClippingTs = 0;
+  private peakDbfs = -96;
+
   private lastSnapshot: BeatAnalysisSnapshot = {
     bass: 0,
     mid: 0,
@@ -158,17 +381,21 @@ class AudioEqualizerEngine {
     overall: 0,
     beatPulse: 0,
     hasLiveSignal: false,
+    peakDbfs: -96,
+    isClipping: false,
   };
   private smoothedBars: Float32Array = new Float32Array(CANONICAL_BAR_COUNT);
-  private fallbackPhase = 0;
 
   getState(): PersistedEqState {
     return {
-      enabled: this.state.enabled,
-      preset: this.state.preset,
+      ...this.state,
       bands: [...this.state.bands],
-      preampBoost: this.state.preampBoost,
+      customProfiles: [...this.state.customProfiles],
     };
+  }
+
+  getActiveBandsMeta(): EqBandMeta[] {
+    return getEqBandsMetaForCount(this.state.bandCount);
   }
 
   private persist() {
@@ -182,6 +409,14 @@ class AudioEqualizerEngine {
   needsActiveDsp(): boolean {
     if (!this.state.enabled) return false;
     if (Math.abs(this.state.preampBoost - 1.0) > 0.01) return true;
+    if (Math.abs(this.state.bassBoostDb) > 0.05) return true;
+    if (Math.abs(this.state.trebleBoostDb) > 0.05) return true;
+    if (Math.abs(this.state.balance) > 0.02) return true;
+    if (this.state.monoMode) return true;
+    if (this.state.normalizationEnabled) return true;
+    if (Math.abs(this.state.replayGainDb) > 0.05) return true;
+    if (this.state.virtualSurround) return true;
+    if (this.state.deviceProfile !== 'none') return true;
     return this.state.bands.some((db) => Math.abs(db) > 0.05);
   }
 
@@ -193,7 +428,16 @@ class AudioEqualizerEngine {
     this.nativeRestoreHandler = handler;
   }
 
-  attachAudioElement(audio: HTMLAudioElement) {
+  setAttachedCorsReadable(readable: boolean) {
+    this.attachedCorsReadable = readable;
+    if (readable && this.attachedAudio && !this.sourceNode) {
+      // Connect read-only / transparent analyser graph when CORS allows live FFT
+      this.ensureGraph(true);
+    }
+  }
+
+  attachAudioElement(audio: HTMLAudioElement, corsReadable = false) {
+    this.attachedCorsReadable = corsReadable;
     if (this.attachedAudio === audio) return;
     this.attachedAudio = audio;
     if (this.sourceNode) {
@@ -201,12 +445,8 @@ class AudioEqualizerEngine {
     }
   }
 
-  /**
-   * Restores pristine un-captured native `<audio>` safely at clean track boundaries
-   * when the user is on Flat / OFF — zero mid-song reloads or playback glitches.
-   */
   restoreNativeIfFlatOnTrackChange() {
-    if (this.sourceNode && !this.needsActiveDsp()) {
+    if (this.sourceNode && !this.needsActiveDsp() && !this.attachedCorsReadable) {
       this.teardownGraphOnly();
       if (this.nativeRestoreHandler) {
         this.nativeRestoreHandler(false);
@@ -214,25 +454,35 @@ class AudioEqualizerEngine {
     }
   }
 
-  /**
-   * Detaches the active WebAudio DSP graph so an outgoing `<audio>` element can finish fading out
-   * cleanly while a fresh deck is mounted for the incoming track.
-   */
   detachCurrentGraphForCrossfade(): () => void {
     const oldCtx = this.ctx;
     const oldSrc = this.sourceNode;
-    const oldInputTrim = this.inputTrimNode;
-    const oldSubsonic = this.subsonicFilter;
-    const oldFilters = [...this.filters];
-    const oldLimiter = this.limiterNode;
-    const oldMakeup = this.makeupGainNode;
-    const oldAnalyser = this.analyser;
+    const oldNodes: Array<AudioNode | null> = [
+      this.inputTrimNode,
+      this.subsonicFilter,
+      ...this.filters,
+      this.bassToneFilter,
+      this.trebleToneFilter,
+      this.pannerNode,
+      this.monoMixNode,
+      this.surroundDelayNode,
+      this.surroundWetGain,
+      this.limiterNode,
+      this.makeupGainNode,
+      this.analyser,
+    ];
 
     this.ctx = null;
     this.sourceNode = null;
     this.inputTrimNode = null;
     this.subsonicFilter = null;
     this.filters = [];
+    this.bassToneFilter = null;
+    this.trebleToneFilter = null;
+    this.pannerNode = null;
+    this.monoMixNode = null;
+    this.surroundDelayNode = null;
+    this.surroundWetGain = null;
     this.limiterNode = null;
     this.makeupGainNode = null;
     this.analyser = null;
@@ -242,12 +492,7 @@ class AudioEqualizerEngine {
     return () => {
       try {
         oldSrc?.disconnect();
-        oldInputTrim?.disconnect();
-        oldSubsonic?.disconnect();
-        for (const f of oldFilters) f.disconnect();
-        oldLimiter?.disconnect();
-        oldMakeup?.disconnect();
-        oldAnalyser?.disconnect();
+        for (const n of oldNodes) n?.disconnect();
       } catch {}
       if (oldCtx) {
         try {
@@ -263,6 +508,12 @@ class AudioEqualizerEngine {
       this.inputTrimNode?.disconnect();
       this.subsonicFilter?.disconnect();
       for (const f of this.filters) f.disconnect();
+      this.bassToneFilter?.disconnect();
+      this.trebleToneFilter?.disconnect();
+      this.pannerNode?.disconnect();
+      this.monoMixNode?.disconnect();
+      this.surroundDelayNode?.disconnect();
+      this.surroundWetGain?.disconnect();
       this.limiterNode?.disconnect();
       this.makeupGainNode?.disconnect();
       this.analyser?.disconnect();
@@ -277,10 +528,38 @@ class AudioEqualizerEngine {
     this.inputTrimNode = null;
     this.subsonicFilter = null;
     this.filters = [];
+    this.bassToneFilter = null;
+    this.trebleToneFilter = null;
+    this.pannerNode = null;
+    this.monoMixNode = null;
+    this.surroundDelayNode = null;
+    this.surroundWetGain = null;
     this.limiterNode = null;
     this.makeupGainNode = null;
     this.analyser = null;
     this.isFilterChainConnected = false;
+  }
+
+  private rebuildEqFilterNodes() {
+    if (!this.ctx) return;
+    const wasConnected = this.isFilterChainConnected;
+    if (wasConnected) {
+      try {
+        this.subsonicFilter?.disconnect();
+        for (const f of this.filters) f.disconnect();
+      } catch {}
+      this.isFilterChainConnected = false;
+    }
+    const meta = getEqBandsMetaForCount(this.state.bandCount);
+    this.filters = meta.map((m) => {
+      const f = this.ctx!.createBiquadFilter();
+      f.type = m.type;
+      f.frequency.value = m.freq;
+      f.Q.value = m.q;
+      f.gain.value = 0;
+      return f;
+    });
+    this.updateGraphRouting();
   }
 
   private updateGraphRouting() {
@@ -289,6 +568,10 @@ class AudioEqualizerEngine {
       !this.analyser ||
       !this.inputTrimNode ||
       !this.subsonicFilter ||
+      !this.bassToneFilter ||
+      !this.trebleToneFilter ||
+      !this.pannerNode ||
+      !this.monoMixNode ||
       !this.limiterNode ||
       !this.makeupGainNode ||
       this.filters.length === 0
@@ -304,6 +587,12 @@ class AudioEqualizerEngine {
       this.inputTrimNode.disconnect();
       this.subsonicFilter.disconnect();
       for (const f of this.filters) f.disconnect();
+      this.bassToneFilter.disconnect();
+      this.trebleToneFilter.disconnect();
+      this.pannerNode.disconnect();
+      this.monoMixNode.disconnect();
+      this.surroundDelayNode?.disconnect();
+      this.surroundWetGain?.disconnect();
       this.limiterNode.disconnect();
       this.makeupGainNode.disconnect();
 
@@ -315,11 +604,22 @@ class AudioEqualizerEngine {
           prevNode.connect(filter);
           prevNode = filter;
         }
-        prevNode.connect(this.limiterNode);
+        prevNode.connect(this.bassToneFilter);
+        this.bassToneFilter.connect(this.trebleToneFilter);
+        this.trebleToneFilter.connect(this.pannerNode);
+        this.pannerNode.connect(this.monoMixNode);
+        this.monoMixNode.connect(this.limiterNode);
+
+        if (this.surroundDelayNode && this.surroundWetGain) {
+          this.pannerNode.connect(this.surroundDelayNode);
+          this.surroundDelayNode.connect(this.surroundWetGain);
+          this.surroundWetGain.connect(this.limiterNode);
+        }
+
         this.limiterNode.connect(this.makeupGainNode);
         this.makeupGainNode.connect(this.analyser);
       } else {
-        // Pure seamless bypass inside Web Audio with zero playback interruption
+        // Pure transparent pass-through for AnalyserNode FFT without modifying waveform
         this.sourceNode.connect(this.analyser);
       }
 
@@ -329,11 +629,10 @@ class AudioEqualizerEngine {
     }
   }
 
-  ensureGraph(): boolean {
+  ensureGraph(forAnalysisOnly = false): boolean {
     if (typeof window === 'undefined') return false;
 
-    // Never hijack <audio> with WebAudio while Flat/OFF on boot — pure native hardware audio
-    if (!this.sourceNode && !this.needsActiveDsp()) {
+    if (!this.sourceNode && !this.needsActiveDsp() && !(forAnalysisOnly && this.attachedCorsReadable)) {
       return false;
     }
 
@@ -356,22 +655,42 @@ class AudioEqualizerEngine {
         const inputTrim = this.ctx.createGain();
         inputTrim.gain.value = 1.0;
 
-        // Clean 28Hz subsonic tightening filter clears mud/DC offset without touching audible bass
         const subsonic = this.ctx.createBiquadFilter();
         subsonic.type = 'highpass';
         subsonic.frequency.value = 28;
         subsonic.Q.value = 0.707;
 
-        const filters = EQ_BANDS_META.map((meta) => {
+        const meta = getEqBandsMetaForCount(this.state.bandCount);
+        const filters = meta.map((m) => {
           const filter = this.ctx!.createBiquadFilter();
-          filter.type = meta.type;
-          filter.frequency.value = meta.freq;
-          filter.Q.value = meta.q;
+          filter.type = m.type;
+          filter.frequency.value = m.freq;
+          filter.Q.value = m.q;
           filter.gain.value = 0;
           return filter;
         });
 
-        // Transparent true-peak safety limiter catches overshoots smoothly without squashing dynamics
+        const bassTone = this.ctx.createBiquadFilter();
+        bassTone.type = 'lowshelf';
+        bassTone.frequency.value = 95;
+        bassTone.gain.value = 0;
+
+        const trebleTone = this.ctx.createBiquadFilter();
+        trebleTone.type = 'highshelf';
+        trebleTone.frequency.value = 8500;
+        trebleTone.gain.value = 0;
+
+        const panner = this.ctx.createStereoPanner();
+        panner.pan.value = 0;
+
+        const monoMix = this.ctx.createGain();
+        monoMix.gain.value = 1.0;
+
+        const surroundDelay = this.ctx.createDelay(0.1);
+        surroundDelay.delayTime.value = 0.014;
+        const surroundWet = this.ctx.createGain();
+        surroundWet.gain.value = 0;
+
         const limiter = this.ctx.createDynamicsCompressor();
         limiter.threshold.value = -1.2;
         limiter.knee.value = 6.0;
@@ -384,7 +703,7 @@ class AudioEqualizerEngine {
 
         const analyser = this.ctx.createAnalyser();
         analyser.fftSize = 512;
-        analyser.smoothingTimeConstant = 0.78;
+        analyser.smoothingTimeConstant = 0.76;
         analyser.minDecibels = -88;
         analyser.maxDecibels = -10;
 
@@ -392,10 +711,17 @@ class AudioEqualizerEngine {
         this.inputTrimNode = inputTrim;
         this.subsonicFilter = subsonic;
         this.filters = filters;
+        this.bassToneFilter = bassTone;
+        this.trebleToneFilter = trebleTone;
+        this.pannerNode = panner;
+        this.monoMixNode = monoMix;
+        this.surroundDelayNode = surroundDelay;
+        this.surroundWetGain = surroundWet;
         this.limiterNode = limiter;
         this.makeupGainNode = makeupGain;
         this.analyser = analyser;
         this.freqBins = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+        this.timeDomainBuf = new Float32Array(new ArrayBuffer(analyser.fftSize * 4));
 
         analyser.connect(this.ctx.destination);
 
@@ -416,8 +742,8 @@ class AudioEqualizerEngine {
   }
 
   resumeIfNeeded() {
-    if (this.needsActiveDsp()) {
-      this.ensureGraph();
+    if (this.needsActiveDsp() || this.attachedCorsReadable) {
+      this.ensureGraph(this.attachedCorsReadable);
     } else if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
@@ -428,21 +754,26 @@ class AudioEqualizerEngine {
     this.updateGraphRouting();
 
     const now = this.ctx.currentTime;
-    const ramp = 0.025; // Smooth 25ms zipper-free transition
+    const ramp = 0.025;
+
+    const deviceCurve = DEVICE_AUDIO_PROFILES[this.state.deviceProfile]?.trimOffset8 || [0, 0, 0, 0, 0, 0, 0, 0];
+    const deviceResampled = resampleBands(deviceCurve, this.state.bandCount);
+
+    const effectiveBands = this.state.bands.map((val, idx) =>
+      clampBandDb(val + (deviceResampled[idx] || 0))
+    );
 
     if (this.inputTrimNode && this.makeupGainNode) {
       if (!this.state.enabled || !this.needsActiveDsp()) {
         this.inputTrimNode.gain.setTargetAtTime(1.0, now, ramp);
         this.makeupGainNode.gain.setTargetAtTime(1.0, now, ramp);
       } else {
-        // Gentle input trim preserves full punchy loudness while protecting the limiter stage
-        const positiveGains = this.state.bands.filter((g) => g > 0);
+        const positiveGains = effectiveBands.filter((g) => g > 0);
         const maxPositiveDb = positiveGains.length ? Math.max(...positiveGains) : 0;
         const trimDb = maxPositiveDb > 2.5 ? -(maxPositiveDb - 2.5) * 0.38 : 0;
-        const trimLinear = Math.max(0.56, Math.min(1.0, Math.pow(10, trimDb / 20)));
-
-        // Preamp output boost (up to 1.5x) rides into the transparent -1.2dB limiter cleanly
-        const makeupLinear = Math.max(1.0, Math.min(1.5, this.state.preampBoost));
+        const trimLinear = Math.max(0.5, Math.min(1.0, Math.pow(10, trimDb / 20)));
+        const replayLinear = Math.pow(10, this.state.replayGainDb / 20);
+        const makeupLinear = Math.max(0.4, Math.min(1.8, this.state.preampBoost * replayLinear));
 
         this.inputTrimNode.gain.setTargetAtTime(trimLinear, now, ramp);
         this.makeupGainNode.gain.setTargetAtTime(makeupLinear, now, ramp);
@@ -450,33 +781,68 @@ class AudioEqualizerEngine {
     }
 
     this.filters.forEach((filter, idx) => {
-      const gainDb = this.state.enabled ? this.state.bands[idx] ?? 0 : 0;
+      const gainDb = this.state.enabled ? effectiveBands[idx] ?? 0 : 0;
       filter.gain.setTargetAtTime(gainDb, now, ramp);
     });
+
+    if (this.bassToneFilter) {
+      this.bassToneFilter.gain.setTargetAtTime(
+        this.state.enabled ? this.state.bassBoostDb : 0,
+        now,
+        ramp
+      );
+    }
+
+    if (this.trebleToneFilter) {
+      this.trebleToneFilter.gain.setTargetAtTime(
+        this.state.enabled ? this.state.trebleBoostDb : 0,
+        now,
+        ramp
+      );
+    }
+
+    if (this.pannerNode) {
+      this.pannerNode.pan.setTargetAtTime(
+        this.state.enabled ? this.state.balance : 0,
+        now,
+        ramp
+      );
+    }
+
+    if (this.monoMixNode) {
+      try {
+        if (this.state.enabled && this.state.monoMode) {
+          this.monoMixNode.channelCount = 1;
+          this.monoMixNode.channelCountMode = 'explicit';
+        } else {
+          this.monoMixNode.channelCount = 2;
+          this.monoMixNode.channelCountMode = 'max';
+        }
+      } catch {}
+    }
+
+    if (this.surroundWetGain) {
+      this.surroundWetGain.gain.setTargetAtTime(
+        this.state.enabled && this.state.virtualSurround && !this.state.monoMode ? 0.22 : 0,
+        now,
+        ramp
+      );
+    }
+
+    if (this.limiterNode) {
+      if (this.state.enabled && this.state.normalizationEnabled) {
+        this.limiterNode.threshold.setTargetAtTime(-14.0, now, ramp);
+        this.limiterNode.ratio.setTargetAtTime(6.0, now, ramp);
+        this.limiterNode.knee.setTargetAtTime(12.0, now, ramp);
+      } else {
+        this.limiterNode.threshold.setTargetAtTime(-1.2, now, ramp);
+        this.limiterNode.ratio.setTargetAtTime(4.0, now, ramp);
+        this.limiterNode.knee.setTargetAtTime(6.0, now, ramp);
+      }
+    }
   }
 
-  setEnabled(enabled: boolean) {
-    this.state.enabled = enabled;
-    this.persist();
-    if (this.sourceNode) {
-      // Seamless zero-glitch in-graph bypass when already attached
-      this.applyParamsToNodes();
-      return;
-    }
-    if (enabled && this.needsActiveDsp()) {
-      this.ensureGraph();
-      this.applyParamsToNodes();
-    }
-  }
-
-  setBandGain(bandIndex: number, gainDb: number) {
-    if (bandIndex < 0 || bandIndex >= EQ_BANDS_META.length) return;
-    const nextBands = [...this.state.bands];
-    nextBands[bandIndex] = clampBandDb(gainDb);
-    this.state.bands = nextBands;
-    const allZero = nextBands.every((g) => Math.abs(g) < 0.05);
-    this.state.preset = allZero && this.state.preampBoost <= 1.01 ? 'flat' : 'custom';
-    this.state.enabled = true;
+  private syncGraphAfterParamMutation() {
     this.persist();
     if (this.sourceNode) {
       this.applyParamsToNodes();
@@ -486,6 +852,40 @@ class AudioEqualizerEngine {
       this.ensureGraph();
       this.applyParamsToNodes();
     }
+  }
+
+  setEnabled(enabled: boolean) {
+    this.state.enabled = enabled;
+    this.syncGraphAfterParamMutation();
+  }
+
+  setBandCount(bandCount: EqBandCount) {
+    if (this.state.bandCount === bandCount) return;
+    const resampled =
+      this.state.preset !== 'custom'
+        ? resampleBands(EQ_PRESETS[this.state.preset].bands, bandCount)
+        : resampleBands(this.state.bands, bandCount);
+    this.state.bandCount = bandCount;
+    this.state.bands = resampled;
+    this.persist();
+    if (this.ctx && this.sourceNode) {
+      this.rebuildEqFilterNodes();
+      this.applyParamsToNodes();
+    } else if (this.needsActiveDsp()) {
+      this.ensureGraph();
+      this.applyParamsToNodes();
+    }
+  }
+
+  setBandGain(bandIndex: number, gainDb: number) {
+    if (bandIndex < 0 || bandIndex >= this.state.bandCount) return;
+    const nextBands = [...this.state.bands];
+    nextBands[bandIndex] = clampBandDb(gainDb);
+    this.state.bands = nextBands;
+    const allZero = nextBands.every((g) => Math.abs(g) < 0.05);
+    this.state.preset = allZero && this.state.preampBoost <= 1.01 ? 'flat' : 'custom';
+    this.state.enabled = true;
+    this.syncGraphAfterParamMutation();
   }
 
   applyPreset(presetId: EqPresetId) {
@@ -495,52 +895,151 @@ class AudioEqualizerEngine {
       const def = EQ_PRESETS[presetId];
       if (!def) return;
       this.state.preset = presetId;
-      this.state.bands = [...def.bands];
+      this.state.bands = resampleBands(def.bands, this.state.bandCount);
     }
-    this.persist();
-    if (this.sourceNode) {
-      this.applyParamsToNodes();
-      return;
-    }
-    if (this.needsActiveDsp()) {
-      this.ensureGraph();
-      this.applyParamsToNodes();
-    }
+    this.syncGraphAfterParamMutation();
   }
 
   setPreampBoost(boost: number) {
     this.state.preampBoost = clampBoost(boost);
+    this.syncGraphAfterParamMutation();
+  }
+
+  setBassBoostDb(db: number) {
+    this.state.bassBoostDb = clampBandDb(db);
+    this.syncGraphAfterParamMutation();
+  }
+
+  setTrebleBoostDb(db: number) {
+    this.state.trebleBoostDb = clampBandDb(db);
+    this.syncGraphAfterParamMutation();
+  }
+
+  setBalance(balance: number) {
+    this.state.balance = clampBalance(balance);
+    this.syncGraphAfterParamMutation();
+  }
+
+  setMonoMode(mono: boolean) {
+    this.state.monoMode = mono;
+    this.syncGraphAfterParamMutation();
+  }
+
+  setNormalizationEnabled(enabled: boolean) {
+    this.state.normalizationEnabled = enabled;
+    this.syncGraphAfterParamMutation();
+  }
+
+  setReplayGainDb(db: number) {
+    this.state.replayGainDb = clampBandDb(db);
+    this.syncGraphAfterParamMutation();
+  }
+
+  setVirtualSurround(enabled: boolean) {
+    this.state.virtualSurround = enabled;
+    this.syncGraphAfterParamMutation();
+  }
+
+  setDeviceProfile(profileId: DeviceAudioProfileId) {
+    this.state.deviceProfile = profileId;
+    this.syncGraphAfterParamMutation();
+  }
+
+  saveCustomProfile(name: string): CustomEqProfile | null {
+    const cleanName = name.trim().slice(0, 32);
+    if (!cleanName) return null;
+    const profile: CustomEqProfile = {
+      id: `eq-prof-${Date.now()}`,
+      name: cleanName,
+      bandCount: this.state.bandCount,
+      bands: [...this.state.bands],
+      bassBoostDb: this.state.bassBoostDb,
+      trebleBoostDb: this.state.trebleBoostDb,
+      preampBoost: this.state.preampBoost,
+      createdAt: Date.now(),
+    };
+    this.state.customProfiles = [
+      profile,
+      ...this.state.customProfiles.filter((p) => p.name.toLowerCase() !== cleanName.toLowerCase()),
+    ].slice(0, 20);
     this.persist();
-    if (this.sourceNode) {
+    return profile;
+  }
+
+  loadCustomProfile(profileId: string): boolean {
+    const found = this.state.customProfiles.find((p) => p.id === profileId);
+    if (!found) return false;
+    this.state.bandCount = found.bandCount;
+    this.state.bands = [...found.bands];
+    this.state.bassBoostDb = found.bassBoostDb;
+    this.state.trebleBoostDb = found.trebleBoostDb;
+    this.state.preampBoost = found.preampBoost;
+    this.state.preset = 'custom';
+    this.state.enabled = true;
+    this.persist();
+    if (this.ctx && this.sourceNode) {
+      this.rebuildEqFilterNodes();
       this.applyParamsToNodes();
-      return;
-    }
-    if (this.needsActiveDsp()) {
+    } else {
       this.ensureGraph();
       this.applyParamsToNodes();
     }
+    return true;
+  }
+
+  deleteCustomProfile(profileId: string) {
+    this.state.customProfiles = this.state.customProfiles.filter((p) => p.id !== profileId);
+    this.persist();
   }
 
   reset() {
     this.state.enabled = true;
     this.state.preset = 'flat';
-    this.state.bands = [...EQ_PRESETS.flat.bands];
+    this.state.bands = new Array(this.state.bandCount).fill(0);
     this.state.preampBoost = 1.0;
-    this.persist();
-    if (this.sourceNode) {
-      this.applyParamsToNodes();
-    }
+    this.state.bassBoostDb = 0;
+    this.state.trebleBoostDb = 0;
+    this.state.balance = 0;
+    this.state.monoMode = false;
+    this.state.normalizationEnabled = false;
+    this.state.replayGainDb = 0;
+    this.state.virtualSurround = false;
+    this.state.deviceProfile = 'none';
+    this.clippingCount = 0;
+    this.syncGraphAfterParamMutation();
   }
 
   /**
-   * Computes canonical 64-band FFT/beat snapshot once per animation frame (so multiple mounted
-   * visualizers share identical smooth frames with zero rAF fighting/jitter) and resamples cleanly into `barsOut`.
+   * Copies real time-domain PCM waveform samples if live AnalyserNode is running.
+   * Returns false when live waveform data is unavailable (never invents fake audio data).
+   */
+  getTimeDomainSamples(out: Float32Array): boolean {
+    if (!this.analyser || !this.ctx || this.ctx.state !== 'running' || !this.lastSnapshot.hasLiveSignal) {
+      out.fill(0);
+      return false;
+    }
+    if (this.timeDomainBuf.length !== this.analyser.fftSize) {
+      this.timeDomainBuf = new Float32Array(new ArrayBuffer(this.analyser.fftSize * 4));
+    }
+    this.analyser.getFloatTimeDomainData(this.timeDomainBuf);
+    const len = Math.min(out.length, this.timeDomainBuf.length);
+    for (let i = 0; i < len; i++) {
+      out[i] = this.timeDomainBuf[i];
+    }
+    return true;
+  }
+
+  /**
+   * Computes canonical 64-band FFT/beat snapshot from REAL AnalyserNode audio data.
+   * Strict rule: when actual playback audio data is unavailable (paused or non-CORS external embed),
+   * hasLiveSignal is false and bars settle cleanly to zero (never fake animated sine waves).
    */
   sampleSpectrum(
     barsOut: Float32Array,
     barCount: number,
     isPlaying: boolean,
-    allowVideoIframeFallback = false
+    _allowVideoIframeFallback = false,
+    freqRange: [number, number] = [50, 15000]
   ): BeatAnalysisSnapshot {
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const shouldRecompute = !this.lastFrameComputeTs || now - this.lastFrameComputeTs >= 8;
@@ -554,33 +1053,56 @@ class AudioEqualizerEngine {
         this.beatPulse *= Math.pow(0.05, dt);
         for (let i = 0; i < CANONICAL_BAR_COUNT; i++) {
           const next = (this.smoothedBars[i] ?? 0) * Math.pow(0.04, dt);
-          this.smoothedBars[i] = next < 0.005 ? 0 : next;
+          this.smoothedBars[i] = next < 0.004 ? 0 : next;
         }
+        this.peakDbfs = -96;
         this.lastSnapshot = {
           bass: 0,
           mid: 0,
           treble: 0,
           overall: 0,
-          beatPulse: this.beatPulse < 0.005 ? 0 : this.beatPulse,
+          beatPulse: this.beatPulse < 0.004 ? 0 : this.beatPulse,
           hasLiveSignal: false,
+          peakDbfs: -96,
+          isClipping: false,
         };
       } else {
+        if (!this.analyser && this.attachedCorsReadable && this.attachedAudio && !this.attachedAudio.paused) {
+          this.ensureGraph(true);
+        }
+
         let liveEnergySum = 0;
+        let peakLinear = 0;
         if (this.analyser && this.ctx && this.ctx.state === 'running') {
           this.analyser.getByteFrequencyData(this.freqBins);
-          const checkBins = Math.min(40, this.freqBins.length);
+          const checkBins = Math.min(48, this.freqBins.length);
           for (let k = 0; k < checkBins; k++) {
             liveEnergySum += this.freqBins[k];
           }
+          if (this.timeDomainBuf.length !== this.analyser.fftSize) {
+            this.timeDomainBuf = new Float32Array(new ArrayBuffer(this.analyser.fftSize * 4));
+          }
+          this.analyser.getFloatTimeDomainData(this.timeDomainBuf);
+          for (let s = 0; s < this.timeDomainBuf.length; s += 2) {
+            const absVal = Math.abs(this.timeDomainBuf[s]);
+            if (absVal > peakLinear) peakLinear = absVal;
+          }
         }
 
-        const hasLiveSignal = liveEnergySum > 20;
+        const hasLiveSignal = liveEnergySum > 12;
 
         if (hasLiveSignal && this.analyser && this.ctx) {
+          this.peakDbfs = peakLinear > 1e-5 ? Math.max(-96, 20 * Math.log10(peakLinear)) : -96;
+          if (peakLinear >= 0.985) {
+            this.clippingCount += 1;
+            this.lastClippingTs = now;
+          }
+          const isClipping = now - this.lastClippingTs < 1200;
+
           const nyquist = this.ctx.sampleRate / 2;
           const binCount = this.freqBins.length;
-          const minFreq = 50;
-          const maxFreq = Math.min(15000, nyquist * 0.88);
+          const minFreq = Math.max(20, Math.min(8000, freqRange[0]));
+          const maxFreq = Math.max(minFreq + 200, Math.min(nyquist * 0.92, freqRange[1]));
           const logMin = Math.log10(minFreq);
           const logMax = Math.log10(maxFreq);
 
@@ -636,7 +1158,7 @@ class AudioEqualizerEngine {
 
           this.bassEma += (bass - this.bassEma) * Math.min(1, dt * 4.5);
           const kickDelta = bass - this.bassEma * 1.06;
-          if (kickDelta > 0.035 && bass > 0.24) {
+          if (kickDelta > 0.035 && bass > 0.22) {
             this.beatPulse = Math.min(1, Math.max(this.beatPulse, kickDelta * 4.2 + bass * 0.35));
           } else {
             this.beatPulse *= Math.pow(0.08, dt);
@@ -649,71 +1171,30 @@ class AudioEqualizerEngine {
             overall,
             beatPulse: this.beatPulse,
             hasLiveSignal: true,
+            peakDbfs: Math.round(this.peakDbfs * 10) / 10,
+            isClipping,
           };
         } else {
-          const audio = this.attachedAudio;
-          const nativeActivelyPlaying = Boolean(
-            audio && !audio.paused && !audio.seeking && audio.readyState >= 2
-          );
-
-          if (nativeActivelyPlaying || allowVideoIframeFallback) {
-            const clock =
-              nativeActivelyPlaying && audio
-                ? audio.currentTime * 6.8
-                : (this.fallbackPhase = (this.fallbackPhase + dt * 6.8) % (Math.PI * 400));
-
-            const kick = Math.pow(Math.max(0, Math.sin(clock)), 6);
-            const snare = Math.pow(Math.max(0, Math.sin(clock * 0.5 + 1.45)), 8);
-            const groove = 0.5 + 0.5 * Math.sin(clock * 0.35);
-
-            for (let i = 0; i < CANONICAL_BAR_COUNT; i++) {
-              const u = i / Math.max(1, CANONICAL_BAR_COUNT - 1);
-              const eqMod = this.state.enabled
-                ? 1 + (this.state.bands[Math.min(7, Math.floor(u * 8))] ?? 0) * 0.03
-                : 1;
-              const bandRipple = 0.5 + 0.5 * Math.sin(clock * 1.4 + i * 0.6);
-              const env =
-                (1 - u) * (0.24 + kick * 0.58 + groove * 0.1) +
-                Math.sin(u * Math.PI) * (0.2 + snare * 0.44 + bandRipple * 0.14) +
-                u * (0.14 + 0.3 * bandRipple);
-              const target = Math.max(0.08, Math.min(0.94, env * eqMod));
-              const prev = this.smoothedBars[i] ?? 0;
-              const next = prev + (target - prev) * Math.min(1, dt * 18);
-              this.smoothedBars[i] = next;
-            }
-
-            const bass = Math.min(1, 0.3 + kick * 0.55);
-            const mid = Math.min(1, 0.28 + snare * 0.4);
-            const treble = Math.min(1, 0.24 + groove * 0.25);
-            this.beatPulse = kick * 0.72;
-            this.lastSnapshot = {
-              bass,
-              mid,
-              treble,
-              overall: bass * 0.45 + mid * 0.35 + treble * 0.2,
-              beatPulse: this.beatPulse,
-              hasLiveSignal: false,
-            };
-          } else {
-            this.beatPulse *= Math.pow(0.05, dt);
-            for (let i = 0; i < CANONICAL_BAR_COUNT; i++) {
-              const prev = this.smoothedBars[i] ?? 0.08;
-              this.smoothedBars[i] = prev + (0.08 - prev) * Math.min(1, dt * 10);
-            }
-            this.lastSnapshot = {
-              bass: 0.08,
-              mid: 0.08,
-              treble: 0.08,
-              overall: 0.08,
-              beatPulse: 0,
-              hasLiveSignal: false,
-            };
+          // Real live audio data unavailable (muted/external video iframe/non-CORS): settle honestly to 0
+          this.beatPulse *= Math.pow(0.04, dt);
+          for (let i = 0; i < CANONICAL_BAR_COUNT; i++) {
+            const next = (this.smoothedBars[i] ?? 0) * Math.pow(0.04, dt);
+            this.smoothedBars[i] = next < 0.004 ? 0 : next;
           }
+          this.lastSnapshot = {
+            bass: 0,
+            mid: 0,
+            treble: 0,
+            overall: 0,
+            beatPulse: 0,
+            hasLiveSignal: false,
+            peakDbfs: -96,
+            isClipping: false,
+          };
         }
       }
     }
 
-    // Resample canonical 64 bars cleanly to any requested barCount
     for (let i = 0; i < barCount; i++) {
       const start = Math.floor((i / barCount) * CANONICAL_BAR_COUNT);
       const end = Math.max(start + 1, Math.floor(((i + 1) / barCount) * CANONICAL_BAR_COUNT));
@@ -729,6 +1210,31 @@ class AudioEqualizerEngine {
 
   getLastSnapshot(): BeatAnalysisSnapshot {
     return this.lastSnapshot;
+  }
+
+  getOutputDiagnostics(): AudioOutputDiagnostics {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const ctx = this.ctx;
+    return {
+      sampleRateHz: ctx?.sampleRate || 44100,
+      baseLatencyMs: ctx && 'baseLatency' in ctx ? Math.round((ctx.baseLatency || 0) * 1000) : 0,
+      outputLatencyMs:
+        ctx && 'outputLatency' in ctx
+          ? Math.round(((ctx as AudioContext & { outputLatency?: number }).outputLatency || 0) * 1000)
+          : 0,
+      contextState: ctx?.state || 'uninitialized',
+      dspActive: this.isUsingActiveDsp(),
+      analyserConnected: Boolean(this.analyser),
+      hasLiveSignal: this.lastSnapshot.hasLiveSignal,
+      channelMode: this.state.enabled && this.state.monoMode ? 'mono' : 'stereo',
+      virtualSurround: Boolean(this.state.enabled && this.state.virtualSurround && !this.state.monoMode),
+      normalizationEnabled: Boolean(this.state.enabled && this.state.normalizationEnabled),
+      clippingDetected: now - this.lastClippingTs < 1500,
+      clippingCount: this.clippingCount,
+      peakDbfs: this.lastSnapshot.peakDbfs,
+      bandCount: this.state.bandCount,
+      deviceProfile: this.state.deviceProfile,
+    };
   }
 }
 

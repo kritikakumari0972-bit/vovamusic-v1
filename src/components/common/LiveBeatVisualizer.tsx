@@ -3,6 +3,7 @@ import {
   audioEqualizerEngine,
   BeatAnalysisSnapshot,
 } from '../../services/player/audioEqualizerEngine';
+import { ArtworkNeonPalette } from '../../utils/artworkPalette';
 
 interface LiveBeatVisualizerProps {
   isPlaying: boolean;
@@ -10,6 +11,7 @@ interface LiveBeatVisualizerProps {
   bars?: number;
   variant?: 'compact' | 'bars';
   className?: string;
+  palette?: ArtworkNeonPalette;
   onBeatFrame?: (snapshot: BeatAnalysisSnapshot) => void;
 }
 
@@ -19,6 +21,7 @@ export const LiveBeatVisualizer: React.FC<LiveBeatVisualizerProps> = ({
   bars = 28,
   variant = 'bars',
   className = '',
+  palette,
   onBeatFrame,
 }) => {
   const barRefs = useRef<(HTMLSpanElement | null)[]>([]);
@@ -36,9 +39,10 @@ export const LiveBeatVisualizer: React.FC<LiveBeatVisualizerProps> = ({
   }
 
   useEffect(() => {
-    const reducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const mediaQuery =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
 
     let rafId = 0;
     let cancelled = false;
@@ -48,26 +52,21 @@ export const LiveBeatVisualizer: React.FC<LiveBeatVisualizerProps> = ({
       for (let i = 0; i < bars; i++) {
         const el = barRefs.current[i];
         if (!el) continue;
-        const level = idleOnly ? 0.14 : Math.max(0.12, Math.min(1, vals[i] || 0));
+        const level = idleOnly ? 0.1 : Math.max(0.1, Math.min(1, vals[i] || 0));
         el.style.transform = `scaleY(${level.toFixed(3)})`;
-        el.style.opacity = (0.45 + level * 0.55).toFixed(2);
+        el.style.opacity = (0.38 + level * 0.62).toFixed(2);
       }
     };
 
-    if (reducedMotion) {
-      applyBars(!isPlaying);
-      return;
-    }
-
     const tick = () => {
-      if (cancelled) return;
+      if (cancelled || mediaQuery?.matches) return;
       const snapshot = audioEqualizerEngine.sampleSpectrum(
         valuesRef.current,
         bars,
-        isPlayingRef.current,
-        isVideoFallbackRef.current
+        isPlayingRef.current && !isVideoFallbackRef.current,
+        false
       );
-      applyBars(false);
+      applyBars(!snapshot.hasLiveSignal);
       onBeatFrameRef.current?.(snapshot);
 
       // Keep settling gently briefly after pause until bars return to baseline, then stop rAF loop
@@ -86,15 +85,29 @@ export const LiveBeatVisualizer: React.FC<LiveBeatVisualizerProps> = ({
       }
     };
 
-    if (isPlaying) {
-      rafId = window.requestAnimationFrame(tick);
+    const handleMotionChange = () => {
+      if (mediaQuery?.matches) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        applyBars(!isPlayingRef.current);
+      } else if (!cancelled && !rafId) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    if (mediaQuery?.matches) {
+      applyBars(!isPlaying);
     } else {
-      // Smoothly settle back down to idle height cleanly
       rafId = window.requestAnimationFrame(tick);
     }
 
+    mediaQuery?.addEventListener?.('change', handleMotionChange);
+
     return () => {
       cancelled = true;
+      mediaQuery?.removeEventListener?.('change', handleMotionChange);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
   }, [isPlaying, bars]);
@@ -105,25 +118,39 @@ export const LiveBeatVisualizer: React.FC<LiveBeatVisualizerProps> = ({
         aria-hidden="true"
         className={`flex items-end gap-[2px] ${className}`}
       >
-        {Array.from({ length: bars }).map((_, idx) => (
-          <span
-            key={idx}
-            ref={(el) => {
-              barRefs.current[idx] = el;
-            }}
-            className={`w-[2.5px] h-full rounded-full origin-bottom ${
-              idx % 3 === 2
-                ? 'bg-violet-400'
-                : idx % 2 === 1
-                ? 'bg-sky-300'
-                : 'bg-cyan-400'
-            }`}
-            style={{
-              transform: isPlaying ? 'scaleY(0.35)' : 'scaleY(0.18)',
-              willChange: 'transform, opacity',
-            }}
-          />
-        ))}
+        {Array.from({ length: bars }).map((_, idx) => {
+          const fallbackClass =
+            idx % 3 === 2
+              ? 'bg-violet-400'
+              : idx % 2 === 1
+              ? 'bg-sky-300'
+              : 'bg-cyan-400';
+          const dynamicBg = palette
+            ? idx % 3 === 2
+              ? palette.tertiary
+              : idx % 2 === 1
+              ? palette.secondary
+              : palette.primary
+            : undefined;
+
+          return (
+            <span
+              key={idx}
+              ref={(el) => {
+                barRefs.current[idx] = el;
+              }}
+              className={`w-[2.5px] h-full rounded-full origin-bottom ${
+                dynamicBg ? '' : fallbackClass
+              }`}
+              style={{
+                backgroundColor: dynamicBg,
+                transform: isPlaying ? 'scaleY(0.35)' : 'scaleY(0.18)',
+                willChange: 'transform, opacity',
+                transition: 'background-color 0.4s ease',
+              }}
+            />
+          );
+        })}
       </div>
     );
   }
@@ -142,16 +169,27 @@ export const LiveBeatVisualizer: React.FC<LiveBeatVisualizerProps> = ({
             ? 'from-indigo-500 via-sky-400 to-cyan-300'
             : 'from-cyan-500 via-teal-300 to-emerald-300';
 
+        const dynamicGradient = palette
+          ? ratio < 0.34
+            ? `linear-gradient(to top, ${palette.primary}, ${palette.secondary})`
+            : ratio < 0.68
+            ? `linear-gradient(to top, ${palette.secondary}, ${palette.tertiary})`
+            : `linear-gradient(to top, ${palette.tertiary}, ${palette.primary})`
+          : undefined;
+
         return (
           <div key={idx} className="flex-1 h-full flex items-end justify-center">
             <span
               ref={(el) => {
                 barRefs.current[idx] = el;
               }}
-              className={`block w-full max-w-[4px] h-full rounded-full origin-bottom bg-gradient-to-t ${colorClass}`}
+              className={`block w-full max-w-[4px] h-full rounded-full origin-bottom ${
+                dynamicGradient ? '' : `bg-gradient-to-t ${colorClass}`
+              }`}
               style={{
+                backgroundImage: dynamicGradient,
                 transform: 'scaleY(0.14)',
-                opacity: isPlaying ? 0.8 : 0.35,
+                opacity: isPlaying ? 0.85 : 0.35,
                 willChange: 'transform, opacity',
               }}
             />

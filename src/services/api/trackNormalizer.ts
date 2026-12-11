@@ -41,6 +41,7 @@ export class TrackNormalizer {
     videoUrl?: string;
     explicit?: boolean;
     playCount?: number;
+    rank?: number;
   }): Track {
     const cleanTitle = this.cleanText(params.title);
     const cleanArtist = this.cleanText(params.artist);
@@ -70,6 +71,7 @@ export class TrackNormalizer {
       videoUrl: params.videoUrl,
       explicit: params.explicit,
       playCount: params.playCount,
+      rank: params.rank,
     };
   }
 

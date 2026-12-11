@@ -14,12 +14,16 @@ import {
   ChevronDown,
   ListStart,
   RefreshCw,
+  Bookmark,
+  Layers,
+  Check,
 } from 'lucide-react';
 import { usePlayer } from '../../services/player/playerContext';
 import { dbService } from '../../services/storage/indexedDbService';
 import { Track } from '../../types/music';
 import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
 import { AddToPlaylistModal } from '../track/AddToPlaylistModal';
+import { checkCrossfadeCompatibility } from '../../services/player/smartPlaybackEngine';
 
 function formatDuration(sec?: number): string {
   if (!sec || !isFinite(sec) || sec <= 0) return '0:00';
@@ -45,6 +49,17 @@ export const QueueDrawer: React.FC = () => {
     clearQueue,
     refreshUserInterestUpcoming,
     isShuffled,
+    shuffleMode,
+    setShuffleMode,
+    dedupeQueue,
+    listQueueSnapshots,
+    createQueueSnapshot,
+    restoreQueueSnapshot,
+    removeQueueSnapshot,
+    gaplessPlayback,
+    setGaplessPlayback,
+    crossfadeSeconds,
+    inPlayerVideoMode,
     toggleShuffle,
     currentTrack,
     isPlaying,
@@ -54,6 +69,9 @@ export const QueueDrawer: React.FC = () => {
 
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
   const [playlistModalTrack, setPlaylistModalTrack] = useState<Track | null>(null);
+  const [queueNotice, setQueueNotice] = useState<string | null>(null);
+  const [showBackups, setShowBackups] = useState(false);
+  const [snapshots, setSnapshots] = useState(() => listQueueSnapshots());
 
   useEffect(() => {
     let mounted = true;
@@ -65,6 +83,7 @@ export const QueueDrawer: React.FC = () => {
     };
 
     syncFavorites();
+    setSnapshots(listQueueSnapshots());
     window.addEventListener('novamusic:favorites-changed', syncFavorites);
     return () => {
       mounted = false;
@@ -92,6 +111,13 @@ export const QueueDrawer: React.FC = () => {
     return entries;
   }, [queue, queueIndex]);
 
+  const crossfadeCompat = checkCrossfadeCompatibility({
+    inVideoMode: inPlayerVideoMode,
+    isCurrentPreviewOnly: currentTrack?.playbackType === 'preview',
+    gaplessPlayback,
+    crossfadeSeconds,
+  });
+
   const handleToggleFavorite = async (track: Track, e: React.MouseEvent) => {
     e.stopPropagation();
     const next = await dbService.toggleFavorite(track);
@@ -116,51 +142,175 @@ export const QueueDrawer: React.FC = () => {
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}
-          <div className="p-4 border-b border-white/10 flex items-center justify-between bg-black/25">
-            <div className="flex items-center gap-2.5">
-              <ListMusic className="w-4 h-4 text-violet-400" />
-              <h3 className="font-bold text-sm text-white">Play Queue</h3>
-              <span className="text-xs text-neutral-400 font-mono tabular-nums">
-                ({upcomingQueueEntries.length} up next)
-              </span>
-            </div>
+          <div className="p-4 border-b border-white/10 space-y-2.5 bg-black/25">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <ListMusic className="w-4 h-4 text-violet-400" />
+                <h3 className="font-bold text-sm text-white">Play Queue</h3>
+                <span className="text-xs text-neutral-400 font-mono tabular-nums">
+                  ({upcomingQueueEntries.length} up next)
+                </span>
+              </div>
 
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={toggleShuffle}
-                className={`p-1.5 rounded-lg transition text-xs flex items-center gap-1 ${
-                  isShuffled
-                    ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
-                    : 'hover:bg-white/10 text-neutral-400 hover:text-white'
-                }`}
-                title={isShuffled ? 'Shuffle Active' : 'Enable Shuffle'}
-                aria-label="Toggle Shuffle"
-              >
-                <Shuffle className="w-3.5 h-3.5" />
-              </button>
-
-              {upcomingQueueEntries.length > 0 && (
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={clearQueue}
-                  className="p-1.5 px-2 rounded-lg hover:bg-white/10 text-neutral-400 hover:text-rose-400 transition text-xs flex items-center gap-1"
-                  title="Clear upcoming queue"
+                  onClick={toggleShuffle}
+                  className={`p-1.5 rounded-lg transition text-xs flex items-center gap-1 ${
+                    isShuffled
+                      ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
+                      : 'hover:bg-white/10 text-neutral-400 hover:text-white'
+                  }`}
+                  title={isShuffled ? 'Shuffle Active' : 'Enable Shuffle'}
+                  aria-label="Toggle Shuffle"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Clear</span>
+                  <Shuffle className="w-3.5 h-3.5" />
                 </button>
-              )}
 
-              <button
-                type="button"
-                onClick={() => setShowQueueDrawer(false)}
-                className="p-1.5 rounded-lg hover:bg-white/10 text-neutral-400 hover:text-white transition"
-                aria-label="Close Play Queue"
-              >
-                <X className="w-4 h-4" />
-              </button>
+                {upcomingQueueEntries.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={clearQueue}
+                    className="p-1.5 px-2 rounded-lg hover:bg-white/10 text-neutral-400 hover:text-rose-400 transition text-xs flex items-center gap-1"
+                    title="Clear upcoming queue"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Clear</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowQueueDrawer(false)}
+                  className="p-1.5 rounded-lg hover:bg-white/10 text-neutral-400 hover:text-white transition"
+                  aria-label="Close Play Queue"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
+
+            {/* Smart Playback Control Strip: Shuffle Mode, Gapless, Dedupe, Queue Backups */}
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setShuffleMode(shuffleMode === 'smart' ? 'random' : 'smart')}
+                  className={`px-2 py-1 rounded-lg border font-semibold transition cursor-pointer ${
+                    shuffleMode === 'smart'
+                      ? 'bg-violet-500/20 text-violet-200 border-violet-400/35'
+                      : 'bg-white/5 text-slate-300 border-white/10'
+                  }`}
+                  title="Switch between Smart Shuffle (artist diversity & discovery balance) and Pure Random"
+                >
+                  {shuffleMode === 'smart' ? 'Smart Shuffle' : 'True Random'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGaplessPlayback(!gaplessPlayback)}
+                  className={`px-2 py-1 rounded-lg border font-semibold transition cursor-pointer ${
+                    gaplessPlayback
+                      ? 'bg-cyan-500/15 text-cyan-200 border-cyan-400/30'
+                      : 'bg-white/5 text-slate-400 border-white/10'
+                  }`}
+                  title={crossfadeCompat.reason || 'Pre-warms upcoming stream for gapless playback'}
+                >
+                  {gaplessPlayback ? 'Gapless ON' : 'Gapless OFF'}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const removed = dedupeQueue();
+                    setQueueNotice(
+                      removed > 0
+                        ? `Removed ${removed} duplicate track${removed > 1 ? 's' : ''} from queue.`
+                        : 'No duplicate tracks found in upcoming queue.'
+                    );
+                    setTimeout(() => setQueueNotice(null), 2600);
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white transition cursor-pointer"
+                  title="Remove duplicate tracks from upcoming queue"
+                >
+                  <Layers className="w-3 h-3" />
+                  <span>Dedupe</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowBackups((p) => !p)}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border transition cursor-pointer ${
+                    showBackups
+                      ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/30'
+                      : 'bg-white/5 hover:bg-white/10 text-slate-300 border-white/10'
+                  }`}
+                  title="Backup and restore playback queues"
+                >
+                  <Bookmark className="w-3 h-3" />
+                  <span>Backups</span>
+                </button>
+              </div>
+            </div>
+
+            {queueNotice && (
+              <div className="text-[11px] text-emerald-300 flex items-center gap-1.5">
+                <Check className="w-3.5 h-3.5" />
+                <span>{queueNotice}</span>
+              </div>
+            )}
+
+            {showBackups && (
+              <div className="rounded-xl bg-white/[0.04] border border-white/10 p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-200">
+                    Saved Queue Backups ({snapshots.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      createQueueSnapshot();
+                      setSnapshots(listQueueSnapshots());
+                    }}
+                    disabled={queue.length === 0}
+                    className="px-2 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 text-black font-bold text-[10px] cursor-pointer"
+                  >
+                    + Save Current Queue
+                  </button>
+                </div>
+                {snapshots.length === 0 ? (
+                  <p className="text-[11px] text-slate-400">No queue backups saved yet.</p>
+                ) : (
+                  <div className="space-y-1 max-h-32 overflow-y-auto">
+                    {snapshots.map((snap) => (
+                      <div
+                        key={snap.id}
+                        className="flex items-center justify-between gap-2 text-[11px] bg-black/30 rounded-lg px-2 py-1"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => restoreQueueSnapshot(snap)}
+                          className="text-left text-slate-200 hover:text-cyan-300 truncate flex-1 cursor-pointer"
+                        >
+                          {snap.name}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            removeQueueSnapshot(snap.id);
+                            setSnapshots(listQueueSnapshots());
+                          }}
+                          className="p-1 text-slate-400 hover:text-rose-400"
+                          aria-label={`Delete backup ${snap.name}`}
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Scrollable Queue Body */}
