@@ -1,0 +1,176 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import fs from 'fs';
+import path from 'path';
+import http from 'http';
+import {
+  appendChunkedQueryParam,
+  parseContentRangeHeader,
+  fetchMediaBlobWithRangeSupport,
+} from '../utils/rangeDownload';
+
+describe('Vercel deployment configuration & serverless handler', () => {
+  const rootDir = process.cwd();
+
+  it('has valid vercel.json routing /api/* to serverless function before SPA fallback', () => {
+    const raw = fs.readFileSync(path.join(rootDir, 'vercel.json'), 'utf8');
+    const cfg = JSON.parse(raw);
+
+    expect(cfg.buildCommand).toBe('npm run build');
+    expect(cfg.outputDirectory).toBe('dist');
+    expect(cfg.functions?.['api/index.ts']?.maxDuration).toBeGreaterThanOrEqual(30);
+    expect(Array.isArray(cfg.rewrites)).toBe(true);
+
+    const apiRewriteIdx = cfg.rewrites.findIndex((r: any) =>
+      String(r.source).includes('/api') && String(r.destination).includes('/api/index')
+    );
+    const spaRewriteIdx = cfg.rewrites.findIndex((r: any) => r.destination === '/index.html');
+    expect(apiRewriteIdx).toBeGreaterThanOrEqual(0);
+    expect(spaRewriteIdx).toBeGreaterThan(apiRewriteIdx);
+    expect(String(cfg.rewrites[spaRewriteIdx].source)).toContain('api/');
+    expect(String(cfg.rewrites[spaRewriteIdx].source)).toContain('assets/');
+  });
+
+  it('handles rewritten Vercel URLs (/api/index?__vercel_path=...) cleanly in serverless mode', async () => {
+    process.env.VERCEL = '1';
+    process.env.SKIP_SERVER_LISTEN = 'true';
+    const { default: handler } = await import('../../api/index.ts');
+
+    const server = http.createServer((req, res) => handler(req, res));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const port = (server.address() as any).port;
+    const base = `http://127.0.0.1:${port}`;
+
+    try {
+      const healthRes = await fetch(`${base}/api/index?__vercel_path=health`);
+      expect(healthRes.status).toBe(200);
+      const healthJson = await healthRes.json();
+      expect(healthJson.ok).toBe(true);
+      expect(healthJson.isVercel).toBe(true);
+
+      const notFoundRes = await fetch(`${base}/api/index?__vercel_path=missing/endpoint`);
+      expect(notFoundRes.status).toBe(404);
+      const nfJson = await notFoundRes.json();
+      expect(nfJson.error).toBe('Endpoint not found');
+
+      const manifestRes = await fetch(`${base}/manifest.webmanifest`);
+      expect(manifestRes.status).toBe(200);
+      const manifestJson = await manifestRes.json();
+      expect(manifestJson.name).toBe('NovaMusic');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+describe('rangeDownload utility for Vercel 4.5MB payload limit', () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it('parses HTTP Content-Range headers accurately', () => {
+    expect(parseContentRangeHeader('bytes 0-2097151/5242880')).toEqual({
+      start: 0,
+      end: 2097151,
+      total: 5242880,
+    });
+    expect(parseContentRangeHeader('bytes 2097152-4194303/*')).toEqual({
+      start: 2097152,
+      end: 4194303,
+      total: 4194304,
+    });
+    expect(parseContentRangeHeader('invalid')).toBeNull();
+  });
+
+  it('appends chunked=1 only to /api/download URLs once', () => {
+    expect(appendChunkedQueryParam('/api/download?type=audio&title=Test')).toBe(
+      '/api/download?type=audio&title=Test&chunked=1'
+    );
+    expect(appendChunkedQueryParam('/api/download?type=audio&chunked=1')).toBe(
+      '/api/download?type=audio&chunked=1'
+    );
+    expect(appendChunkedQueryParam('https://cdn.example.com/song.mp3')).toBe(
+      'https://cdn.example.com/song.mp3'
+    );
+  });
+
+  it('reassembles multi-chunk 206 Partial Content downloads transparently', async () => {
+    const fullBytes = new Uint8Array(10);
+    for (let i = 0; i < 10; i++) fullBytes[i] = 65 + i;
+
+    const mockFetch = vi.fn(async (_url: any, init?: RequestInit) => {
+      const range = (init?.headers as Record<string, string>)?.Range;
+      if (!range) {
+        return new Response(fullBytes.slice(0, 4), {
+          status: 206,
+          headers: {
+            'Content-Type': 'audio/mpeg',
+            'Content-Range': 'bytes 0-3/10',
+            'Content-Length': '4',
+          },
+        });
+      }
+      if (range === 'bytes=4-7') {
+        return new Response(fullBytes.slice(4, 8), {
+          status: 206,
+          headers: {
+            'Content-Type': 'audio/mpeg',
+            'Content-Range': 'bytes 4-7/10',
+            'Content-Length': '4',
+          },
+        });
+      }
+      return new Response(fullBytes.slice(8, 10), {
+        status: 206,
+        headers: {
+          'Content-Type': 'audio/mpeg',
+          'Content-Range': 'bytes 8-9/10',
+          'Content-Length': '2',
+        },
+      });
+    });
+
+    globalThis.fetch = mockFetch as any;
+
+    const progressUpdates: Array<[number, number]> = [];
+    const res = await fetchMediaBlobWithRangeSupport({
+      url: '/api/download?type=audio&title=Test',
+      chunkBytes: 4,
+      onProgress: (r, t) => progressUpdates.push([r, t]),
+    });
+
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+    expect(res.totalBytes).toBe(10);
+    expect(res.mimeType).toBe('audio/mpeg');
+    const text = await res.blob.text();
+    expect(text).toBe('ABCDEFGHIJ');
+    expect(progressUpdates[progressUpdates.length - 1]).toEqual([10, 10]);
+  });
+
+  it('handles standard 200 OK full responses in a single request', async () => {
+    const payload = new Uint8Array([1, 2, 3, 4, 5, 6]);
+    const mockFetch = vi.fn(async () => {
+      return new Response(payload, {
+        status: 200,
+        headers: {
+          'Content-Type': 'audio/mp4',
+          'Content-Length': '6',
+        },
+      });
+    });
+    globalThis.fetch = mockFetch as any;
+
+    const res = await fetchMediaBlobWithRangeSupport({
+      url: '/api/download?type=audio&title=Local',
+    });
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(res.totalBytes).toBe(6);
+    expect(res.mimeType).toBe('audio/mp4');
+  });
+});

@@ -117,7 +117,7 @@ export const AnalyticsView: React.FC = () => {
           <button
             type="button"
             onClick={handleExportJson}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-neutral-200 cursor-pointer"
+            className="nm-btn-glass inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-neutral-200 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5 text-cyan-400" />
             <span>JSON</span>
@@ -125,7 +125,7 @@ export const AnalyticsView: React.FC = () => {
           <button
             type="button"
             onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-neutral-200 cursor-pointer"
+            className="nm-btn-glass inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-neutral-200 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5 text-violet-400" />
             <span>CSV</span>
@@ -136,8 +136,8 @@ export const AnalyticsView: React.FC = () => {
             onMouseLeave={() => confirmClear && setConfirmClear(false)}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${
               confirmClear
-                ? 'nm-keep-white bg-rose-600 text-white border-rose-400/50'
-                : 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border-rose-500/25'
+                ? 'nm-keep-white nm-btn-accent bg-rose-600 text-white border-rose-400/50'
+                : 'nm-btn-danger bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border-rose-500/25'
             }`}
           >
             <Trash2 className="w-3.5 h-3.5" />

@@ -47,7 +47,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
     { id: 'library', label: 'Smart Library', icon: FolderKanban },
     { id: 'discover', label: 'Discover', icon: Library },
     { id: 'downloads', label: 'Downloads', icon: DownloadCloud },
-    { id: 'assistant', label: 'AI Assistant', icon: Bot },
+    { id: 'assistant', label: 'Mix Studio', icon: Bot },
     { id: 'analytics', label: 'Analytics', icon: BarChart3 },
     { id: 'history', label: 'History', icon: History },
     { id: 'settings', label: 'Settings', icon: Settings },
@@ -67,11 +67,11 @@ export const MobileNav: React.FC<MobileNavProps> = ({
             className="w-full rounded-t-3xl bg-[var(--nm-surface-modal)] border-t border-[var(--nm-border-strong)] p-5 pb-20 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white">Vova Tools &amp; Studio</h3>
+              <h3 className="text-sm font-bold text-white">Tools &amp; Studio</h3>
               <button
                 type="button"
                 onClick={() => setShowMoreHub(false)}
-                className="p-1.5 rounded-lg text-neutral-400 hover:text-white"
+                className="nm-btn-transport p-1.5 rounded-lg text-neutral-400 hover:text-white cursor-pointer"
                 aria-label="Close menu"
               >
                 <X className="w-4 h-4" />

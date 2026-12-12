@@ -1677,13 +1677,13 @@ export const FullPlayerModal: React.FC = () => {
                 <>
                   <div className="flex items-center justify-between pt-2 pb-1 px-1">
                     <p className="text-[11px] font-semibold text-violet-300">
-                      AI Smart Radio
+                      Up Next · Auto Radio
                     </p>
                     <button
                       type="button"
                       onClick={refreshUserInterestUpcoming}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/5 hover:bg-violet-500/20 text-neutral-300 hover:text-violet-200 text-[10px] font-semibold transition cursor-pointer"
-                      title="Refresh AI recommendations"
+                      className="nm-btn-glass inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/5 hover:bg-violet-500/20 text-neutral-300 hover:text-violet-200 text-[10px] font-semibold transition cursor-pointer"
+                      title="Refresh upcoming picks"
                     >
                       <RefreshCw className="w-3 h-3" />
                       <span>Refresh</span>

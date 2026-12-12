@@ -327,7 +327,7 @@ export const DownloadsView: React.FC = () => {
                     <button
                       type="button"
                       onClick={(e) => handleVerifyIntegrity(item, e)}
-                      className="px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-[11px] font-semibold text-emerald-300 cursor-pointer"
+                      className="nm-btn-glass px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-semibold text-emerald-300 cursor-pointer"
                       title="Recompute SHA-256 checksum on stored Blob"
                     >
                       Verify
@@ -336,7 +336,7 @@ export const DownloadsView: React.FC = () => {
 
                   <button
                     onClick={(e) => handleExportDisk(item, e)}
-                    className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs text-neutral-300 hover:text-white flex items-center gap-1.5 transition cursor-pointer"
+                    className="nm-btn-glass px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-neutral-300 hover:text-white flex items-center gap-1.5 transition cursor-pointer"
                     title="Export file to device storage"
                   >
                     <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />
@@ -350,8 +350,8 @@ export const DownloadsView: React.FC = () => {
                     }}
                     className={`p-2 rounded-xl transition flex items-center gap-1 text-xs font-semibold cursor-pointer ${
                       confirmDeleteId === item.id
-                        ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30 px-2.5'
-                        : 'hover:bg-rose-500/20 text-neutral-400 hover:text-rose-400'
+                        ? 'nm-btn-danger bg-rose-500/20 text-rose-300 border border-rose-500/30 px-2.5'
+                        : 'nm-btn-transport border border-white/8 hover:bg-rose-500/20 text-neutral-400 hover:text-rose-400'
                     }`}
                     title={confirmDeleteId === item.id ? 'Click again to confirm delete' : 'Delete from offline storage'}
                   >

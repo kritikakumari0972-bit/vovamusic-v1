@@ -112,13 +112,28 @@ export const SearchView: React.FC<SearchViewProps> = ({
       const data = await SearchEngine.searchComprehensive(q, controller.signal);
       setDetectedIntent(data.intent);
       setArtists(data.artists);
+      const primaryArtLow = (data.intent?.detectedPrimaryArtist?.name || data.artists?.[0]?.name || '').trim().toLowerCase();
       setAlbums(
-        (data.albums || []).filter(
-          (alb) =>
-            alb?.title &&
-            !isPlaylistOrCompilationAlbum(alb.title, alb.artist, undefined, q) &&
-            !isCompilationArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl)
-        )
+        (data.albums || []).filter((alb) => {
+          if (
+            !alb?.title ||
+            isPlaylistOrCompilationAlbum(alb.title, alb.artist, undefined, q) ||
+            isCompilationArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl)
+          ) {
+            return false;
+          }
+          const albTitleLow = alb.title.toLowerCase();
+          const albArtLow = (alb.artist || '').toLowerCase();
+          if (
+            primaryArtLow.length >= 4 &&
+            Number(alb.totalTracks || 1) <= 2 &&
+            albTitleLow.includes(primaryArtLow) &&
+            !albArtLow.includes(primaryArtLow)
+          ) {
+            return false;
+          }
+          return true;
+        })
       );
       setResults(data.tracks);
 
@@ -390,13 +405,34 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
       setDetectedIntent(nextIntent);
       setArtists(artistDetection.artists);
+      const primaryArtLow = (
+        artistDetection.primaryArtist?.name ||
+        artistDetection.artists?.[0]?.name ||
+        ''
+      )
+        .trim()
+        .toLowerCase();
       setAlbums(
-        (catalogData?.albums || []).filter(
-          (alb) =>
-            alb?.title &&
-            !isPlaylistOrCompilationAlbum(alb.title, alb.artist, undefined, q) &&
-            !isCompilationArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl)
-        )
+        (catalogData?.albums || []).filter((alb) => {
+          if (
+            !alb?.title ||
+            isPlaylistOrCompilationAlbum(alb.title, alb.artist, undefined, q) ||
+            isCompilationArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl)
+          ) {
+            return false;
+          }
+          const albTitleLow = alb.title.toLowerCase();
+          const albArtLow = (alb.artist || '').toLowerCase();
+          if (
+            primaryArtLow.length >= 4 &&
+            Number(alb.totalTracks || 1) <= 2 &&
+            albTitleLow.includes(primaryArtLow) &&
+            !albArtLow.includes(primaryArtLow)
+          ) {
+            return false;
+          }
+          return true;
+        })
       );
       setResults(finalTracks);
 
@@ -504,7 +540,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                   <button
                     key={item.label}
                     onClick={() => selectQuery(item.label)}
-                    className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/5 hover:border-violet-500/30 text-xs font-medium text-neutral-300 hover:text-white transition"
+                    className="nm-btn-glass flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 hover:border-violet-500/35 text-xs font-medium text-neutral-300 hover:text-white transition cursor-pointer"
                   >
                     <Icon className="w-3.5 h-3.5 text-violet-400" />
                     <span>{item.label}</span>
@@ -524,7 +560,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                 <button
                   key={cat.label}
                   onClick={() => selectQuery(cat.query)}
-                  className="px-3 py-1.5 rounded-xl bg-white/[0.03] hover:bg-violet-600/20 hover:border-violet-500/40 border border-white/5 text-xs text-neutral-300 hover:text-white transition"
+                  className="nm-btn-glass px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-violet-600/20 hover:border-violet-500/40 border border-white/10 text-xs text-neutral-300 hover:text-white transition cursor-pointer"
                 >
                   {cat.label}
                 </button>
@@ -540,16 +576,16 @@ export const SearchView: React.FC<SearchViewProps> = ({
           <div className="flex items-center gap-2 text-xs overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0">
             <button
               onClick={() => setActiveTab('all')}
-              className={`px-3.5 py-1.5 rounded-xl font-semibold transition shrink-0 ${
-                activeTab === 'all' ? 'bg-violet-600 text-white shadow-md' : 'text-neutral-400 hover:text-white bg-white/5'
+              className={`px-3.5 py-1.5 rounded-xl font-semibold transition shrink-0 cursor-pointer ${
+                activeTab === 'all' ? 'nm-keep-white nm-btn-accent bg-violet-600 text-white shadow-md' : 'nm-btn-glass text-neutral-300 hover:text-white bg-white/5 border border-white/10'
               }`}
             >
               All Results
             </button>
             <button
               onClick={() => setActiveTab('songs')}
-              className={`px-3.5 py-1.5 rounded-xl font-semibold transition shrink-0 ${
-                activeTab === 'songs' ? 'bg-violet-600 text-white shadow-md' : 'text-neutral-400 hover:text-white bg-white/5'
+              className={`px-3.5 py-1.5 rounded-xl font-semibold transition shrink-0 cursor-pointer ${
+                activeTab === 'songs' ? 'nm-keep-white nm-btn-accent bg-violet-600 text-white shadow-md' : 'nm-btn-glass text-neutral-300 hover:text-white bg-white/5 border border-white/10'
               }`}
             >
               Songs ({results.length})
@@ -557,8 +593,8 @@ export const SearchView: React.FC<SearchViewProps> = ({
             {albums.length > 0 && (
               <button
                 onClick={() => setActiveTab('albums')}
-                className={`px-3.5 py-1.5 rounded-xl font-semibold transition shrink-0 ${
-                  activeTab === 'albums' ? 'bg-violet-600 text-white shadow-md' : 'text-neutral-400 hover:text-white bg-white/5'
+                className={`px-3.5 py-1.5 rounded-xl font-semibold transition shrink-0 cursor-pointer ${
+                  activeTab === 'albums' ? 'nm-keep-white nm-btn-accent bg-violet-600 text-white shadow-md' : 'nm-btn-glass text-neutral-300 hover:text-white bg-white/5 border border-white/10'
                 }`}
               >
                 Albums ({albums.length})
@@ -567,8 +603,8 @@ export const SearchView: React.FC<SearchViewProps> = ({
             {artists.length > 0 && (
               <button
                 onClick={() => setActiveTab('artists')}
-                className={`px-3.5 py-1.5 rounded-xl font-semibold transition shrink-0 ${
-                  activeTab === 'artists' ? 'bg-violet-600 text-white shadow-md' : 'text-neutral-400 hover:text-white bg-white/5'
+                className={`px-3.5 py-1.5 rounded-xl font-semibold transition shrink-0 cursor-pointer ${
+                  activeTab === 'artists' ? 'nm-keep-white nm-btn-accent bg-violet-600 text-white shadow-md' : 'nm-btn-glass text-neutral-300 hover:text-white bg-white/5 border border-white/10'
                 }`}
               >
                 Artists ({artists.length})
@@ -693,7 +729,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                           detectedIntent?.isCategorySearch ? 'default' : 'search'
                         )
                       }
-                      className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white text-black font-bold text-xs shadow-lg hover:bg-neutral-200 transition hover:scale-105 active:scale-95"
+                      className="nm-btn-cta flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white text-black font-bold text-xs shadow-lg transition hover:scale-105 cursor-pointer"
                     >
                       <Play className="w-3.5 h-3.5 fill-black" />
                       <span>Play</span>
@@ -831,7 +867,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                       <button
                         type="button"
                         onClick={() => playTrack(queueForArtist[0], queueForArtist, 'search')}
-                        className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-neutral-200 text-black font-bold text-xs shadow-lg transition active:scale-95 whitespace-nowrap"
+                        className="nm-btn-cta flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-black font-bold text-xs shadow-lg transition whitespace-nowrap cursor-pointer"
                       >
                         <Play className="w-3.5 h-3.5 fill-black" />
                         <span>Play Top Songs</span>
@@ -840,7 +876,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenArtist && onOpenArtist(primaryArt.name)}
-                      className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 text-white font-semibold text-xs transition whitespace-nowrap"
+                      className="nm-btn-glass flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 text-white font-semibold text-xs transition whitespace-nowrap cursor-pointer"
                     >
                       <span>View Artist</span>
                       <ArrowRight className="w-3.5 h-3.5" />

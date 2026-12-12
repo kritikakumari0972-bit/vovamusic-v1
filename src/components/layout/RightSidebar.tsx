@@ -464,14 +464,15 @@ export const RightSidebar: React.FC = () => {
         </div>
 
         {/* Segmented Tabs */}
-        <div className="flex items-center p-1 rounded-xl bg-white/5 border border-white/10 mb-3">
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-white/5 border border-white/10 mb-3">
           {(['songs', 'albums', 'artists'] as const).map((tab) => (
             <button
               key={tab}
+              type="button"
               onClick={() => setActiveTab(tab)}
-              className={`flex-1 py-1.5 rounded-lg text-xs font-semibold capitalize transition whitespace-nowrap ${
+              className={`flex-1 py-1.5 rounded-lg text-xs font-semibold capitalize transition whitespace-nowrap cursor-pointer ${
                 activeTab === tab
-                  ? 'bg-white/15 text-white shadow-sm'
+                  ? 'nm-btn-glass bg-white/15 text-white shadow-sm'
                   : 'text-neutral-400 hover:text-white'
               }`}
             >

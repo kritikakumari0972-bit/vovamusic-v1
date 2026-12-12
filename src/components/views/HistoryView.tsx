@@ -64,10 +64,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onOpenArtist }) => {
           <button
             onClick={handleClearHistory}
             onMouseLeave={() => setConfirmClear(false)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
               confirmClear
-                ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
-                : 'bg-white/5 hover:bg-rose-500/20 text-neutral-400 hover:text-rose-400 border-white/5'
+                ? 'nm-btn-danger bg-rose-500/20 text-rose-300 border-rose-500/30'
+                : 'nm-btn-glass bg-white/5 hover:bg-rose-500/20 text-neutral-300 hover:text-rose-300 border-white/10'
             }`}
           >
             <Trash2 className="w-3.5 h-3.5" />

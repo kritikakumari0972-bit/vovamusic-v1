@@ -43,6 +43,7 @@ import {
 import { computeBlobSha256 } from '../storage/localLibraryService';
 import { LocalTrackRecord } from '../storage/indexedDbService';
 import { resolveApiUrl } from '../../utils/apiBase';
+import { fetchMediaBlobWithRangeSupport } from '../../utils/rangeDownload';
 import {
   TrackTransitionPhase,
   SONG_STARTING_TRANSITION_MS,
@@ -3170,27 +3171,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }));
 
     try {
-      const response = await fetch(downloadTargetUrl, { signal: abortController.signal });
-      const ct = (response.headers.get('content-type') || '').toLowerCase();
-      if (!response.ok || ct.includes('application/json') || ct.includes('text/html')) {
-        throw new Error(`Audio download failed (${response.status})`);
-      }
-
-      const contentLength = response.headers.get('content-length');
-      const totalBytes = contentLength ? parseInt(contentLength, 10) : chosenSource?.fileSizeBytes || 5000000;
-      let receivedBytes = 0;
-
-      if (!response.body) throw new Error('ReadableStream not supported');
-
-      const reader = response.body.getReader();
-      const chunks: Uint8Array[] = [];
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) {
-          chunks.push(value);
-          receivedBytes += value.length;
+      const expectedTotal = chosenSource?.fileSizeBytes || 5000000;
+      const { blob, mimeType } = await fetchMediaBlobWithRangeSupport({
+        url: downloadTargetUrl,
+        signal: abortController.signal,
+        fallbackTotalBytes: expectedTotal,
+        defaultMimeType: 'audio/mpeg',
+        onProgress: (receivedBytes, totalBytes) => {
           const percent = Math.min(99, Math.round((receivedBytes / Math.max(1, totalBytes)) * 100));
           setDownloadProgressMap((prev) => ({
             ...prev,
@@ -3202,11 +3189,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               status: 'downloading',
             },
           }));
-        }
-      }
-
-      const mimeType = ct.includes('audio/') ? ct.split(';')[0] : 'audio/mpeg';
-      const blob = new Blob(chunks as any, { type: mimeType });
+        },
+      });
       if (blob.size < 10000) throw new Error('Downloaded audio file was empty.');
 
       const sha256 = await computeBlobSha256(blob);

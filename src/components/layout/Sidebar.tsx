@@ -140,7 +140,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'favorites', label: 'Liked Songs', icon: Heart, count: favoritesCount },
     { id: 'playlists', label: 'Playlists', icon: ListMusic, count: playlists.length },
     { id: 'downloads', label: 'Downloads', icon: Download },
-    { id: 'assistant', label: 'AI Assistant', icon: Bot },
+    { id: 'assistant', label: 'Mix Studio', icon: Bot },
     { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   ];
 
@@ -174,7 +174,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   NovaMusic
                 </span>
                 <p className="text-[11px] bg-gradient-to-r from-cyan-400 to-violet-400 bg-clip-text text-transparent font-medium truncate">
-                  Music Beyond Limits ♫
+                  Studio Audio
                 </p>
               </div>
             )}
@@ -449,13 +449,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-neutral-300 transition"
+                className="nm-btn-glass px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-neutral-300 transition cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="nm-keep-white px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white shadow-md transition"
+                className="nm-keep-white nm-btn-accent px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white shadow-md transition cursor-pointer"
               >
                 Create Playlist
               </button>

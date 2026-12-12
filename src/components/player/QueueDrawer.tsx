@@ -528,13 +528,13 @@ export const QueueDrawer: React.FC = () => {
               )}
             </div>
 
-            {/* 3. Up Next: AI Smart Radio */}
+            {/* 3. Up Next: Auto Radio */}
             {userInterestUpcoming.length > 0 && (
               <div className="space-y-2 pt-3 border-t border-white/10">
                 <div className="flex items-center justify-between px-1">
                   <div className="flex items-center gap-1.5 text-[11px] font-bold text-violet-300">
                     <Sparkles className="w-3.5 h-3.5 text-violet-400" />
-                    <span>Up Next · AI Smart Radio</span>
+                    <span>Up Next · Auto Radio</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-[11px] font-mono tabular-nums text-neutral-500">
@@ -543,8 +543,8 @@ export const QueueDrawer: React.FC = () => {
                     <button
                       type="button"
                       onClick={refreshUserInterestUpcoming}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/5 hover:bg-violet-500/20 text-neutral-300 hover:text-violet-200 border border-white/10 text-[10px] font-semibold transition cursor-pointer"
-                      title="Refresh AI recommendations"
+                      className="nm-btn-glass inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/5 hover:bg-violet-500/20 text-neutral-300 hover:text-violet-200 border border-white/10 text-[10px] font-semibold transition cursor-pointer"
+                      title="Refresh upcoming picks"
                     >
                       <RefreshCw className="w-3 h-3" />
                       <span>Refresh</span>

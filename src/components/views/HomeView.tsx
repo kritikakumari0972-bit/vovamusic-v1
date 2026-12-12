@@ -15,54 +15,86 @@ import {
   TrendingUp,
   Disc3,
   Plus,
-  RefreshCw,
   Users,
+  Clock,
+  ListMusic,
+  DownloadCloud,
+  Maximize2,
 } from 'lucide-react';
-import { Track } from '../../types/music';
-import { usePlayer } from '../../services/player/playerContext';
+import { Playlist, Track } from '../../types/music';
+import { usePlayer, usePlayerTime } from '../../services/player/playerContext';
 import { dbService } from '../../services/storage/indexedDbService';
+import { loadPlaybackSession, SavedPlaybackSession } from '../../services/player/playbackMemory';
+import {
+  buildRecentSessionCards,
+  formatRelativeSessionTime,
+  formatSessionDuration,
+  HistorySessionEntry,
+  resolveActiveSessionDisplay,
+} from '../../services/player/sessionMetrics';
 import { ActiveNavTab } from '../layout/Sidebar';
-import { getTrackArtwork, generateDistinctiveArtworkUrl, getArtistAvatarUrl, normalizeArtworkUrl } from '../../utils/artworkHelper';
+import {
+  getTrackArtwork,
+  generateDistinctiveArtworkUrl,
+  getArtistAvatarUrl,
+  normalizeArtworkUrl,
+} from '../../utils/artworkHelper';
+import { useTrackBannerPalette } from '../../hooks/useTrackBannerPalette';
 import { MatchingEngine } from '../../services/api/matchingEngine';
 import { SearchOrchestrator } from '../../services/api/searchOrchestrator';
 import { SonicFetchingAnimation, SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
 
-import bannerVioletMainImg from '../../assets/images/anime_couple_violet_1795010896657.jpg';
-import bannerAnimeSkylineImg from '../../assets/images/anime_cute_cool_boy_1795336110533.jpg';
-import bannerAnimeMoonImg from '../../assets/images/anime_violet_muse_1795335769438.jpg';
+import animeCoupleVioletImg from '../../assets/images/anime_couple_violet_1795010896657.jpg';
+import animeBalconyGirlImg from '../../assets/images/anime_violet_hero_1795010613240.jpg';
+import animeMoonBoyImg from '../../assets/images/hero_anime_spotlight_1794733792852.jpg';
 
-const ANIME_HERO_BANNERS = [
+type HomeFilterTab = 'all' | 'national' | 'international' | 'moods';
+
+interface TopThoughtBanner {
+  id: string;
+  headlineTop: string;
+  headlineAccent: string;
+  thought: string;
+  image: string;
+  objectPosClass: string;
+}
+
+const TOP_THOUGHT_BANNERS: readonly TopThoughtBanner[] = [
   {
-    id: 'anime-violet-couple',
-    titleLine1: 'Feel the Music',
-    titleLine2: 'like never before',
-    image: bannerVioletMainImg,
-    objectPosClass: 'object-[76%_28%]',
+    id: 'shared-frequency',
+    headlineTop: 'Feel the music',
+    headlineAccent: 'like never before',
+    thought:
+      'Feel the music like never before — every note stays with you long after the song fades.',
+    image: animeCoupleVioletImg,
+    objectPosClass: 'object-[68%_22%] sm:object-[68%_center]',
   },
   {
-    id: 'anime-neon-skyline',
-    titleLine1: 'Lost in the Rhythm',
-    titleLine2: 'under neon skies',
-    image: bannerAnimeSkylineImg,
-    objectPosClass: 'object-[76%_22%]',
+    id: 'balcony-skyline',
+    headlineTop: 'City lights fade when',
+    headlineAccent: 'the right melody starts',
+    thought:
+      'Leave the noise behind and carry your favorite chorus into the night.',
+    image: animeBalconyGirlImg,
+    objectPosClass: 'object-[66%_22%] sm:object-[66%_center]',
   },
   {
-    id: 'anime-moonlight-headphones',
-    titleLine1: 'Midnight Melodies',
-    titleLine2: 'under moonlight',
-    image: bannerAnimeMoonImg,
-    objectPosClass: 'object-[76%_22%]',
+    id: 'moonlit-pulse',
+    headlineTop: 'Under quiet moonlight,',
+    headlineAccent: 'every beat feels closer',
+    thought:
+      'Great music finds the part of you that needed peace all along.',
+    image: animeMoonBoyImg,
+    objectPosClass: 'object-[70%_20%] sm:object-[70%_center]',
   },
-] as const;
+];
 
 interface HomeViewProps {
   onNavigate: (tab: ActiveNavTab) => void;
   onOpenArtist: (artistName: string) => void;
   onOpenAlbum: (albumTitle: string) => void;
-  onOpenPlaylist?: (playlist: any) => void;
+  onOpenPlaylist?: (playlist: Playlist) => void;
 }
-
-type HomeFilterTab = 'all' | 'national' | 'international' | 'moods';
 
 interface HomeFeaturedArtist {
   id: string;
@@ -89,14 +121,193 @@ function formatDuration(secs?: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
-function formatDailyLabel(dateKey?: string): string {
-  if (!dateKey) return 'Today';
-  const parsed = new Date(`${dateKey}T12:00:00Z`);
-  if (isNaN(parsed.getTime())) return 'Today';
-  return parsed.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-  });
+function formatStorageSize(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 MB';
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+  return `${mb < 1 && mb > 0 ? mb.toFixed(1) : Math.round(mb)} MB`;
+}
+
+interface HomeActiveSessionCardProps {
+  savedSession: SavedPlaybackSession | null;
+  fallbackQueue: Track[];
+  onOpenArtist: (artistName: string) => void;
+}
+
+const HomeActiveSessionCard: React.FC<HomeActiveSessionCardProps> = React.memo(({
+  savedSession,
+  fallbackQueue,
+  onOpenArtist,
+}) => {
+  const {
+    currentTrack,
+    isPlaying,
+    isBuffering,
+    togglePlayPause,
+    playTrack,
+    setShowFullPlayer,
+  } = usePlayer();
+  const { currentTime, duration } = usePlayerTime();
+  const [imgError, setImgError] = useState(false);
+
+  const activeSession = useMemo(
+    () =>
+      resolveActiveSessionDisplay({
+        currentTrack,
+        liveTimeSeconds: currentTime,
+        liveDurationSeconds: duration,
+        savedSession,
+      }),
+    [currentTrack, currentTime, duration, savedSession]
+  );
+
+  useEffect(() => {
+    setImgError(false);
+  }, [activeSession?.track.id, activeSession?.track.artworkUrl]);
+
+  const palette = useTrackBannerPalette(activeSession?.track ?? null, imgError);
+
+  if (!activeSession) {
+    return null;
+  }
+
+  const { track, positionSeconds, durationSeconds, progressPercent, isLive, savedAt } = activeSession;
+  const artworkSrc = imgError
+    ? generateDistinctiveArtworkUrl(track.title, track.artist)
+    : getTrackArtwork(track);
+  const isTrackCurrentlyLoaded = Boolean(
+    currentTrack && (currentTrack.id === track.id || MatchingEngine.isSameRecording(currentTrack, track))
+  );
+  const showPauseIcon = isTrackCurrentlyLoaded && isPlaying;
+  const showBuffering = isTrackCurrentlyLoaded && isBuffering;
+
+  const handlePrimarySessionAction = () => {
+    if (isTrackCurrentlyLoaded) {
+      togglePlayPause();
+    } else {
+      playTrack(track, fallbackQueue.length > 0 ? fallbackQueue : [track]);
+    }
+  };
+
+  return (
+    <div
+      data-testid="home-active-session-card"
+      className="nm-card-tactile relative overflow-hidden rounded-2xl border border-[var(--nm-border-strong)] bg-[var(--nm-surface-card)] p-4 sm:p-5 flex flex-col justify-between gap-4"
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-45"
+        style={{
+          background: `radial-gradient(ellipse at 12% 15%, ${palette.glowSoft}, transparent 58%), radial-gradient(ellipse at 92% 95%, ${palette.glowSoft}, transparent 60%)`,
+        }}
+      />
+
+      <div className="relative z-10 flex items-center justify-between gap-2">
+        <span className="text-xs font-bold tracking-tight text-cyan-300">
+          {isLive ? (isPlaying ? 'Now Playing' : 'Paused Session') : 'Resume Session'}
+        </span>
+        <span className="text-[11px] font-mono tabular-nums text-neutral-400">
+          {savedAt ? formatRelativeSessionTime(savedAt) : formatSessionDuration(durationSeconds)}
+        </span>
+      </div>
+
+      <div className="relative z-10 flex items-center gap-3.5 min-w-0">
+        <button
+          type="button"
+          onClick={() => (isTrackCurrentlyLoaded ? setShowFullPlayer(true) : handlePrimarySessionAction())}
+          className="nm-keep-dark relative w-16 h-16 sm:w-18 sm:h-18 rounded-xl overflow-hidden bg-neutral-900 border border-white/15 shrink-0 shadow-lg cursor-pointer group"
+          title="Open in Full Player"
+        >
+          <img
+            src={artworkSrc}
+            alt={track.title}
+            referrerPolicy="no-referrer"
+            onError={() => setImgError(true)}
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+          />
+          {showPlayingBadge(showPauseIcon, showBuffering)}
+        </button>
+
+        <div className="min-w-0 flex-1 space-y-1">
+          <h3
+            className="text-base sm:text-lg font-extrabold text-white truncate font-['Plus_Jakarta_Sans']"
+            title={track.title}
+          >
+            {track.title}
+          </h3>
+          <button
+            type="button"
+            onClick={() => onOpenArtist(track.artist.split(',')[0].trim())}
+            className="text-xs text-neutral-300 hover:text-white truncate block text-left transition cursor-pointer"
+          >
+            {track.artist}
+          </button>
+
+          {/* Session Timestamp Progress */}
+          <div className="pt-1.5 space-y-1">
+            <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+              <div
+                className="h-full rounded-full transition-[width] duration-200"
+                style={{
+                  width: `${progressPercent}%`,
+                  background: `linear-gradient(90deg, ${palette.primary}, ${palette.secondary})`,
+                }}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-neutral-400">
+              <span>{formatSessionDuration(positionSeconds)}</span>
+              <span>{formatSessionDuration(durationSeconds)}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="relative z-10 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={handlePrimarySessionAction}
+          className="nm-btn-cta inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] text-xs font-bold cursor-pointer"
+        >
+          {showBuffering ? (
+            <SonicBufferingIndicator size="xs" variant="light" label={`Loading ${track.title}`} />
+          ) : showPauseIcon ? (
+            <Pause className="w-3.5 h-3.5 fill-current" />
+          ) : (
+            <Play className="w-3.5 h-3.5 fill-current" />
+          )}
+          <span>{showPauseIcon ? 'Pause' : isLive ? 'Resume' : 'Resume Track'}</span>
+        </button>
+
+        {isTrackCurrentlyLoaded && (
+          <button
+            type="button"
+            onClick={() => setShowFullPlayer(true)}
+            className="nm-btn-glass inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/12 text-xs font-semibold text-neutral-200 cursor-pointer"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+            <span>Expand</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+});
+
+function showPlayingBadge(isPlaying: boolean, isBuffering: boolean) {
+  if (!isPlaying && !isBuffering) return null;
+  return (
+    <div className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/80 border border-white/10">
+      {isBuffering ? (
+        <SonicBufferingIndicator size="xs" variant="dark" label="Buffering" />
+      ) : (
+        <div className="h-2.5 flex items-end gap-0.5">
+          <span className="w-0.5 h-full bg-cyan-400 rounded-full eq-bar-1" />
+          <span className="w-0.5 h-full bg-cyan-400 rounded-full eq-bar-2" />
+          <span className="w-0.5 h-full bg-violet-400 rounded-full eq-bar-3" />
+        </div>
+      )}
+    </div>
+  );
 }
 
 interface HomeTrackCardProps {
@@ -171,14 +382,13 @@ const HomeTrackCard: React.FC<HomeTrackCardProps> = React.memo(({
   return (
     <div
       onClick={() => (isCurrent ? togglePlayPause() : playTrack(track, queue))}
-      className={`group relative rounded-2xl border p-2.5 transition-all duration-200 cursor-pointer hover:-translate-y-0.5 ${
+      className={`nm-card-tactile group relative rounded-xl sm:rounded-2xl border p-2 sm:p-2.5 transition-all duration-200 cursor-pointer hover:-translate-y-0.5 ${
         isCurrent
-          ? 'border-cyan-400/60 bg-[var(--nm-surface-card-active)] shadow-lg'
+          ? 'border-cyan-400/60 bg-[var(--nm-surface-card-active)]'
           : `bg-[var(--nm-surface-card)] border-[var(--nm-border)] hover:bg-[var(--nm-surface-card-hover)] ${accentBorderClass}`
       }`}
     >
-      {/* Square Cover Artwork */}
-      <div className="nm-keep-dark relative aspect-square w-full rounded-xl overflow-hidden mb-2.5 bg-neutral-900">
+      <div className="nm-keep-dark relative aspect-square w-full rounded-lg sm:rounded-xl overflow-hidden mb-2 sm:mb-2.5 bg-neutral-900">
         <img
           src={artworkSrc}
           alt={track.title}
@@ -188,28 +398,28 @@ const HomeTrackCard: React.FC<HomeTrackCardProps> = React.memo(({
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
         />
 
-        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent opacity-80 group-hover:opacity-90 transition-opacity" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-transparent opacity-80 group-hover:opacity-95 transition-opacity" />
 
         <button
           type="button"
           onClick={handleToggleFavorite}
           aria-label={isFav ? `Remove ${track.title} from favorites` : `Save ${track.title} to favorites`}
           title={isFav ? 'Remove from Liked Songs' : 'Save to Liked Songs'}
-          className={`absolute top-2 right-2 w-8 h-8 rounded-full flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
+          className={`nm-btn-transport absolute top-1.5 right-1.5 sm:top-2 sm:right-2 w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center border border-white/15 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 cursor-pointer ${
             isFav
-              ? 'bg-black/75 text-rose-500 opacity-100 scale-100'
-              : 'bg-black/65 text-white/85 hover:text-rose-400 hover:bg-black/80 opacity-90 sm:opacity-0 sm:group-hover:opacity-100'
+              ? 'bg-black/80 text-rose-500 opacity-100'
+              : 'bg-black/65 text-white/85 hover:text-rose-400 opacity-90 sm:opacity-0 sm:group-hover:opacity-100'
           }`}
         >
-          <Heart className={`w-4 h-4 ${isFav ? 'fill-rose-500' : ''}`} />
+          <Heart className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${isFav ? 'fill-rose-500' : ''}`} />
         </button>
 
         {(isThisPlaying || isThisBuffering) && (
-          <div className="absolute top-2 left-2 h-6 flex items-center bg-black/80 px-2 rounded-md">
+          <div className="absolute top-1.5 left-1.5 sm:top-2 sm:left-2 h-5 sm:h-6 flex items-center bg-black/80 px-1.5 sm:px-2 rounded-md border border-white/10">
             {isThisBuffering ? (
               <SonicBufferingIndicator size="xs" variant="dark" label={`Loading ${track.title}`} />
             ) : (
-              <div className="h-3.5 flex items-end gap-0.5">
+              <div className="h-3 sm:h-3.5 flex items-end gap-0.5">
                 <span className="w-1 h-full bg-cyan-400 rounded-full eq-bar-1" />
                 <span className="w-1 h-full bg-cyan-400 rounded-full eq-bar-2" />
                 <span className="w-1 h-full bg-cyan-400 rounded-full eq-bar-3" />
@@ -229,26 +439,31 @@ const HomeTrackCard: React.FC<HomeTrackCardProps> = React.memo(({
               playTrack(track, queue);
             }
           }}
-          aria-label={isThisBuffering ? `Loading ${track.title}` : isThisPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
-          className={`absolute bottom-2 right-2 w-9 h-9 rounded-full flex items-center justify-center shadow-lg transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
+          aria-label={
+            isThisBuffering
+              ? `Loading ${track.title}`
+              : isThisPlaying
+              ? `Pause ${track.title}`
+              : `Play ${track.title}`
+          }
+          className={`absolute bottom-1.5 right-1.5 sm:bottom-2 sm:right-2 w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
             isThisBuffering || isThisPlaying
               ? 'nm-btn-accent bg-cyan-400 text-black opacity-100 scale-100'
-              : 'nm-btn-cta bg-white text-black opacity-90 group-hover:opacity-100 group-hover:scale-105 active:scale-95'
+              : 'nm-btn-cta bg-white text-black opacity-95 group-hover:opacity-100 group-hover:scale-105'
           }`}
         >
           {isThisBuffering ? (
             <SonicBufferingIndicator size="xs" variant="light" label={`Loading ${track.title}`} />
           ) : isThisPlaying ? (
-            <Pause className="w-4 h-4 fill-black" />
+            <Pause className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-black" />
           ) : (
-            <Play className="w-4 h-4 fill-black translate-x-0.5" />
+            <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-black translate-x-0.5" />
           )}
         </button>
       </div>
 
-      {/* Metadata */}
       <h4
-        className={`font-semibold text-[13px] truncate font-['Plus_Jakarta_Sans'] leading-snug ${
+        className={`font-semibold text-xs sm:text-[13px] truncate font-['Plus_Jakarta_Sans'] leading-snug ${
           isCurrent ? 'text-cyan-300' : 'text-white'
         }`}
         title={track.title}
@@ -256,14 +471,14 @@ const HomeTrackCard: React.FC<HomeTrackCardProps> = React.memo(({
         {track.title}
       </h4>
 
-      <div className="flex items-center justify-between gap-2 mt-0.5">
+      <div className="flex items-center justify-between gap-1.5 sm:gap-2 mt-0.5">
         <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
             onOpenArtist(track.artist.split(',')[0].trim());
           }}
-          className="text-[11px] text-neutral-400 hover:text-white truncate text-left transition"
+          className="text-[11px] text-neutral-400 hover:text-white truncate text-left transition cursor-pointer"
           title={track.artist}
         >
           {track.artist}
@@ -284,7 +499,6 @@ interface CategorySectionProps {
   icon: React.ReactNode;
   tracks: Track[];
   accentBorderClass?: string;
-  onSeeAll: () => void;
   onOpenArtist: (artistName: string) => void;
   onLoadMore: (categoryKey: string) => Promise<void>;
   isLoadingMore: boolean;
@@ -298,7 +512,6 @@ const CategorySection: React.FC<CategorySectionProps> = ({
   icon,
   tracks,
   accentBorderClass,
-  onSeeAll,
   onOpenArtist,
   onLoadMore,
   isLoadingMore,
@@ -307,21 +520,16 @@ const CategorySection: React.FC<CategorySectionProps> = ({
   if (!tracks || tracks.length === 0) return null;
 
   return (
-    <section id={sectionId} className="space-y-3.5 scroll-mt-6">
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2.5 min-w-0">
+    <section id={sectionId} className="space-y-2.5 sm:space-y-3.5 scroll-mt-6">
+      <div className="flex items-center justify-between gap-2 sm:gap-4">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
           <div className="shrink-0">{icon}</div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm sm:text-base font-bold text-white tracking-tight font-['Plus_Jakarta_Sans'] truncate">
-                {title}
-              </h3>
-              <span className="text-[11px] font-mono tabular-nums text-neutral-500 shrink-0">
-                · {tracks.length}
-              </span>
-            </div>
+            <h3 className="text-[13px] sm:text-base font-bold text-white tracking-tight font-['Plus_Jakarta_Sans'] truncate">
+              {title}
+            </h3>
             {subtitle && (
-              <p className="text-[11px] text-neutral-400 truncate mt-0.5">{subtitle}</p>
+              <p className="hidden sm:block text-[11px] text-neutral-400 truncate mt-0.5">{subtitle}</p>
             )}
           </div>
         </div>
@@ -329,22 +537,8 @@ const CategorySection: React.FC<CategorySectionProps> = ({
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => onLoadMore(categoryKey)}
-            disabled={isLoadingMore}
-            className="nm-btn-glass inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 text-[11px] font-semibold text-neutral-200 whitespace-nowrap disabled:opacity-50 cursor-pointer"
-          >
-            {isLoadingMore ? (
-              <SonicBufferingIndicator size="xs" variant="dark" label="Loading more songs" />
-            ) : (
-              <Plus className="w-3 h-3" />
-            )}
-            <span>More Songs</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => playTrack(tracks[0], tracks)}
-            className="nm-btn-glass hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/10 text-[11px] font-semibold text-neutral-200 whitespace-nowrap cursor-pointer"
+            className="nm-btn-glass inline-flex items-center gap-1 sm:gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg border border-white/10 text-[11px] font-semibold text-neutral-200 whitespace-nowrap cursor-pointer"
           >
             <Play className="w-3 h-3 fill-current" />
             <span>Play All</span>
@@ -352,16 +546,22 @@ const CategorySection: React.FC<CategorySectionProps> = ({
 
           <button
             type="button"
-            onClick={onSeeAll}
-            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold text-neutral-400 hover:text-white transition whitespace-nowrap"
+            onClick={() => onLoadMore(categoryKey)}
+            disabled={isLoadingMore}
+            className="nm-btn-glass inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-lg border border-white/10 text-[11px] font-semibold text-neutral-200 whitespace-nowrap disabled:opacity-50 cursor-pointer"
           >
-            <span>Explore</span>
-            <ChevronRight className="w-3.5 h-3.5" />
+            {isLoadingMore ? (
+              <SonicBufferingIndicator size="xs" variant="dark" label="Loading more songs" />
+            ) : (
+              <Plus className="w-3 h-3" />
+            )}
+            <span className="hidden sm:inline">More Songs</span>
+            <span className="sm:hidden">More</span>
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
         {tracks.map((track, idx) => (
           <HomeTrackCard
             key={`${track.id}-${idx}`}
@@ -379,27 +579,35 @@ const CategorySection: React.FC<CategorySectionProps> = ({
 export const HomeView: React.FC<HomeViewProps> = ({
   onNavigate,
   onOpenArtist,
+  onOpenPlaylist,
 }) => {
+  const { currentTrack, isPlaying, playTrack, togglePlayPause } = usePlayer();
+
   const [activeFilter, setActiveFilter] = useState<HomeFilterTab>('all');
   const [isLoading, setIsLoading] = useState(true);
-  const [isRefreshingFeed, setIsRefreshingFeed] = useState(false);
-  const [dailyDate, setDailyDate] = useState<string>('');
   const [loadingCategoryMap, setLoadingCategoryMap] = useState<Record<string, boolean>>({});
   const [categoryPageMap, setCategoryPageMap] = useState<Record<string, number>>({});
 
   const [trendingTracks, setTrendingTracks] = useState<Track[]>([]);
   const [featuredArtists, setFeaturedArtists] = useState<HomeFeaturedArtist[]>([]);
-  const [hydratedPortraits, setHydratedPortraits] = useState<Record<string, { imageUrl: string; fanCount?: number }>>({});
+  const [hydratedPortraits, setHydratedPortraits] = useState<
+    Record<string, { imageUrl: string; fanCount?: number }>
+  >({});
   const attemptedPortraitsRef = useRef<Set<string>>(new Set());
   const [showAllHomeArtists, setShowAllHomeArtists] = useState(false);
   const [activeBannerIdx, setActiveBannerIdx] = useState(0);
 
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setActiveBannerIdx((prev) => (prev + 1) % ANIME_HERO_BANNERS.length);
-    }, 7500);
-    return () => clearInterval(timer);
-  }, []);
+  // Real Listening Sessions & Library Vault state
+  const [savedSession, setSavedSession] = useState<SavedPlaybackSession | null>(() =>
+    loadPlaybackSession()
+  );
+  const [historyItems, setHistoryItems] = useState<HistorySessionEntry[]>([]);
+  const [favoritesCount, setFavoritesCount] = useState(0);
+  const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const [downloadsSummary, setDownloadsSummary] = useState<{ count: number; totalBytes: number }>({
+    count: 0,
+    totalBytes: 0,
+  });
 
   // National categories
   const [nationalBolly, setNationalBolly] = useState<Track[]>([]);
@@ -419,9 +627,55 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [internationalRock, setInternationalRock] = useState<Track[]>([]);
   const [internationalElectronic, setInternationalElectronic] = useState<Track[]>([]);
 
+  const slideCount = TOP_THOUGHT_BANNERS.length;
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setActiveBannerIdx((prev) => (prev + 1) % slideCount);
+    }, 7500);
+    return () => clearInterval(timer);
+  }, [slideCount]);
+
+  const syncSessionsAndVault = useCallback(async () => {
+    try {
+      setSavedSession(loadPlaybackSession());
+      const [hist, favs, pls, dls] = await Promise.all([
+        dbService.getHistory(24),
+        dbService.getFavorites(),
+        dbService.getPlaylists(),
+        dbService.getDownloads(),
+      ]);
+      setHistoryItems(hist);
+      setFavoritesCount(favs.length);
+      setPlaylists([...pls].sort((a, b) => b.updatedAt - a.updatedAt));
+      setDownloadsSummary({
+        count: dls.length,
+        totalBytes: dls.reduce((acc, item) => acc + (item.fileSizeBytes || 0), 0),
+      });
+    } catch {
+      // keep existing local state
+    }
+  }, []);
+
+  useEffect(() => {
+    syncSessionsAndVault();
+    const handleSync = () => {
+      syncSessionsAndVault();
+    };
+    window.addEventListener('novamusic:history-changed', handleSync);
+    window.addEventListener('novamusic:favorites-changed', handleSync);
+    window.addEventListener('novamusic:playlists-changed', handleSync);
+    window.addEventListener('novamusic:downloads-changed', handleSync);
+    return () => {
+      window.removeEventListener('novamusic:history-changed', handleSync);
+      window.removeEventListener('novamusic:favorites-changed', handleSync);
+      window.removeEventListener('novamusic:playlists-changed', handleSync);
+      window.removeEventListener('novamusic:downloads-changed', handleSync);
+    };
+  }, [syncSessionsAndVault]);
+
   const applyFeedPayload = useCallback((data: any) => {
     if (!data) return;
-    if (typeof data.dailyDate === 'string') setDailyDate(data.dailyDate);
     if (Array.isArray(data.trending)) setTrendingTracks(data.trending);
     if (Array.isArray(data.featuredArtists)) setFeaturedArtists(data.featuredArtists);
     if (data.national) {
@@ -438,9 +692,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
       if (Array.isArray(data.international.romantic)) setInternationalRomantic(data.international.romantic);
       if (Array.isArray(data.international.relax)) setInternationalRelax(data.international.relax);
       if (Array.isArray(data.international.sad)) setInternationalSad(data.international.sad);
-      if (Array.isArray(data.international.motivational)) setInternationalMotivational(data.international.motivational);
+      if (Array.isArray(data.international.motivational)) {
+        setInternationalMotivational(data.international.motivational);
+      }
       if (Array.isArray(data.international.rock)) setInternationalRock(data.international.rock);
-      if (Array.isArray(data.international.electronic)) setInternationalElectronic(data.international.electronic);
+      if (Array.isArray(data.international.electronic)) {
+        setInternationalElectronic(data.international.electronic);
+      }
     }
   }, []);
 
@@ -460,26 +718,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
       isMounted = false;
     };
   }, [applyFeedPayload]);
-
-  const handleRefreshDailyFeed = async () => {
-    if (isRefreshingFeed) return;
-    setIsRefreshingFeed(true);
-    try {
-      const res = await fetch('/api/home/feed?refresh=1');
-      if (res.ok) {
-        const data = await res.json();
-        applyFeedPayload(data);
-        setCategoryPageMap({});
-        window.dispatchEvent(
-          new CustomEvent('novamusic:user-choice', { detail: { choice: 'refresh-mix' } })
-        );
-      }
-    } catch {
-      // keep existing feed
-    } finally {
-      setIsRefreshingFeed(false);
-    }
-  };
 
   const mergeUniqueAppend = (existing: Track[], incoming: Track[]): Track[] => {
     const seenIds = new Set(existing.map((t) => t.id));
@@ -536,22 +774,95 @@ export const HomeView: React.FC<HomeViewProps> = ({
           setCategoryPageMap((prev) => ({ ...prev, [categoryKey]: nextPage }));
         }
       }
-    } catch {}
-    finally {
+    } catch {
+      // ignore fetch error
+    } finally {
       setLoadingCategoryMap((prev) => ({ ...prev, [categoryKey]: false }));
     }
   };
 
-  const mainVioletBanner = ANIME_HERO_BANNERS[activeBannerIdx % ANIME_HERO_BANNERS.length];
+  const activeBanner = TOP_THOUGHT_BANNERS[activeBannerIdx % TOP_THOUGHT_BANNERS.length];
 
   const showNational = activeFilter === 'all' || activeFilter === 'national';
   const showInternational = activeFilter === 'all' || activeFilter === 'international';
   const showMoods = activeFilter === 'all' || activeFilter === 'moods';
 
+  const activeFilterQueue = useMemo(() => {
+    if (activeFilter === 'national') {
+      return [
+        ...nationalBolly,
+        ...nationalPunjabi,
+        ...nationalHaryanvi,
+        ...nationalRegional,
+        ...nationalDevotional,
+      ];
+    }
+    if (activeFilter === 'international') {
+      return [
+        ...internationalGlobal,
+        ...internationalPop,
+        ...internationalRock,
+        ...internationalElectronic,
+      ];
+    }
+    if (activeFilter === 'moods') {
+      return [
+        ...internationalPhonk,
+        ...internationalRomantic,
+        ...internationalRelax,
+        ...internationalSad,
+        ...internationalMotivational,
+      ];
+    }
+    return [
+      ...trendingTracks,
+      ...nationalBolly.slice(0, 6),
+      ...internationalGlobal.slice(0, 6),
+      ...internationalPhonk.slice(0, 4),
+    ];
+  }, [
+    activeFilter,
+    trendingTracks,
+    nationalBolly,
+    nationalPunjabi,
+    nationalHaryanvi,
+    nationalRegional,
+    nationalDevotional,
+    internationalGlobal,
+    internationalPop,
+    internationalRock,
+    internationalElectronic,
+    internationalPhonk,
+    internationalRomantic,
+    internationalRelax,
+    internationalSad,
+    internationalMotivational,
+  ]);
+
+  const recentSessionCards = useMemo(
+    () =>
+      buildRecentSessionCards(
+        historyItems,
+        currentTrack?.id || savedSession?.track?.id || null,
+        4
+      ),
+    [historyItems, currentTrack?.id, savedSession?.track?.id]
+  );
+
+  const recentSessionQueue = useMemo(
+    () => recentSessionCards.map((entry) => entry.track),
+    [recentSessionCards]
+  );
+
+  const hasSessionActivity = Boolean(
+    currentTrack?.id || savedSession?.track?.id || recentSessionCards.length > 0
+  );
+
   const homeArtists = useMemo(() => {
     const LABEL_IGNORE =
       /^(?:various artists?|t[\s-]?series|zee music|sony music|saregama|tips|yrf|speed records|soundtrack|unknown artist|official artist|shemaroo|btunes|set india|malik al|music video|jab we met|blackmail|adhm|sadak 2|rockstar|aashiqui 2|brahmastra|kabir singh)$/i;
-    const LABEL_SUB_IGNORE = /\b(?:records|entertainment|productions?|films|creations?|music company|official video|music video)\b/i;
+    const LABEL_SUB_IGNORE =
+      /\b(?:records|entertainment|productions?|films|creations?|music company|official video|music video)\b/i;
     const byKey = new Map<string, HomeFeaturedArtist>();
 
     for (const art of featuredArtists) {
@@ -574,8 +885,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
       region: 'national' | 'international' | 'moods'
     ) => {
       for (const t of tracks) {
-        const names = SearchOrchestrator.splitArtistCredits(t.artist)
-          .filter((s) => s.length >= 2 && s.length <= 40 && !LABEL_IGNORE.test(s) && !LABEL_SUB_IGNORE.test(s));
+        const names = SearchOrchestrator.splitArtistCredits(t.artist).filter(
+          (s) => s.length >= 2 && s.length <= 40 && !LABEL_IGNORE.test(s) && !LABEL_SUB_IGNORE.test(s)
+        );
         for (const n of names) {
           const k = n.toLowerCase().replace(/[^a-z0-9]/g, '');
           if (!k || byKey.has(k)) continue;
@@ -633,7 +945,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const displayedHomeArtists = showAllHomeArtists ? homeArtists.slice(0, 18) : homeArtists.slice(0, 12);
 
-  // Batch-hydrate any visible Home artists missing verified portraits via 4-source waterfall endpoint
   useEffect(() => {
     const missing = homeArtists
       .slice(0, 18)
@@ -675,201 +986,374 @@ export const HomeView: React.FC<HomeViewProps> = ({
     };
   }, [homeArtists]);
 
-  const scrollToSection = (id: string) => {
-    const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  };
+  const latestPlaylist = playlists[0] || null;
 
   return (
-    <div className="space-y-8 pb-28 md:pb-24 select-none">
-      {/* 1. Smooth Anime Dark Violet Hero Banner */}
-      <section aria-label="Featured spotlight banner">
+    <div className="space-y-5 sm:space-y-8 pb-32 md:pb-24 select-none">
+      {/* 1. Restored 3 Anime Night Spotlight Banners with Musical Thoughts */}
+      <section aria-label="Featured listening banners">
         <div
-          className="nm-keep-dark relative rounded-3xl overflow-hidden min-h-[290px] sm:min-h-[340px] lg:min-h-[375px] border border-violet-400/25 shadow-2xl flex items-center p-7 sm:p-10 lg:p-12"
+          className="nm-keep-dark relative rounded-2xl sm:rounded-3xl overflow-hidden flex flex-col sm:flex-row sm:items-center sm:min-h-[300px] lg:min-h-[330px] border border-white/15 shadow-2xl bg-[#060510]"
           style={{ backgroundColor: 'var(--nm-hero-bg)' }}
         >
-          {/* Smooth GPU-Only Crossfading Anime Backdrops (Rotates every 7.5s) */}
-          {ANIME_HERO_BANNERS.map((banner, idx) => (
-            <img
-              key={banner.id}
-              src={banner.image}
-              alt={`${banner.titleLine1} ${banner.titleLine2}`}
-              referrerPolicy="no-referrer"
-              decoding="async"
-              className={`absolute inset-0 w-full h-full object-cover ${banner.objectPosClass} transition-opacity duration-1000 ease-in-out ${
-                idx === activeBannerIdx
-                  ? 'opacity-100 banner-ken-burns-drift'
-                  : 'opacity-0 pointer-events-none'
-              }`}
+          {/* Phone: unobstructed top 16:9-proportioned anime stage; Desktop: full-bleed background */}
+          <div className="relative w-full h-[185px] shrink-0 overflow-hidden sm:absolute sm:inset-0 sm:h-full">
+            {TOP_THOUGHT_BANNERS.map((banner, idx) => (
+              <img
+                key={banner.id}
+                src={banner.image}
+                alt={`${banner.headlineTop} ${banner.headlineAccent}`}
+                referrerPolicy="no-referrer"
+                decoding="async"
+                className={`absolute inset-0 w-full h-full object-cover ${banner.objectPosClass} transition-opacity duration-1000 ease-in-out ${
+                  idx === activeBannerIdx % TOP_THOUGHT_BANNERS.length
+                    ? 'opacity-100 banner-ken-burns-drift'
+                    : 'opacity-0 pointer-events-none'
+                }`}
+              />
+            ))}
+
+            {/* Soft feather transition into the lower mobile caption strip */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-14 sm:hidden"
+              style={{
+                background:
+                  'linear-gradient(0deg, #060510 0%, rgba(6, 5, 16, 0.45) 55%, transparent 100%)',
+              }}
             />
-          ))}
+          </div>
 
-          {/* Static Lightweight Ambient Plate Glow */}
+          {/* Atmospheric Violet Aurora & Light Beam (desktop full-bleed backdrop) */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0"
-            style={{
-              background:
-                'radial-gradient(ellipse at 24% 30%, var(--nm-accent-glow), transparent 58%), radial-gradient(ellipse at 82% 24%, var(--nm-secondary-glow), transparent 55%)',
-              opacity: 0.55,
-            }}
-          />
-
-          {/* Clean Directional Contrast Scrim (No backdrop-filter recomputation lag) */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0"
-            style={{
-              background:
-                'linear-gradient(90deg, var(--nm-hero-scrim-start) 0%, var(--nm-hero-scrim-mid) 48%, transparent 100%)',
-            }}
+            className="pointer-events-none hidden sm:block absolute -top-24 -left-24 w-96 h-96 rounded-full bg-violet-600/25 blur-3xl banner-aurora-violet"
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-36"
+            className="pointer-events-none hidden sm:block absolute -bottom-24 left-1/3 w-80 h-80 rounded-full bg-cyan-500/15 blur-3xl banner-light-beam"
+          />
+
+          {/* Desktop Directional Contrast Scrim (hidden on phones so banner art remains completely visible) */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none hidden sm:block absolute inset-0"
             style={{
               background:
-                'linear-gradient(0deg, var(--nm-hero-scrim-start) 0%, var(--nm-hero-scrim-mid) 55%, transparent 100%)',
+                'linear-gradient(92deg, rgba(6, 5, 16, 0.92) 0%, rgba(10, 7, 24, 0.72) 48%, rgba(6, 7, 15, 0.18) 100%)',
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none hidden sm:block absolute inset-x-0 bottom-0 h-32"
+            style={{
+              background:
+                'linear-gradient(0deg, rgba(6, 5, 16, 0.9) 0%, rgba(6, 5, 16, 0.42) 55%, transparent 100%)',
             }}
           />
 
-          <div className="relative z-10 w-full min-h-[210px] sm:min-h-[245px] lg:min-h-[270px] flex flex-col justify-between gap-6">
-            <div className="max-w-xl flex-1 flex flex-col justify-between gap-5">
-              <div className="my-auto space-y-3.5 py-2">
-                <h1 className="text-3xl sm:text-4xl lg:text-[48px] font-extrabold tracking-[-0.03em] text-white leading-[1.06] font-['Plus_Jakarta_Sans'] [text-wrap:balance]">
-                  {mainVioletBanner.titleLine1}
-                  <br />
-                  <span className="font-editorial-serif italic font-semibold tracking-[-0.015em] text-violet-200 drop-shadow-sm">
-                    {mainVioletBanner.titleLine2}
-                  </span>
-                </h1>
-
-                <div
-                  aria-hidden="true"
-                  className="relative w-36 h-[1.5px] bg-violet-300/20 rounded-full overflow-hidden"
-                >
-                  <div className="absolute inset-y-0 left-0 w-16 bg-gradient-to-r from-transparent via-violet-200 to-transparent banner-headline-glint" />
-                </div>
+          <div className="relative z-10 w-full flex flex-col justify-between gap-2.5 sm:gap-6 px-4 pt-1 pb-3.5 sm:p-9 lg:p-11 bg-[#060510] sm:bg-transparent">
+            <div className="max-w-xl space-y-1.5 sm:space-y-3.5">
+              <div className="hidden sm:block relative overflow-hidden h-[2px] w-20 bg-white/15 rounded-full">
+                <div className="banner-headline-glint h-full w-10 bg-gradient-to-r from-transparent via-cyan-300 to-transparent" />
               </div>
 
-              {/* Clean 3-banner anime slide indicators */}
-              <div className="flex items-center gap-2" role="tablist" aria-label="Hero banner slides">
-                {ANIME_HERO_BANNERS.map((banner, idx) => {
-                  const isActive = idx === activeBannerIdx;
-                  return (
-                    <button
-                      key={banner.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      aria-label={`Show banner ${idx + 1}: ${banner.titleLine1}`}
-                      onClick={() => setActiveBannerIdx(idx)}
-                      className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
-                        isActive
-                          ? 'w-7 bg-gradient-to-r from-violet-300 to-cyan-300 shadow-[0_0_10px_rgba(167,139,250,0.65)]'
-                          : 'w-2 bg-white/25 hover:bg-white/45'
-                      }`}
-                    />
-                  );
-                })}
-              </div>
+              <h1 className="text-xl sm:text-4xl lg:text-[44px] font-extrabold tracking-[-0.03em] text-white leading-[1.12] sm:leading-[1.08] font-['Plus_Jakarta_Sans'] [text-wrap:balance]">
+                {activeBanner.headlineTop}{' '}
+                <br className="hidden sm:block" />
+                <span className="font-editorial-serif italic font-semibold tracking-[-0.015em] text-[#ddd6fe] drop-shadow-sm">
+                  {activeBanner.headlineAccent}
+                </span>
+              </h1>
+
+              <blockquote className="text-[11px] sm:text-sm text-[#e5e5e5] max-w-md leading-snug sm:leading-relaxed font-['Plus_Jakarta_Sans']">
+                &ldquo;{activeBanner.thought}&rdquo;
+              </blockquote>
+            </div>
+
+            {/* Minimal 3-Banner Selector Indicators */}
+            <div className="flex items-center gap-2 pt-0.5 sm:pt-1" role="tablist" aria-label="Spotlight banners">
+              {TOP_THOUGHT_BANNERS.map((banner, idx) => {
+                const isActive = idx === activeBannerIdx % TOP_THOUGHT_BANNERS.length;
+                return (
+                  <button
+                    key={banner.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    aria-label={`Banner ${idx + 1}`}
+                    onClick={() => setActiveBannerIdx(idx)}
+                    className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
+                      isActive
+                        ? 'w-8 bg-[#67e8f9] shadow-[0_0_10px_rgba(103,232,249,0.75)]'
+                        : 'w-3 bg-white/30 hover:bg-white/55'
+                    }`}
+                  />
+                );
+              })}
             </div>
           </div>
         </div>
       </section>
 
-      {/* 2. Interactive Category Filter Bar & Daily Rotation Controls */}
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
-          <div className="flex items-center gap-1.5 overflow-x-auto max-w-full">
-            {(
-              [
-                { id: 'all', label: 'All Feed' },
-                { id: 'national', label: 'Indian & Regional' },
-                { id: 'international', label: 'Global & Pop' },
-                { id: 'moods', label: 'Moods & Phonk' },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setActiveFilter(tab.id);
-                  window.dispatchEvent(
-                    new CustomEvent('novamusic:user-choice', { detail: { choice: tab.id } })
-                  );
-                }}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition whitespace-nowrap border cursor-pointer ${
-                  activeFilter === tab.id
-                    ? 'nm-btn-cta bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] border-white/20 shadow-sm'
-                    : 'nm-btn-glass text-neutral-300 border-white/10 hover:text-white'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-3 shrink-0">
-            <span className="text-xs text-neutral-400 tabular-nums hidden sm:inline">
-              {isLoading ? 'Loading daily selection...' : formatDailyLabel(dailyDate)}
-            </span>
-
-            <button
-              type="button"
-              onClick={handleRefreshDailyFeed}
-              disabled={isRefreshingFeed || isLoading}
-              className="nm-btn-glass inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/12 text-xs font-semibold text-neutral-200 disabled:opacity-50 whitespace-nowrap cursor-pointer"
-              title="Rotate daily tracks across all categories"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingFeed ? 'animate-spin text-cyan-400' : ''}`} />
-              <span>{isRefreshingFeed ? 'Rotating...' : 'Refresh Mix'}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Clean typographic section quick-jump links when browsing All Feed */}
-        {activeFilter === 'all' && !isLoading && (
-          <div className="flex items-center gap-4 overflow-x-auto pb-1 text-xs text-neutral-400">
-            {[
-              { id: 'cat-trending', label: 'Trending' },
-              { id: 'cat-artists', label: 'Artists' },
-              { id: 'cat-bollywood', label: 'Bollywood' },
-              { id: 'cat-punjabi', label: 'Punjabi' },
-              { id: 'cat-haryanvi', label: 'Haryanvi Mix' },
-              { id: 'cat-devotional', label: 'Devotional' },
-              { id: 'cat-regional', label: 'South Indian' },
-              { id: 'cat-global', label: 'Global Charts' },
-              { id: 'cat-pop', label: 'Pop' },
-              { id: 'cat-phonk', label: 'Phonk' },
-              { id: 'cat-romantic', label: 'Romantic' },
-            ].map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => scrollToSection(item.id)}
-                className="hover:text-white transition whitespace-nowrap py-0.5 border-b border-transparent hover:border-cyan-400/60"
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        )}
+      {/* 2. Clean Category Filter Bar */}
+      <div className="flex items-center gap-1.5 overflow-x-auto border-b border-white/10 pb-2.5 sm:pb-3">
+        {(
+          [
+            { id: 'all', label: 'All Feed' },
+            { id: 'national', label: 'Indian & Regional' },
+            { id: 'international', label: 'Global & Pop' },
+            { id: 'moods', label: 'Moods & Phonk' },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => {
+              setActiveFilter(tab.id);
+              window.dispatchEvent(
+                new CustomEvent('novamusic:user-choice', { detail: { choice: tab.id } })
+              );
+            }}
+            className={`px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-semibold transition whitespace-nowrap shrink-0 border cursor-pointer ${
+              activeFilter === tab.id
+                ? 'nm-btn-cta bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] border-white/20'
+                : 'nm-btn-glass text-neutral-300 border-white/10 hover:text-white'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
-      {/* Unique Sonic Fetching Animation when loading initial tracks */}
+      {/* 3. Listening Sessions (when active/recent exist) & Saved Vault Cards */}
+      <section id="cat-sessions" className="space-y-4 scroll-mt-6" aria-label="Sessions and library">
+        {hasSessionActivity && (
+          <>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Clock className="w-4 h-4 text-cyan-400 shrink-0" />
+                <h2 className="text-sm sm:text-base font-bold text-white tracking-tight font-['Plus_Jakarta_Sans'] truncate">
+                  Continue Listening
+                </h2>
+              </div>
+
+              {historyItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('history')}
+                  className="nm-btn-glass inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-white/10 text-[11px] font-semibold text-neutral-200 whitespace-nowrap cursor-pointer"
+                >
+                  <span>History</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              {(currentTrack?.id || savedSession?.track?.id) && (
+                <div className={recentSessionCards.length > 0 ? 'lg:col-span-5 flex flex-col' : 'lg:col-span-12 flex flex-col'}>
+                  <HomeActiveSessionCard
+                    savedSession={savedSession}
+                    fallbackQueue={activeFilterQueue}
+                    onOpenArtist={onOpenArtist}
+                  />
+                </div>
+              )}
+
+              {recentSessionCards.length > 0 && (
+                <div
+                  className={`${
+                    currentTrack?.id || savedSession?.track?.id ? 'lg:col-span-7' : 'lg:col-span-12'
+                  } nm-card-tactile rounded-2xl border border-[var(--nm-border)] bg-[var(--nm-surface-card)] p-4 sm:p-5 flex flex-col justify-between gap-3.5`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold tracking-tight text-neutral-200">
+                      Recent Sessions
+                    </span>
+                    <span className="text-[11px] font-mono tabular-nums text-neutral-400">
+                      {recentSessionCards.length} played
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {recentSessionCards.map((entry) => {
+                      const t = entry.track;
+                      const isCurrent = Boolean(
+                        currentTrack &&
+                          (currentTrack.id === t.id || MatchingEngine.isSameRecording(currentTrack, t))
+                      );
+                      const isItemPlaying = isCurrent && isPlaying;
+                      const fb = generateDistinctiveArtworkUrl(t.title, t.artist);
+                      return (
+                        <div
+                          key={entry.id}
+                          onClick={() =>
+                            isCurrent ? togglePlayPause() : playTrack(t, recentSessionQueue)
+                          }
+                          className={`group flex items-center justify-between gap-2.5 p-2 rounded-xl border transition cursor-pointer ${
+                            isCurrent
+                              ? 'border-cyan-400/50 bg-[var(--nm-surface-card-active)]'
+                              : 'border-white/8 bg-white/[0.03] hover:bg-white/[0.06] hover:border-white/18'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <img
+                              src={getTrackArtwork(t)}
+                              alt={t.title}
+                              referrerPolicy="no-referrer"
+                              onError={(e) => {
+                                const target = e.target as HTMLImageElement;
+                                if (target.src !== fb) target.src = fb;
+                              }}
+                              className="w-11 h-11 rounded-lg object-cover bg-neutral-900 shrink-0 border border-white/10"
+                            />
+                            <div className="min-w-0">
+                              <p
+                                className={`text-xs font-semibold truncate ${
+                                  isCurrent ? 'text-cyan-300' : 'text-white'
+                                }`}
+                              >
+                                {t.title}
+                              </p>
+                              <p className="text-[11px] text-neutral-400 truncate">{t.artist}</p>
+                              <p className="text-[10px] font-mono text-neutral-500 truncate">
+                                {formatRelativeSessionTime(entry.timestamp)}
+                              </p>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (isCurrent) {
+                                togglePlayPause();
+                              } else {
+                                playTrack(t, recentSessionQueue);
+                              }
+                            }}
+                            aria-label={isItemPlaying ? `Pause ${t.title}` : `Play ${t.title}`}
+                            className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer ${
+                              isItemPlaying
+                                ? 'nm-btn-accent bg-cyan-400 text-black'
+                                : 'nm-btn-transport border border-white/12 text-neutral-200 hover:text-white'
+                            }`}
+                          >
+                            {isItemPlaying ? (
+                              <Pause className="w-3.5 h-3.5 fill-current" />
+                            ) : (
+                              <Play className="w-3.5 h-3.5 fill-current translate-x-0.5" />
+                            )}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* Saved Library Vault Strip (100% Real IndexedDB Counts) */}
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={() => onNavigate('favorites')}
+            className="nm-card-tactile group p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border border-[var(--nm-border)] hover:border-rose-400/40 bg-[var(--nm-surface-card)] text-left flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 transition hover:-translate-y-0.5 cursor-pointer"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 min-w-0 w-full">
+              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-rose-500/15 border border-rose-400/30 flex items-center justify-center shrink-0">
+                <Heart className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-400 fill-rose-400" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-xs font-bold text-white truncate">
+                  <span className="sm:hidden">Liked</span>
+                  <span className="hidden sm:inline">Liked Songs</span>
+                </p>
+                <p className="text-[10px] sm:text-[11px] font-mono tabular-nums text-neutral-400 truncate">
+                  <span className="sm:hidden">{favoritesCount} saved</span>
+                  <span className="hidden sm:inline">
+                    {favoritesCount} {favoritesCount === 1 ? 'track saved' : 'tracks saved'}
+                  </span>
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="hidden sm:block w-4 h-4 text-neutral-500 group-hover:text-white transition shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (latestPlaylist && onOpenPlaylist) {
+                onOpenPlaylist(latestPlaylist);
+              } else {
+                onNavigate('playlists');
+              }
+            }}
+            className="nm-card-tactile group p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border border-[var(--nm-border)] hover:border-violet-400/40 bg-[var(--nm-surface-card)] text-left flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 transition hover:-translate-y-0.5 cursor-pointer"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 min-w-0 w-full">
+              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-violet-500/15 border border-violet-400/30 flex items-center justify-center shrink-0">
+                <ListMusic className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-violet-300" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-xs font-bold text-white truncate">
+                  {latestPlaylist ? latestPlaylist.title : 'Playlists'}
+                </p>
+                <p className="text-[10px] sm:text-[11px] font-mono tabular-nums text-neutral-400 truncate">
+                  <span className="sm:hidden">{playlists.length} lists</span>
+                  <span className="hidden sm:inline">
+                    {playlists.length} {playlists.length === 1 ? 'playlist' : 'playlists'}
+                  </span>
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="hidden sm:block w-4 h-4 text-neutral-500 group-hover:text-white transition shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('downloads')}
+            className="nm-card-tactile group p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border border-[var(--nm-border)] hover:border-emerald-400/40 bg-[var(--nm-surface-card)] text-left flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 transition hover:-translate-y-0.5 cursor-pointer"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 min-w-0 w-full">
+              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center shrink-0">
+                <DownloadCloud className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-300" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-xs font-bold text-white truncate">
+                  <span className="sm:hidden">Offline</span>
+                  <span className="hidden sm:inline">Offline Media</span>
+                </p>
+                <p className="text-[10px] sm:text-[11px] font-mono tabular-nums text-neutral-400 truncate">
+                  <span className="sm:hidden">
+                    {downloadsSummary.count} · {formatStorageSize(downloadsSummary.totalBytes)}
+                  </span>
+                  <span className="hidden sm:inline">
+                    {downloadsSummary.count} {downloadsSummary.count === 1 ? 'file' : 'files'} ·{' '}
+                    {formatStorageSize(downloadsSummary.totalBytes)}
+                  </span>
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="hidden sm:block w-4 h-4 text-neutral-500 group-hover:text-white transition shrink-0" />
+          </button>
+        </div>
+      </section>
+
+      {/* Initial Loading Skeleton */}
       {isLoading && nationalBolly.length === 0 && internationalGlobal.length === 0 && (
         <SonicFetchingAnimation
           mode="grid"
-          label="Curating today's soundwaves..."
-          sublabel="Tuning Indian, Global & Phonk selections"
+          label="Loading daily charts..."
+          sublabel="Fetching tracks across Indian, Global & Moods"
           rowCount={12}
         />
       )}
 
-      {/* 3. Trending Right Now */}
+      {/* 4. Trending Right Now */}
       {activeFilter === 'all' && trendingTracks.length > 0 && (
         <CategorySection
           sectionId="cat-trending"
@@ -879,29 +1363,28 @@ export const HomeView: React.FC<HomeViewProps> = ({
           icon={<TrendingUp className="w-4 h-4 text-cyan-400" />}
           tracks={trendingTracks}
           accentBorderClass="hover:border-cyan-400/40"
-          onSeeAll={() => onNavigate('search')}
           onOpenArtist={onOpenArtist}
           onLoadMore={handleLoadMoreCategory}
           isLoadingMore={Boolean(loadingCategoryMap['trending'])}
         />
       )}
 
-      {/* 4. Popular & Featured Multiple Artists */}
+      {/* 5. Popular Artists */}
       {displayedHomeArtists.length > 0 && (
-        <section id="cat-artists" className="space-y-3.5 scroll-mt-6">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-2.5 min-w-0">
+        <section id="cat-artists" className="space-y-2.5 sm:space-y-3.5 scroll-mt-6">
+          <div className="flex items-center justify-between gap-3 sm:gap-4">
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
               <Users className="w-4 h-4 text-violet-400 shrink-0" />
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-sm sm:text-base font-bold text-white tracking-tight font-['Plus_Jakarta_Sans'] truncate">
+                  <h3 className="text-[13px] sm:text-base font-bold text-white tracking-tight font-['Plus_Jakarta_Sans'] truncate">
                     Popular Artists
                   </h3>
                   <span className="text-[11px] font-mono tabular-nums text-neutral-500 shrink-0">
                     · {homeArtists.length} artists
                   </span>
                 </div>
-                <p className="text-[11px] text-neutral-400 truncate mt-0.5">
+                <p className="hidden sm:block text-[11px] text-neutral-400 truncate mt-0.5">
                   Tap any artist to explore their top tracks, albums &amp; essentials
                 </p>
               </div>
@@ -911,9 +1394,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowAllHomeArtists((prev) => !prev)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-[11px] font-semibold text-neutral-200 transition whitespace-nowrap shrink-0"
+                className="nm-btn-glass inline-flex items-center gap-1 px-2.5 py-1 sm:py-1.5 rounded-lg border border-white/10 text-[11px] font-semibold text-neutral-200 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <span>{showAllHomeArtists ? 'Show Less' : `Show All (${Math.min(18, homeArtists.length)})`}</span>
+                <span>
+                  {showAllHomeArtists ? 'Show Less' : `Show All (${Math.min(18, homeArtists.length)})`}
+                </span>
                 <ChevronRight
                   className={`w-3.5 h-3.5 transition-transform ${showAllHomeArtists ? 'rotate-90' : ''}`}
                 />
@@ -921,7 +1406,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             )}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+          <div className="grid grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-3">
             {displayedHomeArtists.map((artist, idx) => {
               const portrait = getArtistAvatarUrl(artist.name, artist.imageUrl);
               const compactFans = formatCompactFans(artist.fanCount);
@@ -931,9 +1416,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   key={`${artist.id}-${idx}`}
                   type="button"
                   onClick={() => onOpenArtist(artist.name)}
-                  className="group p-3.5 rounded-2xl bg-[var(--nm-surface-card)] hover:bg-[var(--nm-surface-card-hover)] border border-[var(--nm-border)] hover:border-violet-400/45 transition-all duration-200 cursor-pointer text-center flex flex-col items-center hover:-translate-y-0.5"
+                  className="nm-card-tactile group p-2.5 sm:p-3.5 rounded-xl sm:rounded-2xl bg-[var(--nm-surface-card)] hover:bg-[var(--nm-surface-card-hover)] border border-[var(--nm-border)] hover:border-violet-400/45 transition-all duration-200 cursor-pointer text-center flex flex-col items-center hover:-translate-y-0.5"
                 >
-                  <div className="relative w-20 h-20 sm:w-22 sm:h-22 rounded-full overflow-hidden bg-neutral-900 mb-2.5 border border-white/15 group-hover:border-cyan-400/60 shadow-lg transition-colors">
+                  <div className="relative w-16 h-16 sm:w-22 sm:h-22 rounded-full overflow-hidden bg-neutral-900 mb-2 sm:mb-2.5 border border-white/15 group-hover:border-cyan-400/60 shadow-lg transition-colors">
                     <img
                       src={portrait}
                       alt={artist.name}
@@ -948,12 +1433,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
                   </div>
-                  <h4 className="font-bold text-xs sm:text-[13px] text-white truncate w-full group-hover:text-cyan-300 transition-colors">
+                  <h4 className="font-bold text-[11px] sm:text-[13px] text-white truncate w-full group-hover:text-cyan-300 transition-colors">
                     {artist.name}
                   </h4>
-                  <p className="text-[11px] text-neutral-400 truncate w-full mt-0.5">
-                    {subText}
-                  </p>
+                  <p className="text-[10px] sm:text-[11px] text-neutral-400 truncate w-full mt-0.5">{subText}</p>
                 </button>
               );
             })}
@@ -963,13 +1446,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       {/* SECTION 1: INDIAN & REGIONAL MUSIC */}
       {showNational && (
-        <div className="space-y-8 pt-1">
-          <div className="flex items-end justify-between border-b border-white/10 pb-2.5">
+        <div className="space-y-5 sm:space-y-8 pt-1">
+          <div className="flex items-end justify-between border-b border-white/10 pb-2 sm:pb-2.5">
             <div>
-              <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight font-['Plus_Jakarta_Sans']">
+              <h2 className="text-base sm:text-xl font-bold text-white tracking-tight font-['Plus_Jakarta_Sans']">
                 Indian &amp; Regional Selections
               </h2>
-              <p className="text-xs text-neutral-400 mt-0.5">
+              <p className="text-[11px] sm:text-xs text-neutral-400 mt-0.5">
                 Bollywood · Punjabi · Haryanvi Mixed Hits · Devotional · South Indian
               </p>
             </div>
@@ -982,7 +1465,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             icon={<Flame className="w-4 h-4 text-orange-400" />}
             tracks={nationalBolly}
             accentBorderClass="hover:border-orange-500/40"
-            onSeeAll={() => onNavigate('search')}
             onOpenArtist={onOpenArtist}
             onLoadMore={handleLoadMoreCategory}
             isLoadingMore={Boolean(loadingCategoryMap['bollywood'])}
@@ -995,7 +1477,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             icon={<Zap className="w-4 h-4 text-amber-400" />}
             tracks={nationalPunjabi}
             accentBorderClass="hover:border-amber-400/40"
-            onSeeAll={() => onNavigate('search')}
             onOpenArtist={onOpenArtist}
             onLoadMore={handleLoadMoreCategory}
             isLoadingMore={Boolean(loadingCategoryMap['punjabi'])}
@@ -1009,7 +1490,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             icon={<Radio className="w-4 h-4 text-amber-500" />}
             tracks={nationalHaryanvi}
             accentBorderClass="hover:border-amber-500/40"
-            onSeeAll={() => onNavigate('search')}
             onOpenArtist={onOpenArtist}
             onLoadMore={handleLoadMoreCategory}
             isLoadingMore={Boolean(loadingCategoryMap['haryanvi'])}
@@ -1022,7 +1502,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             icon={<Music className="w-4 h-4 text-yellow-400" />}
             tracks={nationalDevotional}
             accentBorderClass="hover:border-yellow-500/40"
-            onSeeAll={() => onNavigate('search')}
             onOpenArtist={onOpenArtist}
             onLoadMore={handleLoadMoreCategory}
             isLoadingMore={Boolean(loadingCategoryMap['devotional'])}
@@ -1035,7 +1514,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             icon={<Disc3 className="w-4 h-4 text-emerald-400" />}
             tracks={nationalRegional}
             accentBorderClass="hover:border-emerald-500/40"
-            onSeeAll={() => onNavigate('search')}
             onOpenArtist={onOpenArtist}
             onLoadMore={handleLoadMoreCategory}
             isLoadingMore={Boolean(loadingCategoryMap['regional'])}
@@ -1045,13 +1523,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       {/* SECTION 2: GLOBAL & POP CHARTS */}
       {showInternational && (
-        <div className="space-y-8 pt-2">
-          <div className="flex items-end justify-between border-b border-white/10 pb-2.5">
+        <div className="space-y-5 sm:space-y-8 pt-1 sm:pt-2">
+          <div className="flex items-end justify-between border-b border-white/10 pb-2 sm:pb-2.5">
             <div>
-              <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight font-['Plus_Jakarta_Sans']">
+              <h2 className="text-base sm:text-xl font-bold text-white tracking-tight font-['Plus_Jakarta_Sans']">
                 Global Charts &amp; Rock
               </h2>
-              <p className="text-xs text-neutral-400 mt-0.5">
+              <p className="text-[11px] sm:text-xs text-neutral-400 mt-0.5">
                 Worldwide Charts · Pop · Rock &amp; Alternative · Electronic &amp; EDM
               </p>
             </div>
@@ -1064,7 +1542,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             icon={<Globe className="w-4 h-4 text-cyan-400" />}
             tracks={internationalGlobal}
             accentBorderClass="hover:border-cyan-500/40"
-            onSeeAll={() => onNavigate('search')}
             onOpenArtist={onOpenArtist}
             onLoadMore={handleLoadMoreCategory}
             isLoadingMore={Boolean(loadingCategoryMap['global'])}
@@ -1077,7 +1554,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             icon={<Heart className="w-4 h-4 text-fuchsia-400" />}
             tracks={internationalPop}
             accentBorderClass="hover:border-fuchsia-500/40"
-            onSeeAll={() => onNavigate('search')}
             onOpenArtist={onOpenArtist}
             onLoadMore={handleLoadMoreCategory}
             isLoadingMore={Boolean(loadingCategoryMap['pop'])}
@@ -1090,7 +1566,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             icon={<Radio className="w-4 h-4 text-rose-400" />}
             tracks={internationalRock}
             accentBorderClass="hover:border-rose-500/40"
-            onSeeAll={() => onNavigate('search')}
             onOpenArtist={onOpenArtist}
             onLoadMore={handleLoadMoreCategory}
             isLoadingMore={Boolean(loadingCategoryMap['rock'])}
@@ -1103,7 +1578,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             icon={<Headphones className="w-4 h-4 text-sky-400" />}
             tracks={internationalElectronic}
             accentBorderClass="hover:border-sky-500/40"
-            onSeeAll={() => onNavigate('search')}
             onOpenArtist={onOpenArtist}
             onLoadMore={handleLoadMoreCategory}
             isLoadingMore={Boolean(loadingCategoryMap['electronic'])}
@@ -1113,13 +1587,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       {/* SECTION 3: MOODS, CHILL & PHONK */}
       {showMoods && (
-        <div className="space-y-8 pt-2">
-          <div className="flex items-end justify-between border-b border-white/10 pb-2.5">
+        <div className="space-y-5 sm:space-y-8 pt-1 sm:pt-2">
+          <div className="flex items-end justify-between border-b border-white/10 pb-2 sm:pb-2.5">
             <div>
-              <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight font-['Plus_Jakarta_Sans']">
+              <h2 className="text-base sm:text-xl font-bold text-white tracking-tight font-['Plus_Jakarta_Sans']">
                 Moods, Phonk &amp; Night Drives
               </h2>
-              <p className="text-xs text-neutral-400 mt-0.5">
+              <p className="text-[11px] sm:text-xs text-neutral-400 mt-0.5">
                 Drift Phonk · Romantic · Relax &amp; Chill · Deep Emotions · Gym Power
               </p>
             </div>
@@ -1132,7 +1606,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             icon={<Compass className="w-4 h-4 text-purple-400" />}
             tracks={internationalPhonk}
             accentBorderClass="hover:border-purple-500/40"
-            onSeeAll={() => onNavigate('search')}
             onOpenArtist={onOpenArtist}
             onLoadMore={handleLoadMoreCategory}
             isLoadingMore={Boolean(loadingCategoryMap['phonk'])}
@@ -1145,7 +1618,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             icon={<Heart className="w-4 h-4 text-pink-400" />}
             tracks={internationalRomantic}
             accentBorderClass="hover:border-pink-500/40"
-            onSeeAll={() => onNavigate('search')}
             onOpenArtist={onOpenArtist}
             onLoadMore={handleLoadMoreCategory}
             isLoadingMore={Boolean(loadingCategoryMap['romantic'])}
@@ -1158,7 +1630,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             icon={<Smile className="w-4 h-4 text-teal-400" />}
             tracks={internationalRelax}
             accentBorderClass="hover:border-teal-500/40"
-            onSeeAll={() => onNavigate('search')}
             onOpenArtist={onOpenArtist}
             onLoadMore={handleLoadMoreCategory}
             isLoadingMore={Boolean(loadingCategoryMap['relax'])}
@@ -1171,7 +1642,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             icon={<Music className="w-4 h-4 text-blue-400" />}
             tracks={internationalSad}
             accentBorderClass="hover:border-blue-500/40"
-            onSeeAll={() => onNavigate('search')}
             onOpenArtist={onOpenArtist}
             onLoadMore={handleLoadMoreCategory}
             isLoadingMore={Boolean(loadingCategoryMap['sad'])}
@@ -1184,7 +1654,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             icon={<Zap className="w-4 h-4 text-amber-400" />}
             tracks={internationalMotivational}
             accentBorderClass="hover:border-amber-500/40"
-            onSeeAll={() => onNavigate('search')}
             onOpenArtist={onOpenArtist}
             onLoadMore={handleLoadMoreCategory}
             isLoadingMore={Boolean(loadingCategoryMap['motivational'])}

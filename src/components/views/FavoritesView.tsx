@@ -75,14 +75,14 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({ onOpenArtist }) =>
             <div className="flex items-center gap-2 shrink-0">
               <button
                 onClick={handlePlayAll}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition shadow-md shadow-rose-900/30"
+                className="nm-keep-white nm-btn-accent flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition shadow-md shadow-rose-900/30 cursor-pointer"
               >
                 <Play className="w-3.5 h-3.5 fill-white" />
                 <span>Play All</span>
               </button>
               <button
                 onClick={handleShuffle}
-                className="p-1.5 rounded-full bg-white/5 hover:bg-white/10 text-neutral-300 transition"
+                className="nm-btn-glass p-2 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-neutral-200 transition cursor-pointer"
                 title="Shuffle"
               >
                 <Shuffle className="w-4 h-4" />

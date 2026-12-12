@@ -287,7 +287,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
               setIsSmartMode(true);
               setShowCreateModal(true);
             }}
-            className="flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/35 text-cyan-200 text-xs font-bold transition cursor-pointer"
+            className="nm-btn-glass flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/35 text-cyan-200 text-xs font-bold transition cursor-pointer"
           >
             <Sparkles className="w-4 h-4" />
             <span>New Smart Playlist</span>
@@ -299,7 +299,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
               setIsSmartMode(false);
               setShowCreateModal(true);
             }}
-            className="nm-keep-white flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold shadow-lg shadow-violet-900/30 transition cursor-pointer"
+            className="nm-keep-white nm-btn-accent flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold shadow-lg shadow-violet-900/30 transition cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>New Playlist</span>
@@ -397,7 +397,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
               <div
                 key={pl.id}
                 onClick={() => onOpenPlaylist(pl)}
-                className="group relative rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/5 hover:border-violet-500/30 p-3.5 transition cursor-pointer flex flex-col justify-between"
+                className="nm-card-tactile group relative rounded-2xl bg-[var(--nm-surface-card)] hover:bg-[var(--nm-surface-card-hover)] border border-[var(--nm-border)] hover:border-violet-500/35 p-3.5 transition cursor-pointer flex flex-col justify-between"
               >
                 <div>
                   <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-neutral-900 mb-3 shadow-md">
@@ -697,13 +697,13 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-neutral-300"
+                className="nm-btn-glass px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-neutral-300 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="nm-keep-white px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white shadow-md shadow-violet-900/30"
+                className="nm-keep-white nm-btn-accent px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white shadow-md shadow-violet-900/30 cursor-pointer"
               >
                 Create &amp; Open
               </button>

@@ -3,7 +3,7 @@ import { X, Disc3, ShieldCheck, Upload, RefreshCw, Info, Check } from 'lucide-re
 import { Track, PlaybackSource } from '../../types/music';
 import { buildHonestStreamAudioSpecs } from '../../services/audio/audioFormatInspector';
 import { dbService } from '../../services/storage/indexedDbService';
-import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
+import { getTrackArtwork } from '../../utils/artworkHelper';
 
 interface TrackAudioSpecsModalProps {
   track: Track;
@@ -73,12 +73,15 @@ export const TrackAudioSpecsModal: React.FC<TrackAudioSpecsModalProps> = ({
     setStatusMessage(null);
     try {
       const q = `${track.title} ${track.artist}`.trim();
-      const res = await fetch(`/api/search?q=${encodeURIComponent(q)}&limit=4`);
+      const res = await fetch(`/api/search/comprehensive?q=${encodeURIComponent(q)}&limit=6`);
       if (res.ok) {
         const data = await res.json();
-        const best = (data?.tracks || []).find((t: Track) => t.highResArtworkUrl || t.artworkUrl);
+        const best = (data?.tracks || []).find((t: Track) => {
+          const u = String(t.highResArtworkUrl || t.artworkUrl || '').trim();
+          return u.startsWith('http');
+        });
         const refreshedUrl = best?.highResArtworkUrl || best?.artworkUrl;
-        if (refreshedUrl) {
+        if (refreshedUrl && refreshedUrl.startsWith('http')) {
           await dbService.saveTrackMetadataOverride(track.id, {
             artworkUrl: refreshedUrl,
             highResArtworkUrl: refreshedUrl,
@@ -94,15 +97,7 @@ export const TrackAudioSpecsModal: React.FC<TrackAudioSpecsModalProps> = ({
           return;
         }
       }
-      const generated = generateDistinctiveArtworkUrl(track.title, track.artist);
-      await dbService.saveTrackMetadataOverride(track.id, { artworkUrl: generated });
-      setStatusMessage('Generated clean crisp fallback artwork.');
-      window.dispatchEvent(
-        new CustomEvent('novamusic:artwork-updated', {
-          detail: { trackId: track.id, artworkUrl: generated },
-        })
-      );
-      onArtworkUpdated?.(generated);
+      setStatusMessage('Original artwork unavailable for refresh right now.');
     } catch {
       setStatusMessage('Could not refresh artwork right now.');
     } finally {

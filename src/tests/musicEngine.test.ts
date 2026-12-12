@@ -1054,19 +1054,36 @@ describe('Regression Guards: Stylized Tokens, Fake AI Albums & Metadata Purity',
       'Marine Drive At 2AM',
     ];
     for (const alb of blockedAlbums) {
-      const shielded = TrackNormalizer.createTrack({
-        id: `shield-${alb}`,
-        title: 'Sunflower',
-        artist: 'Post Malone, Swae Lee',
-        album: alb,
-        durationSeconds: 158,
-        artworkUrl: 'https://cdn-images.dzcdn.net/images/cover/abc123/500x500.jpg',
-        primarySource: 'deezer',
-        availableSources: [],
-        playbackType: 'full',
-      });
-      expect(getTrackArtwork(shielded)).toMatch(/^data:image\/svg\+xml/);
+      expect(isPlaylistOrCompilationAlbum(alb, 'Artist', 'Sunflower')).toBe(true);
     }
+
+    const compSlugTrack = TrackNormalizer.createTrack({
+      id: 'comp-slug-1',
+      title: 'Sunflower',
+      artist: 'Post Malone, Swae Lee',
+      album: 'Monsoon Mood',
+      durationSeconds: 158,
+      artworkUrl: 'https://c.saavncdn.com/editorial/Monsoon-Mood-500x500.jpg',
+      primarySource: 'saavn',
+      availableSources: [],
+      playbackType: 'full',
+    });
+    expect(getTrackArtwork(compSlugTrack)).toMatch(/^data:image\/svg\+xml/);
+
+    const validUrlDespiteLabel = TrackNormalizer.createTrack({
+      id: 'valid-https-preserved',
+      title: 'Sunflower',
+      artist: 'Post Malone, Swae Lee',
+      album: 'The Diamond Collection',
+      durationSeconds: 158,
+      artworkUrl: 'https://cdn-images.dzcdn.net/images/cover/abc123/500x500.jpg',
+      primarySource: 'deezer',
+      availableSources: [],
+      playbackType: 'full',
+    });
+    expect(getTrackArtwork(validUrlDespiteLabel)).toBe(
+      'https://cdn-images.dzcdn.net/images/cover/abc123/500x500.jpg'
+    );
 
     expect(
       isPlaylistOrCompilationAlbum('Yaaron Ki Yaariyan', 'Arijit Singh', 'Tera Yaar Hoon Main (From "Sonu Ke Titu Ki Sweety")')

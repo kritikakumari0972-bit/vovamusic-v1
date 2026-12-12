@@ -160,7 +160,7 @@ export class RankingEngine {
       score -= 900;
     } else if (track.album) {
       score += 180;
-      const fromMatch = track.title.match(/[\(\[]\s*from\s+["']([^"']+)["']\s*[\)\]]/i);
+      const fromMatch = track.title.match(/[\(\[]\s*from\s+["'‘“]+([^"'\”\)\]]{3,})["'’”]*\s*[\)\]]/i);
       if (fromMatch && track.album.toLowerCase().includes(fromMatch[1].toLowerCase().trim())) {
         score += 220;
       }

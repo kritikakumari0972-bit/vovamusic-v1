@@ -428,11 +428,6 @@ export const RomanticCornerAccent: React.FC = () => {
               <span aria-hidden="true">{reaction.expressionEmoji}</span>
               <span>{reaction.label}</span>
             </span>
-            {reaction.isAi && (
-              <span className="text-[9px] uppercase tracking-wider text-cyan-300/90 font-semibold">
-                AI
-              </span>
-            )}
           </div>
           <p className="text-[11px] leading-snug text-neutral-100 font-medium">
             {reaction.reply}

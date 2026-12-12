@@ -194,10 +194,10 @@ export const AiAssistantView: React.FC = () => {
       <div className="space-y-1">
         <div className="flex items-center gap-2">
           <Bot className="w-6 h-6 text-cyan-400" />
-          <h2 className="text-2xl font-extrabold text-white tracking-tight">AI Music Assistant</h2>
+          <h2 className="text-2xl font-extrabold text-white tracking-tight">Mix Studio</h2>
         </div>
         <p className="text-xs text-neutral-400">
-          Natural-language song discovery, energy-curve playlist curation, and smart flow optimization — verified against playable catalog tracks
+          Natural-language song discovery, energy-curve playlist curation, and flow optimization across playable catalog tracks
         </p>
       </div>
 
@@ -217,8 +217,8 @@ export const AiAssistantView: React.FC = () => {
               onClick={() => setTab(item.id)}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
                 active
-                  ? 'nm-keep-white bg-gradient-to-r from-violet-600 to-cyan-600 text-white shadow'
-                  : 'bg-white/5 text-neutral-400 hover:text-white hover:bg-white/10'
+                  ? 'nm-keep-white nm-btn-accent bg-gradient-to-r from-violet-600 to-cyan-600 text-white shadow'
+                  : 'nm-btn-glass bg-white/5 text-neutral-400 hover:text-white hover:bg-white/10'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -249,10 +249,10 @@ export const AiAssistantView: React.FC = () => {
               <button
                 type="submit"
                 disabled={loadingDiscover}
-                className="nm-keep-white inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white cursor-pointer shrink-0"
+                className="nm-keep-white nm-btn-accent inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white cursor-pointer shrink-0"
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>{loadingDiscover ? 'Curating...' : 'Ask Assistant'}</span>
+                <span>{loadingDiscover ? 'Searching...' : 'Build Mix'}</span>
               </button>
             </form>
 
@@ -294,12 +294,12 @@ export const AiAssistantView: React.FC = () => {
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-white">
-                      Verified Playable Picks ({discoverTracks.length})
+                      Playable Picks ({discoverTracks.length})
                     </span>
                     <button
                       type="button"
                       onClick={() => playTrack(discoverTracks[0], discoverTracks)}
-                      className="nm-keep-white inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white cursor-pointer"
+                      className="nm-keep-white nm-btn-accent inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white cursor-pointer"
                     >
                       <Play className="w-3.5 h-3.5 fill-white" />
                       <span>Play Mix</span>
@@ -413,10 +413,10 @@ export const AiAssistantView: React.FC = () => {
             <button
               type="submit"
               disabled={generating}
-              className="nm-keep-white inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-600 text-xs font-bold text-white shadow cursor-pointer"
+              className="nm-keep-white nm-btn-accent inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-600 text-xs font-bold text-white shadow cursor-pointer"
             >
               <TrendingUp className="w-4 h-4" />
-              <span>{generating ? 'Generating Arc & Verifying Catalog...' : 'Generate Playlist'}</span>
+              <span>{generating ? 'Building Arc & Verifying Catalog...' : 'Generate Playlist'}</span>
             </button>
           </form>
 

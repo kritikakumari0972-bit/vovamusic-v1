@@ -692,7 +692,17 @@ class IndexedDbService {
   public applyMetadataOverride(track: Track): Track {
     const ov = this.trackMetadataOverrides.get(track.id);
     if (!ov) return track;
-    return { ...track, ...ov };
+    const sanitized = { ...ov };
+    if (typeof sanitized.artworkUrl === 'string' && sanitized.artworkUrl.startsWith('data:image/svg')) {
+      delete sanitized.artworkUrl;
+    }
+    if (typeof sanitized.highResArtworkUrl === 'string' && sanitized.highResArtworkUrl.startsWith('data:image/svg')) {
+      delete sanitized.highResArtworkUrl;
+    }
+    if (typeof sanitized.customArtworkUrl === 'string' && sanitized.customArtworkUrl.startsWith('data:image/svg')) {
+      delete sanitized.customArtworkUrl;
+    }
+    return { ...track, ...sanitized };
   }
 
   public async saveTrackMetadataOverride(trackId: string, patch: Partial<Track>): Promise<void> {

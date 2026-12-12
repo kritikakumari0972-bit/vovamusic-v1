@@ -437,7 +437,7 @@ export const EqualizerModal: React.FC = () => {
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h2 className="text-lg font-extrabold text-white tracking-tight font-['Plus_Jakarta_Sans']">
-                  Vova Audio Engine
+                  NovaMusic Audio Engine
                 </h2>
                 {diagnostics?.clippingDetected && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/40 text-[10px] font-bold text-rose-300">

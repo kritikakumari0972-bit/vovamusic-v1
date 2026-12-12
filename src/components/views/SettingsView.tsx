@@ -90,7 +90,7 @@ const SETTINGS_SECTIONS = [
   { id: 'sec-metadata', label: '10. Metadata' },
   { id: 'sec-library', label: '11. Library' },
   { id: 'sec-smart-playlists', label: '12. Smart Playlists' },
-  { id: 'sec-ai-assistant', label: '13. AI Assistant' },
+  { id: 'sec-ai-assistant', label: '13. Mix Studio' },
   { id: 'sec-notifications', label: '14. Media Session' },
   { id: 'sec-offline', label: '15. Offline & Storage' },
   { id: 'sec-downloads', label: '16. Downloads' },
@@ -1112,14 +1112,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
         <section id="sec-ai-assistant" className="p-5 rounded-3xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-2">
           <h3 className="font-bold text-sm text-white flex items-center gap-2">
             <Bot className="w-4 h-4 text-cyan-400" />
-            <span>13. AI Music Assistant</span>
+            <span>13. Mix Studio</span>
           </h3>
           <p className="text-xs text-neutral-400">
-            Server-proxied mood curation &amp; energy-curve playlists verified against playable catalog tracks.
+            Mood discovery, energy-curve playlists, and flow balancing across playable catalog tracks.
           </p>
           {onNavigate && (
-            <button type="button" onClick={() => onNavigate('assistant')} className="text-xs font-bold text-cyan-300 hover:underline cursor-pointer">
-              Open AI Music Assistant →
+            <button type="button" onClick={() => onNavigate('assistant')} className="nm-btn-glass px-3 py-1.5 rounded-lg border border-white/10 text-xs font-bold text-cyan-300 cursor-pointer">
+              Open Mix Studio →
             </button>
           )}
         </section>

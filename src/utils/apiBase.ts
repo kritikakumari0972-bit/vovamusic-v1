@@ -22,7 +22,7 @@ export function isNativeMobileRuntime(winOverride?: {
     const host = winOverride.location?.hostname || '';
     const port = winOverride.location?.port || '';
     if (proto === 'capacitor:' || proto === 'ionic:' || proto === 'file:') return true;
-    if ((host === 'localhost' || host === '127.0.0.1') && port !== '3000' && port !== '5173' && port !== '4173') {
+    if ((host === 'localhost' || host === '127.0.0.1') && !port) {
       return true;
     }
     return false;
@@ -39,7 +39,7 @@ export function isNativeMobileRuntime(winOverride?: {
   const host = window.location?.hostname || '';
   const port = window.location?.port || '';
   if (proto === 'capacitor:' || proto === 'ionic:' || proto === 'file:') return true;
-  if ((host === 'localhost' || host === '127.0.0.1') && port !== '3000' && port !== '5173' && port !== '4173') {
+  if ((host === 'localhost' || host === '127.0.0.1') && !port) {
     return true;
   }
   return false;
