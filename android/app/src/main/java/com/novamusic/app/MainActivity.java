@@ -35,14 +35,22 @@ import com.getcapacitor.BridgeActivity;
 import org.json.JSONObject;
 
 import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends BridgeActivity {
     private static final int REQ_VOICE_SEARCH = 7401;
@@ -51,6 +59,8 @@ public class MainActivity extends BridgeActivity {
     private AudioManager audioManager;
     private AudioFocusRequest audioFocusRequest;
     private final Map<String, PendingSaveSession> pendingSaves = new ConcurrentHashMap<>();
+    private final ExecutorService networkExecutor = Executors.newCachedThreadPool();
+    private volatile WebView configuredWebView = null;
 
     private static final class PendingSaveSession {
         final String filename;
@@ -92,6 +102,9 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void configureWebView(WebView webView) {
+        if (webView == null || configuredWebView == webView) return;
+        configuredWebView = webView;
+
         WebSettings settings = webView.getSettings();
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
@@ -231,11 +244,155 @@ public class MainActivity extends BridgeActivity {
             }
         }
         pendingSaves.clear();
+        networkExecutor.shutdownNow();
         updatePlaybackWakeAndAudioFocus(false);
         super.onDestroy();
     }
 
-    private final class NovaAndroidBridge {
+    public final class NovaAndroidBridge {
+        @JavascriptInterface
+        public boolean isBridgeReady() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public void httpRequestAsync(
+                String requestId,
+                String rawUrl,
+                String method,
+                String headersJson,
+                String body,
+                String responseMode
+        ) {
+            if (requestId == null || requestId.isEmpty()) return;
+            networkExecutor.execute(() -> {
+                HttpURLConnection conn = null;
+                try {
+                    if (rawUrl == null || (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://"))) {
+                        throw new IllegalArgumentException("Unsupported URL scheme");
+                    }
+
+                    String currentUrl = rawUrl;
+                    String reqMethod = (method == null || method.trim().isEmpty())
+                            ? "GET"
+                            : method.trim().toUpperCase(Locale.ROOT);
+                    int status = 0;
+
+                    for (int hop = 0; hop < 5; hop++) {
+                        URL url = new URL(currentUrl);
+                        conn = (HttpURLConnection) url.openConnection();
+                        conn.setInstanceFollowRedirects(false);
+                        conn.setConnectTimeout(10000);
+                        conn.setReadTimeout(18000);
+                        conn.setRequestMethod(reqMethod);
+                        conn.setRequestProperty(
+                                "User-Agent",
+                                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                        );
+                        conn.setRequestProperty("Accept", "*/*");
+
+                        if (headersJson != null && !headersJson.trim().isEmpty()) {
+                            try {
+                                JSONObject hdrs = new JSONObject(headersJson);
+                                Iterator<String> keys = hdrs.keys();
+                                while (keys.hasNext()) {
+                                    String k = keys.next();
+                                    String v = hdrs.optString(k, "");
+                                    if (k != null && !k.isEmpty() && v != null) {
+                                        conn.setRequestProperty(k, v);
+                                    }
+                                }
+                            } catch (Exception ignored) {
+                            }
+                        }
+
+                        if (body != null && !body.isEmpty() && ("POST".equals(reqMethod) || "PUT".equals(reqMethod))) {
+                            conn.setDoOutput(true);
+                            byte[] outBytes = body.getBytes(StandardCharsets.UTF_8);
+                            try (OutputStream os = conn.getOutputStream()) {
+                                os.write(outBytes);
+                            }
+                        }
+
+                        status = conn.getResponseCode();
+                        if (status == HttpURLConnection.HTTP_MOVED_TEMP
+                                || status == HttpURLConnection.HTTP_MOVED_PERM
+                                || status == HttpURLConnection.HTTP_SEE_OTHER
+                                || status == 307
+                                || status == 308) {
+                            String loc = conn.getHeaderField("Location");
+                            conn.disconnect();
+                            conn = null;
+                            if (loc == null || loc.isEmpty()) break;
+                            currentUrl = new URL(url, loc).toString();
+                            if (status == HttpURLConnection.HTTP_SEE_OTHER) {
+                                reqMethod = "GET";
+                            }
+                            continue;
+                        }
+                        break;
+                    }
+
+                    if (conn == null) {
+                        throw new IllegalStateException("Connection failed");
+                    }
+
+                    String contentType = conn.getContentType();
+                    if (contentType == null) contentType = "application/octet-stream";
+
+                    InputStream is = (status >= 200 && status < 400)
+                            ? conn.getInputStream()
+                            : conn.getErrorStream();
+
+                    byte[] bytes = new byte[0];
+                    if (is != null) {
+                        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                        byte[] buf = new byte[16384];
+                        int n;
+                        int total = 0;
+                        // Cap in-memory base64 response at 28 MB so mobile IPC stays reliable
+                        while ((n = is.read(buf)) != -1 && total < 28 * 1024 * 1024) {
+                            baos.write(buf, 0, n);
+                            total += n;
+                        }
+                        bytes = baos.toByteArray();
+                        is.close();
+                    }
+
+                    boolean isBase64 = "base64".equalsIgnoreCase(responseMode);
+                    String payloadData = isBase64
+                            ? Base64.encodeToString(bytes, Base64.NO_WRAP)
+                            : new String(bytes, StandardCharsets.UTF_8);
+
+                    JSONObject detail = new JSONObject();
+                    detail.put("requestId", requestId);
+                    detail.put("ok", status >= 200 && status < 400);
+                    detail.put("status", status);
+                    detail.put("contentType", contentType);
+                    detail.put("encoding", isBase64 ? "base64" : "utf8");
+                    detail.put("data", payloadData);
+                    dispatchJsCustomEvent("novamusic:native-http-response", detail.toString());
+                } catch (Exception e) {
+                    try {
+                        JSONObject detail = new JSONObject();
+                        detail.put("requestId", requestId);
+                        detail.put("ok", false);
+                        detail.put("status", 0);
+                        detail.put("error", e.getMessage() != null ? e.getMessage() : "Network error");
+                        dispatchJsCustomEvent("novamusic:native-http-response", detail.toString());
+                    } catch (Exception ignored) {
+                    }
+                } finally {
+                    if (conn != null) {
+                        try {
+                            conn.disconnect();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+            });
+        }
+
         @JavascriptInterface
         public String beginFileSave(String rawFilename, String rawMimeType) {
             String safeName = (rawFilename == null || rawFilename.trim().isEmpty())

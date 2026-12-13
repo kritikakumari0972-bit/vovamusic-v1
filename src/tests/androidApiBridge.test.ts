@@ -8,6 +8,9 @@ import {
   setCustomApiBaseUrl,
   resolveApiUrl,
   installNativeApiBridge,
+  isRemoteBackendReachable,
+  resetRemoteBackendStatus,
+  unwrapStreamUrlParam,
 } from '../utils/apiBase';
 
 describe('Android APK Capacitor API Bridge & URL Routing', () => {
@@ -15,9 +18,11 @@ describe('Android APK Capacitor API Bridge & URL Routing', () => {
 
   beforeEach(() => {
     delete (globalThis as any).window;
+    resetRemoteBackendStatus();
   });
 
   afterEach(() => {
+    resetRemoteBackendStatus();
     if (originalWindow === undefined) {
       delete (globalThis as any).window;
     } else {
@@ -144,5 +149,40 @@ describe('Android APK Capacitor API Bridge & URL Routing', () => {
     expect(() => installNativeApiBridge()).not.toThrow();
     await nativeWin.fetch('/api/home/feed');
     expect(calledUrls[0]).toBe(`${DEFAULT_APK_API_BASE}/api/home/feed`);
+  });
+
+  it('6. Automatically falls back to APK standalone API when remote endpoint returns 404 and unwraps direct CDN URLs', async () => {
+    let remoteCalls = 0;
+    const nativeWin: any = {
+      location: { protocol: 'https:', hostname: 'localhost', port: '' },
+      localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+      fetch: async () => {
+        remoteCalls += 1;
+        return new Response('', { status: 404 });
+      },
+    };
+    (globalThis as any).window = nativeWin;
+
+    installNativeApiBridge();
+    expect(isRemoteBackendReachable()).toBe(true);
+
+    const health1 = await nativeWin.fetch('/api/health');
+    expect(health1.ok).toBe(true);
+    const data1 = await health1.json();
+    expect(data1.mode).toBe('apk-standalone');
+    expect(isRemoteBackendReachable()).toBe(false);
+    expect(remoteCalls).toBe(1);
+
+    // Subsequent API calls bypass the dead remote URL completely
+    const health2 = await nativeWin.fetch('/api/health');
+    expect(health2.ok).toBe(true);
+    expect(remoteCalls).toBe(1);
+
+    // Unwraps embedded JioSaavn master CDN streamUrl cleanly
+    expect(
+      unwrapStreamUrlParam(
+        '/api/stream/audio?title=Kesariya&artist=Arijit&saavnId=123&streamUrl=https%3A%2F%2Faac.saavncdn.com%2Fabc_320.mp4'
+      )
+    ).toBe('https://aac.saavncdn.com/abc_320.mp4');
   });
 });

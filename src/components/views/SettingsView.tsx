@@ -34,6 +34,7 @@ import {
   getCustomApiBaseUrl,
   isNativeMobileRuntime,
   normalizeBaseUrl,
+  resetRemoteBackendStatus,
   setCustomApiBaseUrl,
 } from '../../utils/apiBase';
 import { saveBlobToDevice } from '../../utils/nativeSaveFile';
@@ -183,6 +184,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
     const clean = normalizeBaseUrl(serverUrlInput) || DEFAULT_APK_API_BASE;
     setTestingServer(true);
     setServerTestResult(null);
+    resetRemoteBackendStatus();
     const started = performance.now();
     try {
       const resp = await fetch(`${clean}/api/health`, {
@@ -191,17 +193,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
       });
       const elapsed = Math.round(performance.now() - started);
       if (resp.ok) {
-        setServerTestResult({ ok: true, message: `Connected (${resp.status}) in ${elapsed} ms.` });
+        const mode = resp.headers.get('x-novamusic-mode');
+        setServerTestResult({
+          ok: true,
+          message:
+            mode === 'apk-standalone'
+              ? `Remote endpoint unreachable — Built-in APK Standalone Engine active (${elapsed} ms). All streaming, search, and downloads work directly.`
+              : `Connected (${resp.status}) in ${elapsed} ms.`,
+        });
       } else {
         setServerTestResult({
           ok: false,
-          message: `Server returned HTTP ${resp.status}. Deploy the latest backend or update this URL.`,
+          message: `Server returned HTTP ${resp.status}. Built-in APK Standalone Engine remains active automatically.`,
         });
       }
     } catch (err: any) {
       setServerTestResult({
         ok: false,
-        message: err?.message || 'Unable to reach streaming server.',
+        message: err?.message || 'Unable to reach remote server. Built-in APK Standalone Engine active.',
       });
     } finally {
       setTestingServer(false);

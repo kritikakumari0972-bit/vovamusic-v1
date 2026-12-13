@@ -274,6 +274,24 @@ describe('autoNextResolver & song-end continuity', () => {
     expect(pickDirectAudioFallbackUrl(track)).toBe(
       'https://mp3d.jamendo.com/download/track/123/mp32/'
     );
+
+    const saavnWrapped = makeTrack('fb2', 'Kesariya', 'Arijit Singh', {
+      availableSources: [
+        {
+          provider: 'saavn',
+          providerTrackId: 's99',
+          streamUrl:
+            '/api/stream/audio?title=Kesariya&artist=Arijit%20Singh&saavnId=s99&streamUrl=https%3A%2F%2Faac.saavncdn.com%2Fkesariya_320.mp4',
+          quality: 'Original Master',
+          format: 'mp3',
+          isFullTrack: true,
+          isDownloadable: true,
+        },
+      ],
+    });
+    expect(pickDirectAudioFallbackUrl(saavnWrapped)).toBe(
+      'https://aac.saavncdn.com/kesariya_320.mp4'
+    );
   });
 });
 

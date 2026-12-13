@@ -143,4 +143,67 @@ describe('Audio Equalizer Pass-Through & Native Android APK Bridge', () => {
     expect(yml).toContain('build-apks/SHA256SUMS.txt');
     expect(yml).toContain("github.event.inputs.upload_workflow_artifact == 'true'");
   });
+
+  it('6. Routes nativeHttpJson and nativeHttpBinary asynchronously via NovaAndroidBridge.httpRequestAsync', async () => {
+    const { nativeHttpJson, nativeHttpBinary, hasNativeHttpProxy } = await import('../utils/nativeHttp');
+    const listeners = new Map<string, Set<(ev: Event) => void>>();
+
+    (globalThis as any).window = {
+      setTimeout,
+      clearTimeout,
+      addEventListener: (type: string, fn: (ev: Event) => void) => {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)!.add(fn);
+      },
+      removeEventListener: (type: string, fn: (ev: Event) => void) => {
+        listeners.get(type)?.delete(fn);
+      },
+      NovaAndroidBridge: {
+        isBridgeReady: () => true,
+        httpRequestAsync: (
+          requestId: string,
+          _url: string,
+          _method: string,
+          _headersJson: string,
+          _body: string,
+          mode: 'utf8' | 'base64'
+        ) => {
+          setTimeout(() => {
+            const payload =
+              mode === 'base64'
+                ? {
+                    requestId,
+                    ok: true,
+                    status: 200,
+                    contentType: 'audio/mp4',
+                    encoding: 'base64',
+                    data: Buffer.from([1, 2, 3, 4]).toString('base64'),
+                  }
+                : {
+                    requestId,
+                    ok: true,
+                    status: 200,
+                    contentType: 'application/json',
+                    encoding: 'utf8',
+                    data: JSON.stringify({ results: [{ id: 's1', title: 'Kesariya' }] }),
+                  };
+            listeners
+              .get('novamusic:native-http-response')
+              ?.forEach((fn) => fn({ detail: payload } as unknown as Event));
+          }, 0);
+        },
+      },
+    };
+
+    expect(hasNativeHttpProxy()).toBe(true);
+    const jsonRes = await nativeHttpJson<{ results: Array<{ id: string; title: string }> }>(
+      'https://www.jiosaavn.com/api.php'
+    );
+    expect(jsonRes?.results?.[0]?.title).toBe('Kesariya');
+
+    const binRes = await nativeHttpBinary('https://aac.saavncdn.com/sample_320.mp4');
+    expect(binRes.ok).toBe(true);
+    expect(binRes.contentType).toBe('audio/mp4');
+    expect(Array.from(binRes.data)).toEqual([1, 2, 3, 4]);
+  });
 });

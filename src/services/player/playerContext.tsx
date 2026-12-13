@@ -42,7 +42,13 @@ import {
 } from './smartPlaybackEngine';
 import { computeBlobSha256 } from '../storage/localLibraryService';
 import { LocalTrackRecord } from '../storage/indexedDbService';
-import { resolveApiUrl } from '../../utils/apiBase';
+import {
+  isNativeMobileRuntime,
+  isRemoteBackendReachable,
+  markRemoteBackendUnreachable,
+  resolveApiUrl,
+} from '../../utils/apiBase';
+import { resolveDirectAudioUrlStandalone } from '../../utils/apkStandaloneApi';
 import { fetchMediaBlobWithRangeSupport } from '../../utils/rangeDownload';
 import { notifyNativePlaybackState, saveBlobToDevice } from '../../utils/nativeSaveFile';
 import {
@@ -612,6 +618,23 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return resolveApiUrl(chosen);
   };
 
+  const resolvePlayableAudioUrlForClient = async (track: Track, apiOrStreamUrl: string): Promise<string> => {
+    if (!isNativeMobileRuntime()) return apiOrStreamUrl;
+    if (isRemoteBackendReachable() && !apiOrStreamUrl.startsWith('blob:')) {
+      return apiOrStreamUrl;
+    }
+    const embeddedDirect = pickDirectAudioFallbackUrl(track);
+    if (embeddedDirect) return embeddedDirect;
+    const saavnSource = track.availableSources.find((s) => s.provider === 'saavn' && s.providerTrackId);
+    const resolvedDirect = await resolveDirectAudioUrlStandalone({
+      title: track.title,
+      artist: track.artist,
+      saavnId: saavnSource?.providerTrackId || '',
+      directUrl: apiOrStreamUrl,
+    });
+    return resolvedDirect || apiOrStreamUrl;
+  };
+
   const getBestPersistablePositionSeconds = useCallback((trackId?: string): number => {
     const pending = pendingResumeSeekRef.current;
     if (pending && (!trackId || pending.trackId === trackId) && pending.positionSeconds > 0.25) {
@@ -749,7 +772,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       if (!resolvedUrl) {
-        resolvedUrl = resolveTrackAudioStreamUrl(cleanTrack);
+        const baseStreamUrl = resolveTrackAudioStreamUrl(cleanTrack);
+        resolvedUrl = await resolvePlayableAudioUrlForClient(cleanTrack, baseStreamUrl);
         isCorsCapable =
           resolvedUrl.startsWith('/') ||
           resolvedUrl.startsWith('blob:') ||
@@ -1682,7 +1706,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 : userInterestUpcomingRef.current[0];
             if (upcomingTrack && !upcomingTrack.isLocalFile) {
               const nextStreamUrl = resolveTrackAudioStreamUrl(upcomingTrack);
-              if (nextStreamUrl && nextStreamUrl.includes('/api/stream/audio')) {
+              if (
+                nextStreamUrl &&
+                nextStreamUrl.includes('/api/stream/audio') &&
+                (!isNativeMobileRuntime() || isRemoteBackendReachable())
+              ) {
                 fetch(nextStreamUrl, {
                   headers: { Range: 'bytes=0-65535' },
                   signal: AbortSignal.timeout(8000),
@@ -1790,15 +1818,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const attempt = ++errorRetryCountRef.current;
         const saavnSource = cur.availableSources.find((s) => s.provider === 'saavn' && s.providerTrackId);
         const saavnId = saavnSource?.providerTrackId || '';
-        const shouldUseDirectCdn = attempt === 2 && Boolean(directFallbackUrl);
+        const shouldUseDirectCdn =
+          Boolean(directFallbackUrl) && (attempt === 2 || isNativeMobileRuntime());
 
         setPlaybackError(
-          shouldUseDirectCdn
+          shouldUseDirectCdn || isNativeMobileRuntime()
             ? 'Switching to direct master CDN stream...'
             : 'Reconnecting master audio stream...'
         );
 
-        errorRetryTimerRef.current = setTimeout(() => {
+        errorRetryTimerRef.current = setTimeout(async () => {
           errorRetryTimerRef.current = null;
           if (isStale() || audioSuspendedForVideoRef.current) return;
           if (
@@ -1813,13 +1842,31 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             // Drop CORS anonymous on fallback recovery so CDN streams play natively without taint errors
             audio.crossOrigin = null;
             audioEqualizerEngine.setAttachedCorsReadable(false);
-            let nextUrl = shouldUseDirectCdn
-              ? directFallbackUrl
-              : resolveApiUrl(
-                  `/api/stream/audio?title=${encodeURIComponent(cur.title)}&artist=${encodeURIComponent(cur.artist)}${
-                    saavnId ? `&saavnId=${encodeURIComponent(saavnId)}` : ''
-                  }`
-                );
+            let nextUrl = '';
+            if (shouldUseDirectCdn) {
+              nextUrl = directFallbackUrl;
+            } else if (isNativeMobileRuntime()) {
+              markRemoteBackendUnreachable();
+              nextUrl = await resolveDirectAudioUrlStandalone({
+                title: cur.title,
+                artist: cur.artist,
+                saavnId,
+              });
+            }
+            if (!nextUrl) {
+              nextUrl = resolveApiUrl(
+                `/api/stream/audio?title=${encodeURIComponent(cur.title)}&artist=${encodeURIComponent(cur.artist)}${
+                  saavnId ? `&saavnId=${encodeURIComponent(saavnId)}` : ''
+                }`
+              );
+            }
+            if (
+              isStale() ||
+              audioSuspendedForVideoRef.current ||
+              playbackSessionIdRef.current !== failSessionId
+            ) {
+              return;
+            }
             activeAudioSessionIdRef.current = failSessionId;
             audio.src = nextUrl;
             audio.playbackRate = playbackSpeedRef.current;
@@ -1830,7 +1877,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               }
             });
           }
-        }, 900);
+        }, 550);
       };
 
       triggerPlaybackFailureRef.current = handleFailureForActiveAudio;
@@ -2322,6 +2369,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setIsVideoResolving(false);
     }
 
+    // Resolve direct CDN URL in APK standalone mode before calling audio.play()
+    const playableStreamUrl = await resolvePlayableAudioUrlForClient(track, chosenStreamUrl);
+    if (playbackSessionIdRef.current !== sessionId) {
+      return;
+    }
+
     // Set audio src and play (with dual-deck equal-power crossfade when enabled)
     const didCrossfade = beginDualDeckCrossfade(requestedCrossfadeMs);
     const audio = audioElementRef.current;
@@ -2333,12 +2386,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     setIsBuffering(true);
     const isCorsCapable =
-      chosenStreamUrl.startsWith('/') ||
-      chosenStreamUrl.startsWith('blob:') ||
-      chosenStreamUrl.includes('/api/stream/audio');
+      playableStreamUrl.startsWith('/') ||
+      playableStreamUrl.startsWith('blob:') ||
+      playableStreamUrl.includes('/api/stream/audio');
     const useCorsAnonymous =
       isCorsCapable &&
-      !chosenStreamUrl.startsWith('blob:') &&
+      !playableStreamUrl.startsWith('blob:') &&
       audioEqualizerEngine.shouldAttachWebAudio();
     audio.crossOrigin = useCorsAnonymous ? 'anonymous' : null;
     audioEqualizerEngine.setAttachedCorsReadable(isCorsCapable);
@@ -2351,7 +2404,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     activeAudioSessionIdRef.current = sessionId;
     isTrackLoadingRef.current = false;
-    audio.src = chosenStreamUrl;
+    audio.src = playableStreamUrl;
     audio.playbackRate = playbackSpeedRef.current;
     audio.defaultPlaybackRate = playbackSpeedRef.current;
     audio.volume = didCrossfade ? 0 : (isMutedRef.current ? 0 : volumeRef.current);
@@ -3211,16 +3264,21 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const switchPlaybackSource = (source: PlaybackSource) => {
     if (!audioElementRef.current || !source.streamUrl) return;
     errorRetryCountRef.current = 0;
-    const proxiedUrl = resolveApiUrl(
+    const rawProxied = resolveApiUrl(
       source.streamUrl.startsWith('http') && currentTrackRef.current
         ? `/api/stream/audio?title=${encodeURIComponent(currentTrackRef.current.title)}&artist=${encodeURIComponent(currentTrackRef.current.artist)}&streamUrl=${encodeURIComponent(source.streamUrl)}`
         : source.streamUrl
     );
+    const proxiedUrl =
+      isNativeMobileRuntime() && !isRemoteBackendReachable() && /^https?:\/\//i.test(source.streamUrl)
+        ? source.streamUrl
+        : rawProxied;
     setActiveSource({ ...source, streamUrl: proxiedUrl });
     const audio = audioElementRef.current;
     const prevTime = audio.currentTime || 0;
     const shouldResume = isPlaying;
     audioEqualizerEngine.resumeIfNeeded();
+    audio.crossOrigin = proxiedUrl.includes('/api/stream/audio') && audioEqualizerEngine.shouldAttachWebAudio() ? 'anonymous' : null;
     audio.src = proxiedUrl;
     audio.playbackRate = playbackSpeedRef.current;
     audio.defaultPlaybackRate = playbackSpeedRef.current;

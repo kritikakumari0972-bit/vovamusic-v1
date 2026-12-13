@@ -203,19 +203,49 @@ export function shouldAcceptTrackEndTrigger(input: TrackEndGuardInput): boolean 
 }
 
 /**
- * Extracts a direct HTTPS CDN audio URL when backend `/api/stream/audio` fails or is offline.
+ * Extracts a direct HTTPS CDN audio URL when backend `/api/stream/audio` fails or is offline,
+ * including CDN links embedded in `/api/stream/audio?...&streamUrl=https%3A%2F%2F...`.
  */
 export function pickDirectAudioFallbackUrl(track: Track | null | undefined): string {
   if (!track || !Array.isArray(track.availableSources)) return '';
-  const isDirectHttp = (url?: string) =>
-    typeof url === 'string' && /^https?:\/\//i.test(url.trim()) && !url.includes('/api/stream/audio');
 
-  const fullDirect = track.availableSources.find(
-    (s) => s.isFullTrack !== false && isDirectHttp(s.streamUrl)
-  );
-  if (fullDirect?.streamUrl) return fullDirect.streamUrl.trim();
+  const extractCdnUrl = (raw?: string): string => {
+    if (typeof raw !== 'string') return '';
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (/^https?:\/\//i.test(trimmed) && !trimmed.includes('/api/stream/audio')) {
+      return trimmed;
+    }
+    const qIdx = trimmed.indexOf('?');
+    if (qIdx !== -1 && trimmed.includes('/api/stream/audio')) {
+      try {
+        const params = new URLSearchParams(trimmed.slice(qIdx + 1));
+        const inner = params.get('streamUrl') || '';
+        if (
+          inner &&
+          /^https?:\/\//i.test(inner) &&
+          !/^https?:\/\/(?:localhost|127\.0\.0\.1)/i.test(inner) &&
+          !inner.includes('/api/')
+        ) {
+          return inner;
+        }
+      } catch {}
+    }
+    return '';
+  };
 
-  const anyDirect = track.availableSources.find((s) => isDirectHttp(s.streamUrl));
-  return anyDirect?.streamUrl?.trim() || '';
+  for (const s of track.availableSources) {
+    if (s.isFullTrack !== false) {
+      const candidate = extractCdnUrl(s.streamUrl);
+      if (candidate) return candidate;
+    }
+  }
+
+  for (const s of track.availableSources) {
+    const candidate = extractCdnUrl(s.streamUrl);
+    if (candidate) return candidate;
+  }
+
+  return '';
 }
 

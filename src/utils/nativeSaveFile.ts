@@ -1,4 +1,13 @@
 export interface NovaAndroidBridgeApi {
+  isBridgeReady?: () => boolean;
+  httpRequestAsync?: (
+    requestId: string,
+    url: string,
+    method: string,
+    headersJson: string,
+    body: string,
+    responseMode: 'utf8' | 'base64'
+  ) => void;
   beginFileSave?: (filename: string, mimeType: string) => string;
   appendFileChunk?: (token: string, base64Chunk: string) => boolean;
   finishFileSave?: (token: string) => string;
