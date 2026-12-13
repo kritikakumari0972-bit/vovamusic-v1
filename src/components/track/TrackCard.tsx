@@ -154,10 +154,10 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, onPlayQueue }) => {
           type="button"
           onClick={handlePlayClick}
           aria-label={isThisBuffering ? `Loading ${track.title}` : isThisPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
-          className={`absolute bottom-2 right-2 w-10 h-10 rounded-full flex items-center justify-center shadow-xl transition-all duration-200 ${
+          className={`absolute bottom-2 right-2 w-10 h-10 rounded-full flex items-center justify-center shadow-xl transition-all duration-200 cursor-pointer ${
             isThisBuffering || isThisPlaying
-              ? 'bg-cyan-400 text-black opacity-100 scale-100'
-              : 'bg-white text-black opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0 hover:scale-105 active:scale-95'
+              ? 'nm-btn-accent bg-cyan-400 text-black opacity-100 scale-100'
+              : 'nm-btn-cta bg-white text-black opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0 hover:scale-105'
           }`}
         >
           {isThisBuffering ? (

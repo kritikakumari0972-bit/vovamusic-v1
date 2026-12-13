@@ -128,8 +128,9 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({ album, onBack,
     <div className="space-y-6 pb-28 md:pb-24 max-w-6xl mx-auto">
       {/* Back button */}
       <button
+        type="button"
         onClick={onBack}
-        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-neutral-300 hover:text-white transition"
+        className="nm-btn-glass inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs font-semibold text-neutral-300 hover:text-white cursor-pointer"
       >
         <ArrowLeft className="w-4 h-4" />
         <span>Back</span>
@@ -183,17 +184,19 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({ album, onBack,
 
           <div className="pt-3 flex items-center justify-center sm:justify-start gap-3">
             <button
+              type="button"
               onClick={handlePlayAll}
               disabled={tracks.length === 0}
-              className="flex items-center gap-2 px-6 py-2.5 rounded-full bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white font-bold text-xs shadow-lg shadow-violet-900/40 transition hover:scale-105 active:scale-95"
+              className="nm-keep-white nm-btn-accent flex items-center gap-2 px-6 py-2.5 rounded-full bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white font-bold text-xs shadow-lg shadow-violet-900/40 cursor-pointer"
             >
               <Play className="w-4 h-4 fill-white" />
               <span>Play Album</span>
             </button>
             <button
+              type="button"
               onClick={handleShuffle}
               disabled={tracks.length === 0}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/5 hover:bg-white/10 disabled:opacity-40 text-neutral-300 hover:text-white font-semibold text-xs border border-white/10 transition"
+              className="nm-btn-glass flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/5 disabled:opacity-40 text-neutral-300 hover:text-white font-semibold text-xs border border-white/10 cursor-pointer"
             >
               <Shuffle className="w-4 h-4" />
               <span>Shuffle</span>

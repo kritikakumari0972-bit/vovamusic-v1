@@ -27,6 +27,7 @@ import {
   VisualizerColorSource,
   VisualizerPerformanceTier,
 } from '../../services/player/visualizerConfig';
+import { saveBlobToDevice } from '../../utils/nativeSaveFile';
 
 export const CustomizationStudioView: React.FC = () => {
   const {
@@ -53,12 +54,11 @@ export const CustomizationStudioView: React.FC = () => {
       visualizerConfig,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `novamusic-studio-profile-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    void saveBlobToDevice(
+      blob,
+      `novamusic-studio-profile-${new Date().toISOString().slice(0, 10)}.json`,
+      'application/json'
+    );
     flashNotice('Exported studio & visualizer theme JSON.');
   };
 
@@ -120,7 +120,7 @@ export const CustomizationStudioView: React.FC = () => {
           <button
             type="button"
             onClick={handleExportStudio}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-neutral-200 cursor-pointer"
+            className="nm-btn-glass inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs font-semibold text-neutral-200 hover:text-white cursor-pointer"
           >
             <Download className="w-3.5 h-3.5 text-cyan-400" />
             <span>Export Profile</span>
@@ -128,7 +128,7 @@ export const CustomizationStudioView: React.FC = () => {
           <button
             type="button"
             onClick={() => importInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-neutral-200 cursor-pointer"
+            className="nm-btn-glass inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs font-semibold text-neutral-200 hover:text-white cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5 text-violet-400" />
             <span>Import Profile</span>
@@ -136,7 +136,7 @@ export const CustomizationStudioView: React.FC = () => {
           <button
             type="button"
             onClick={handleResetDefaults}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-neutral-200 cursor-pointer"
+            className="nm-btn-glass inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs font-semibold text-neutral-200 hover:text-white cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Reset</span>

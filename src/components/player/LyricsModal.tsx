@@ -15,6 +15,7 @@ import { usePlayer, usePlayerTime } from '../../services/player/playerContext';
 import { LyricsService } from '../../services/api/lyricsService';
 import { LyricsData } from '../../types/music';
 import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
+import { saveBlobToDevice } from '../../utils/nativeSaveFile';
 
 const CADENCE_WIDTHS = ['w-44', 'w-64', 'w-52', 'w-72', 'w-48', 'w-56'];
 
@@ -270,14 +271,7 @@ export const LyricsModal: React.FC = () => {
     }
 
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    void saveBlobToDevice(blob, filename, 'text/plain');
 
     setDownloadSuccess(true);
     setTimeout(() => setDownloadSuccess(false), 2200);

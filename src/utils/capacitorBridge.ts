@@ -1,8 +1,30 @@
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
 import { StatusBar, Style } from '@capacitor/status-bar';
+import {
+  COLOR_PLATE_EVENT,
+  ColorPlate,
+  getColorPlateById,
+  getStoredColorPlateId,
+} from '../services/theme/colorPlates';
 
 let bridgeInitialized = false;
+
+export function syncNativeStatusBar(plate?: ColorPlate): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!Capacitor.isNativePlatform()) return;
+  } catch {
+    return;
+  }
+
+  const activePlate = plate || getColorPlateById(getStoredColorPlateId());
+  const isLight = activePlate.mode === 'light';
+  const bgColor = activePlate.surfaces?.bgBase || '#090a10';
+
+  StatusBar.setStyle({ style: isLight ? Style.Light : Style.Dark }).catch(() => {});
+  StatusBar.setBackgroundColor({ color: bgColor }).catch(() => {});
+}
 
 export function initCapacitorNativeBridge(onAndroidBack: () => boolean): () => void {
   if (typeof window === 'undefined') return () => {};
@@ -18,9 +40,14 @@ export function initCapacitorNativeBridge(onAndroidBack: () => boolean): () => v
 
   if (!bridgeInitialized) {
     bridgeInitialized = true;
-    StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
-    StatusBar.setBackgroundColor({ color: '#090a10' }).catch(() => {});
+    syncNativeStatusBar();
   }
+
+  const handlePlateChange = (ev: Event) => {
+    const detailPlate = (ev as CustomEvent)?.detail?.plate as ColorPlate | undefined;
+    syncNativeStatusBar(detailPlate);
+  };
+  window.addEventListener(COLOR_PLATE_EVENT, handlePlateChange);
 
   const listenerPromise = CapApp.addListener('backButton', ({ canGoBack }) => {
     const handled = onAndroidBack();
@@ -35,6 +62,7 @@ export function initCapacitorNativeBridge(onAndroidBack: () => boolean): () => v
   });
 
   return () => {
+    window.removeEventListener(COLOR_PLATE_EVENT, handlePlateChange);
     listenerPromise.then((handle) => handle.remove()).catch(() => {});
   };
 }

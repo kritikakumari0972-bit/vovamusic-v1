@@ -1,22 +1,431 @@
 package com.novamusic.app;
 
+import android.Manifest;
+import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.media.MediaScannerConnection;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.os.PowerManager;
+import android.provider.MediaStore;
+import android.speech.RecognizerIntent;
+import android.util.Base64;
+import android.webkit.CookieManager;
+import android.webkit.DownloadListener;
+import android.webkit.JavascriptInterface;
+import android.webkit.URLUtil;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.widget.Toast;
+
+import androidx.core.content.ContextCompat;
+
 import com.getcapacitor.BridgeActivity;
 
+import org.json.JSONObject;
+
+import java.io.BufferedOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
 public class MainActivity extends BridgeActivity {
+    private static final int REQ_VOICE_SEARCH = 7401;
+
+    private PowerManager.WakeLock playbackWakeLock;
+    private AudioManager audioManager;
+    private AudioFocusRequest audioFocusRequest;
+    private final Map<String, PendingSaveSession> pendingSaves = new ConcurrentHashMap<>();
+
+    private static final class PendingSaveSession {
+        final String filename;
+        final String mimeType;
+        final OutputStream outputStream;
+        final Uri mediaStoreUri;
+        final File legacyFile;
+
+        PendingSaveSession(
+                String filename,
+                String mimeType,
+                OutputStream outputStream,
+                Uri mediaStoreUri,
+                File legacyFile
+        ) {
+            this.filename = filename;
+            this.mimeType = mimeType;
+            this.outputStream = outputStream;
+            this.mediaStoreUri = mediaStoreUri;
+            this.legacyFile = legacyFile;
+        }
+    }
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (this.bridge != null && this.bridge.getWebView() != null) {
+            configureWebView(this.bridge.getWebView());
+        }
+    }
+
     @Override
     public void onStart() {
         super.onStart();
-        if (this.bridge != null) {
-            WebView webView = this.bridge.getWebView();
-            if (webView != null) {
-                WebSettings settings = webView.getSettings();
-                settings.setMediaPlaybackRequiresUserGesture(false);
-                settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
-                settings.setDomStorageEnabled(true);
-                settings.setDatabaseEnabled(true);
+        if (this.bridge != null && this.bridge.getWebView() != null) {
+            configureWebView(this.bridge.getWebView());
+        }
+    }
+
+    private void configureWebView(WebView webView) {
+        WebSettings settings = webView.getSettings();
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setJavaScriptEnabled(true);
+
+        CookieManager cookieManager = CookieManager.getInstance();
+        cookieManager.setAcceptCookie(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            cookieManager.setAcceptThirdPartyCookies(webView, true);
+        }
+
+        webView.addJavascriptInterface(new NovaAndroidBridge(), "NovaAndroidBridge");
+
+        webView.setDownloadListener(new DownloadListener() {
+            @Override
+            public void onDownloadStart(
+                    String url,
+                    String userAgent,
+                    String contentDisposition,
+                    String mimetype,
+                    long contentLength
+            ) {
+                if (url == null || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+                    return;
+                }
+                try {
+                    String guessedName = URLUtil.guessFileName(url, contentDisposition, mimetype);
+                    DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+                    req.setMimeType(mimetype);
+                    req.addRequestHeader("User-Agent", userAgent);
+                    req.setTitle(guessedName);
+                    req.setDescription("Downloading from NovaMusic");
+                    req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                    req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, guessedName);
+                    DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+                    if (dm != null) {
+                        dm.enqueue(req);
+                        runOnUiThread(() ->
+                                Toast.makeText(MainActivity.this, "Downloading " + guessedName, Toast.LENGTH_SHORT).show()
+                        );
+                    }
+                } catch (Exception ignored) {
+                }
             }
+        });
+    }
+
+    private void dispatchJsCustomEvent(String eventName, String detailJson) {
+        if (this.bridge == null || this.bridge.getWebView() == null) return;
+        WebView webView = this.bridge.getWebView();
+        String js = "window.dispatchEvent(new CustomEvent(" +
+                JSONObject.quote(eventName) +
+                ", { detail: " + detailJson + " }));";
+        webView.post(() -> webView.evaluateJavascript(js, null));
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_VOICE_SEARCH) {
+            if (resultCode == Activity.RESULT_OK && data != null) {
+                ArrayList<String> matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                if (matches != null && !matches.isEmpty() && matches.get(0) != null && !matches.get(0).trim().isEmpty()) {
+                    String transcript = matches.get(0).trim();
+                    dispatchJsCustomEvent(
+                            "novamusic:native-voice-result",
+                            "{\"transcript\":" + JSONObject.quote(transcript) + "}"
+                    );
+                    return;
+                }
+            }
+            dispatchJsCustomEvent(
+                    "novamusic:native-voice-error",
+                    "{\"message\":\"Voice input cancelled or no lyrics recognized\"}"
+            );
+        }
+    }
+
+    private void updatePlaybackWakeAndAudioFocus(boolean active) {
+        try {
+            if (active) {
+                if (audioManager != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        if (audioFocusRequest == null) {
+                            AudioAttributes attrs = new AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                    .build();
+                            audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                                    .setAudioAttributes(attrs)
+                                    .setAcceptsDelayedFocusGain(true)
+                                    .setOnAudioFocusChangeListener(focusChange -> {})
+                                    .build();
+                        }
+                        audioManager.requestAudioFocus(audioFocusRequest);
+                    } else {
+                        audioManager.requestAudioFocus(
+                                null,
+                                AudioManager.STREAM_MUSIC,
+                                AudioManager.AUDIOFOCUS_GAIN
+                        );
+                    }
+                }
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    if (playbackWakeLock == null) {
+                        playbackWakeLock = pm.newWakeLock(
+                                PowerManager.PARTIAL_WAKE_LOCK,
+                                "NovaMusic::AudioPlaybackWakeLock"
+                        );
+                        playbackWakeLock.setReferenceCounted(false);
+                    }
+                    if (!playbackWakeLock.isHeld()) {
+                        playbackWakeLock.acquire(2 * 60 * 60 * 1000L);
+                    }
+                }
+            } else {
+                if (playbackWakeLock != null && playbackWakeLock.isHeld()) {
+                    playbackWakeLock.release();
+                }
+                if (audioManager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest != null) {
+                    audioManager.abandonAudioFocusRequest(audioFocusRequest);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        for (PendingSaveSession session : pendingSaves.values()) {
+            try {
+                session.outputStream.close();
+            } catch (Exception ignored) {
+            }
+        }
+        pendingSaves.clear();
+        updatePlaybackWakeAndAudioFocus(false);
+        super.onDestroy();
+    }
+
+    private final class NovaAndroidBridge {
+        @JavascriptInterface
+        public String beginFileSave(String rawFilename, String rawMimeType) {
+            String safeName = (rawFilename == null || rawFilename.trim().isEmpty())
+                    ? "novamusic-track.mp3"
+                    : rawFilename.replaceAll("[/\\\\?%*:|\"<>]", "_").trim();
+            String mimeType = (rawMimeType == null || rawMimeType.trim().isEmpty())
+                    ? "application/octet-stream"
+                    : rawMimeType.trim();
+
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentResolver resolver = getContentResolver();
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                    values.put(MediaStore.Downloads.MIME_TYPE, mimeType);
+                    values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/NovaMusic");
+                    values.put(MediaStore.Downloads.IS_PENDING, 1);
+
+                    Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (uri == null) return "";
+                    OutputStream os = resolver.openOutputStream(uri, "w");
+                    if (os == null) return "";
+                    String token = UUID.randomUUID().toString();
+                    pendingSaves.put(
+                            token,
+                            new PendingSaveSession(safeName, mimeType, new BufferedOutputStream(os), uri, null)
+                    );
+                    return token;
+                } else {
+                    boolean canWritePublic = ContextCompat.checkSelfPermission(
+                            MainActivity.this,
+                            Manifest.permission.WRITE_EXTERNAL_STORAGE
+                    ) == PackageManager.PERMISSION_GRANTED;
+
+                    File dir = canWritePublic
+                            ? new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "NovaMusic")
+                            : getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                    if (dir == null) return "";
+                    if (!dir.exists() && !dir.mkdirs()) return "";
+                    File target = new File(dir, safeName);
+                    OutputStream os = new BufferedOutputStream(new FileOutputStream(target));
+                    String token = UUID.randomUUID().toString();
+                    pendingSaves.put(
+                            token,
+                            new PendingSaveSession(safeName, mimeType, os, null, target)
+                    );
+                    return token;
+                }
+            } catch (Exception ignored) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean appendFileChunk(String token, String base64Chunk) {
+            if (token == null || base64Chunk == null) return false;
+            PendingSaveSession session = pendingSaves.get(token);
+            if (session == null) return false;
+            try {
+                byte[] decoded = Base64.decode(base64Chunk, Base64.DEFAULT);
+                session.outputStream.write(decoded);
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public String finishFileSave(String token) {
+            if (token == null) return "{\"ok\":false}";
+            PendingSaveSession session = pendingSaves.remove(token);
+            if (session == null) return "{\"ok\":false}";
+
+            try {
+                session.outputStream.flush();
+                session.outputStream.close();
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && session.mediaStoreUri != null) {
+                    ContentValues done = new ContentValues();
+                    done.put(MediaStore.Downloads.IS_PENDING, 0);
+                    getContentResolver().update(session.mediaStoreUri, done, null, null);
+                    String loc = "Downloads/NovaMusic/" + session.filename;
+                    runOnUiThread(() ->
+                            Toast.makeText(MainActivity.this, "Saved to " + loc, Toast.LENGTH_SHORT).show()
+                    );
+                    return "{\"ok\":true,\"location\":" + JSONObject.quote(loc) + "}";
+                }
+
+                if (session.legacyFile != null) {
+                    MediaScannerConnection.scanFile(
+                            MainActivity.this,
+                            new String[]{session.legacyFile.getAbsolutePath()},
+                            new String[]{session.mimeType},
+                            null
+                    );
+                    String loc = session.legacyFile.getAbsolutePath();
+                    runOnUiThread(() ->
+                            Toast.makeText(MainActivity.this, "Saved " + session.filename, Toast.LENGTH_SHORT).show()
+                    );
+                    return "{\"ok\":true,\"location\":" + JSONObject.quote(loc) + "}";
+                }
+                return "{\"ok\":true}";
+            } catch (Exception ignored) {
+                return "{\"ok\":false}";
+            }
+        }
+
+        @JavascriptInterface
+        public void cancelFileSave(String token) {
+            if (token == null) return;
+            PendingSaveSession session = pendingSaves.remove(token);
+            if (session == null) return;
+            try {
+                session.outputStream.close();
+            } catch (Exception ignored) {
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && session.mediaStoreUri != null) {
+                try {
+                    getContentResolver().delete(session.mediaStoreUri, null, null);
+                } catch (Exception ignored) {
+                }
+            } else if (session.legacyFile != null && session.legacyFile.exists()) {
+                try {
+                    //noinspection ResultOfMethodCallIgnored
+                    session.legacyFile.delete();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+
+        @JavascriptInterface
+        public boolean openExternalUrl(String url) {
+            if (url == null || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+                return false;
+            }
+            try {
+                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (intent.resolveActivity(getPackageManager()) != null) {
+                    startActivity(intent);
+                    return true;
+                }
+                return false;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean shareText(String title, String text) {
+            if (text == null || text.trim().isEmpty()) return false;
+            try {
+                Intent sendIntent = new Intent(Intent.ACTION_SEND);
+                sendIntent.setType("text/plain");
+                if (title != null && !title.trim().isEmpty()) {
+                    sendIntent.putExtra(Intent.EXTRA_SUBJECT, title);
+                }
+                sendIntent.putExtra(Intent.EXTRA_TEXT, text);
+                Intent chooser = Intent.createChooser(sendIntent, title != null ? title : "Share Song");
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(chooser);
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean startVoiceSearch(String lang) {
+            try {
+                Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                intent.putExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE,
+                        (lang != null && !lang.trim().isEmpty()) ? lang : Locale.getDefault().toLanguageTag()
+                );
+                intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Sing lyrics or speak song name...");
+                if (intent.resolveActivity(getPackageManager()) == null) {
+                    return false;
+                }
+                runOnUiThread(() -> startActivityForResult(intent, REQ_VOICE_SEARCH));
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void setPlaybackActive(boolean playing, String title, String artist) {
+            runOnUiThread(() -> updatePlaybackWakeAndAudioFocus(playing));
         }
     }
 }

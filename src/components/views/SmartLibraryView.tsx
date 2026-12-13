@@ -36,6 +36,7 @@ import {
 import { usePlayer } from '../../services/player/playerContext';
 import { resolveApiUrl } from '../../utils/apiBase';
 import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
+import { saveBlobToDevice } from '../../utils/nativeSaveFile';
 
 type SmartLibraryTab = 'local' | 'categories' | 'metadata' | 'duplicates' | 'intelligence';
 type SmartCategoryFilter =
@@ -353,12 +354,11 @@ export const SmartLibraryView: React.FC = () => {
   const handleExportMetadata = () => {
     const json = dbService.exportMetadataOverridesJson();
     const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `novamusic-metadata-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    void saveBlobToDevice(
+      blob,
+      `novamusic-metadata-backup-${new Date().toISOString().slice(0, 10)}.json`,
+      'application/json'
+    );
   };
 
   // Duplicates & variants
@@ -506,7 +506,7 @@ export const SmartLibraryView: React.FC = () => {
                 type="button"
                 disabled={importing}
                 onClick={() => fileInputRef.current?.click()}
-                className="nm-keep-white inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold shadow cursor-pointer"
+                className="nm-keep-white nm-btn-accent inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold shadow cursor-pointer"
               >
                 <Upload className="w-4 h-4" />
                 <span>{importing ? 'Inspecting Audio Headers...' : 'Choose Audio Files'}</span>
@@ -515,7 +515,7 @@ export const SmartLibraryView: React.FC = () => {
                 type="button"
                 disabled={importing}
                 onClick={() => folderInputRef.current?.click()}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-white cursor-pointer"
+                className="nm-btn-glass inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-xs font-semibold text-white cursor-pointer"
               >
                 <FolderOpen className="w-4 h-4 text-cyan-400" />
                 <span>Scan Music Folder</span>

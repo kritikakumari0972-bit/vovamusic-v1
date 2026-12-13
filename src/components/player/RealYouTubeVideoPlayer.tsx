@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { ExternalLink, Play, Pause, Loader2, AlertCircle } from 'lucide-react';
 import { ExternalVideoController } from '../../services/player/playerContext';
+import { openExternalLink } from '../../utils/nativeSaveFile';
 
 interface RealYouTubeVideoPlayerProps {
   trackId: string;
@@ -429,6 +430,10 @@ export const RealYouTubeVideoPlayer: React.FC<RealYouTubeVideoPlayerProps> = ({
             href={watchUrl}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={(e) => {
+              e.preventDefault();
+              openExternalLink(watchUrl);
+            }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition"
           >
             <ExternalLink className="w-3.5 h-3.5" />

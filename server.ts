@@ -12869,7 +12869,7 @@ async function proxyProgressiveAudio(
   const controller = new AbortController();
   let connectTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
     controller.abort();
-  }, 8000);
+  }, 12000);
 
   try {
     const forwardHeaders: Record<string, string> = {
@@ -12926,13 +12926,18 @@ async function proxyProgressiveAudio(
       return false;
     }
 
+    const lowerUrl = sourceUrl.toLowerCase();
     const contentType =
       opts?.contentTypeOverride ||
-      (sourceUrl.includes('.mp4') || rawCt.includes('mp4')
+      (lowerUrl.includes('.mp4') || lowerUrl.includes('.m4a') || rawCt.includes('mp4')
         ? 'audio/mp4'
-        : rawCt.startsWith('audio/')
-          ? rawCt
-          : 'audio/mpeg');
+        : lowerUrl.includes('.ogg') || lowerUrl.includes('.opus') || rawCt.includes('ogg')
+          ? 'audio/ogg'
+          : lowerUrl.includes('.aac') || rawCt.includes('aac')
+            ? 'audio/aac'
+            : rawCt.startsWith('audio/')
+              ? rawCt
+              : 'audio/mpeg');
 
     const headers: Record<string, string> = {
       'Content-Type': contentType,

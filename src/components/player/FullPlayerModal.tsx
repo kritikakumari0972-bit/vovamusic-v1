@@ -51,6 +51,7 @@ import { resolveApiUrl } from '../../utils/apiBase';
 import { useTrackBannerPalette } from '../../hooks/useTrackBannerPalette';
 import { SONG_ENDING_TRANSITION_MS } from '../../services/player/trackTransition';
 import { computeFlowOffsets } from '../../services/player/flowingBarMath';
+import { shareTextNativeOrClipboard } from '../../utils/nativeSaveFile';
 
 const SPEED_OPTIONS = [0.75, 1.0, 1.25, 1.5];
 
@@ -247,13 +248,11 @@ export const FullPlayerModal: React.FC = () => {
   const handleShareTrack = async () => {
     if (!currentTrack) return;
     const text = `${currentTrack.title} by ${currentTrack.artist}`;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(`${text} — ${window.location.origin}`);
-      }
+    const result = await shareTextNativeOrClipboard(currentTrack.title, `${text} — ${window.location.origin}`);
+    if (result !== 'none') {
       setCopiedShare(true);
       setTimeout(() => setCopiedShare(false), 2000);
-    } catch {}
+    }
   };
 
   const cycleSpeed = () => {

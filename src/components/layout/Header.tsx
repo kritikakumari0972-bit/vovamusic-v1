@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { ActiveNavTab } from './Sidebar';
 import { SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
+import { hasNativeVoiceSearch, startNativeVoiceRecognition } from '../../utils/nativeSaveFile';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -276,6 +277,28 @@ export const Header: React.FC<HeaderProps> = ({
       (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognitionInstance }).webkitSpeechRecognition;
 
     if (!SpeechRecCtor) {
+      if (hasNativeVoiceSearch()) {
+        setVoiceState('listening');
+        void startNativeVoiceRecognition(navigator.language || 'en-IN')
+          .then((transcript) => {
+            if (voiceCancelledRef.current) return;
+            setVoiceState('idle');
+            setLiveSpeechPreview(transcript);
+            suppressSuggestionsRef.current = true;
+            setSearchValue(transcript);
+            if (onSearchQueryChange) onSearchQueryChange(transcript);
+            executeOneClickFinder(transcript);
+          })
+          .catch((err) => {
+            setVoiceState('idle');
+            if (voiceCancelledRef.current) return;
+            const msg = err instanceof Error ? err.message : '';
+            if (msg && !/cancel/i.test(msg)) {
+              showTimedVoiceNotice(msg);
+            }
+          });
+        return;
+      }
       showTimedVoiceNotice('Voice mic is unavailable in this browser — type or paste lyrics in the search bar.');
       inputRef.current?.focus();
       return;

@@ -141,6 +141,8 @@ export interface NearEndStallInput {
   duration: number;
   isPlaying: boolean;
   isVideoSuspended?: boolean;
+  isTrackLoading?: boolean;
+  readyState?: number;
   lastAdvanceAtMs: number;
   nowMs: number;
   stallThresholdMs?: number;
@@ -156,13 +158,64 @@ export function isNearEndProgressStalled(input: NearEndStallInput): boolean {
     duration,
     isPlaying,
     isVideoSuspended,
+    isTrackLoading,
+    readyState = 4,
     lastAdvanceAtMs,
     nowMs,
-    stallThresholdMs = 2200,
+    stallThresholdMs = 3400,
   } = input;
-  if (!isPlaying || isVideoSuspended) return false;
+  if (!isPlaying || isVideoSuspended || isTrackLoading) return false;
+  if (readyState < 1) return false;
   if (!Number.isFinite(duration) || duration < 10) return false;
-  if (!Number.isFinite(currentTime) || currentTime <= 1) return false;
-  if (duration - currentTime > 0.4) return false;
+  if (!Number.isFinite(currentTime) || currentTime <= 2) return false;
+  if (duration - currentTime > 0.35) return false;
   return nowMs - lastAdvanceAtMs >= stallThresholdMs;
 }
+
+export interface TrackEndGuardInput {
+  isStaleElement: boolean;
+  isVideoSuspended: boolean;
+  isTrackLoading: boolean;
+  activeAudioSessionId: number;
+  playbackSessionId: number;
+  endedHandledSessionId: number;
+  readyState: number;
+}
+
+/**
+ * Prevents stale `<audio>` ended/pause events from an outgoing track from triggering
+ * while the next track is resolving IndexedDB or buffering asynchronously.
+ */
+export function shouldAcceptTrackEndTrigger(input: TrackEndGuardInput): boolean {
+  if (input.isStaleElement || input.isVideoSuspended || input.isTrackLoading) {
+    return false;
+  }
+  if (input.playbackSessionId <= 0 || input.activeAudioSessionId !== input.playbackSessionId) {
+    return false;
+  }
+  if (input.endedHandledSessionId === input.playbackSessionId) {
+    return false;
+  }
+  if (input.readyState < 1) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Extracts a direct HTTPS CDN audio URL when backend `/api/stream/audio` fails or is offline.
+ */
+export function pickDirectAudioFallbackUrl(track: Track | null | undefined): string {
+  if (!track || !Array.isArray(track.availableSources)) return '';
+  const isDirectHttp = (url?: string) =>
+    typeof url === 'string' && /^https?:\/\//i.test(url.trim()) && !url.includes('/api/stream/audio');
+
+  const fullDirect = track.availableSources.find(
+    (s) => s.isFullTrack !== false && isDirectHttp(s.streamUrl)
+  );
+  if (fullDirect?.streamUrl) return fullDirect.streamUrl.trim();
+
+  const anyDirect = track.availableSources.find((s) => isDirectHttp(s.streamUrl));
+  return anyDirect?.streamUrl?.trim() || '';
+}
+

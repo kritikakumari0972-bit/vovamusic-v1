@@ -80,6 +80,11 @@ export const VisualizerEngine: React.FC<VisualizerEngineProps> = ({
   const isThreeMode = effectiveConfig.mode === 'three_3d';
 
   useEffect(() => {
+    if (!effectiveConfig.enabled || isVideoMode) return;
+    return audioEqualizerEngine.registerVisualizerConsumer();
+  }, [effectiveConfig.enabled, isVideoMode]);
+
+  useEffect(() => {
     if (isThreeMode) return;
     const canvas = canvasRef.current;
     if (!canvas) return;

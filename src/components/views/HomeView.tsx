@@ -16,22 +16,10 @@ import {
   Disc3,
   Plus,
   Users,
-  Clock,
-  ListMusic,
-  DownloadCloud,
-  Maximize2,
 } from 'lucide-react';
 import { Playlist, Track } from '../../types/music';
-import { usePlayer, usePlayerTime } from '../../services/player/playerContext';
+import { usePlayer } from '../../services/player/playerContext';
 import { dbService } from '../../services/storage/indexedDbService';
-import { loadPlaybackSession, SavedPlaybackSession } from '../../services/player/playbackMemory';
-import {
-  buildRecentSessionCards,
-  formatRelativeSessionTime,
-  formatSessionDuration,
-  HistorySessionEntry,
-  resolveActiveSessionDisplay,
-} from '../../services/player/sessionMetrics';
 import { ActiveNavTab } from '../layout/Sidebar';
 import {
   getTrackArtwork,
@@ -39,7 +27,6 @@ import {
   getArtistAvatarUrl,
   normalizeArtworkUrl,
 } from '../../utils/artworkHelper';
-import { useTrackBannerPalette } from '../../hooks/useTrackBannerPalette';
 import { MatchingEngine } from '../../services/api/matchingEngine';
 import { SearchOrchestrator } from '../../services/api/searchOrchestrator';
 import { SonicFetchingAnimation, SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
@@ -119,195 +106,6 @@ function formatDuration(secs?: number): string {
   const m = Math.floor(secs / 60);
   const s = Math.floor(secs % 60);
   return `${m}:${s.toString().padStart(2, '0')}`;
-}
-
-function formatStorageSize(bytes: number): string {
-  if (!bytes || bytes <= 0) return '0 MB';
-  const mb = bytes / (1024 * 1024);
-  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
-  return `${mb < 1 && mb > 0 ? mb.toFixed(1) : Math.round(mb)} MB`;
-}
-
-interface HomeActiveSessionCardProps {
-  savedSession: SavedPlaybackSession | null;
-  fallbackQueue: Track[];
-  onOpenArtist: (artistName: string) => void;
-}
-
-const HomeActiveSessionCard: React.FC<HomeActiveSessionCardProps> = React.memo(({
-  savedSession,
-  fallbackQueue,
-  onOpenArtist,
-}) => {
-  const {
-    currentTrack,
-    isPlaying,
-    isBuffering,
-    togglePlayPause,
-    playTrack,
-    setShowFullPlayer,
-  } = usePlayer();
-  const { currentTime, duration } = usePlayerTime();
-  const [imgError, setImgError] = useState(false);
-
-  const activeSession = useMemo(
-    () =>
-      resolveActiveSessionDisplay({
-        currentTrack,
-        liveTimeSeconds: currentTime,
-        liveDurationSeconds: duration,
-        savedSession,
-      }),
-    [currentTrack, currentTime, duration, savedSession]
-  );
-
-  useEffect(() => {
-    setImgError(false);
-  }, [activeSession?.track.id, activeSession?.track.artworkUrl]);
-
-  const palette = useTrackBannerPalette(activeSession?.track ?? null, imgError);
-
-  if (!activeSession) {
-    return null;
-  }
-
-  const { track, positionSeconds, durationSeconds, progressPercent, isLive, savedAt } = activeSession;
-  const artworkSrc = imgError
-    ? generateDistinctiveArtworkUrl(track.title, track.artist)
-    : getTrackArtwork(track);
-  const isTrackCurrentlyLoaded = Boolean(
-    currentTrack && (currentTrack.id === track.id || MatchingEngine.isSameRecording(currentTrack, track))
-  );
-  const showPauseIcon = isTrackCurrentlyLoaded && isPlaying;
-  const showBuffering = isTrackCurrentlyLoaded && isBuffering;
-
-  const handlePrimarySessionAction = () => {
-    if (isTrackCurrentlyLoaded) {
-      togglePlayPause();
-    } else {
-      playTrack(track, fallbackQueue.length > 0 ? fallbackQueue : [track]);
-    }
-  };
-
-  return (
-    <div
-      data-testid="home-active-session-card"
-      className="nm-card-tactile relative overflow-hidden rounded-2xl border border-[var(--nm-border-strong)] bg-[var(--nm-surface-card)] p-4 sm:p-5 flex flex-col justify-between gap-4"
-    >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 opacity-45"
-        style={{
-          background: `radial-gradient(ellipse at 12% 15%, ${palette.glowSoft}, transparent 58%), radial-gradient(ellipse at 92% 95%, ${palette.glowSoft}, transparent 60%)`,
-        }}
-      />
-
-      <div className="relative z-10 flex items-center justify-between gap-2">
-        <span className="text-xs font-bold tracking-tight text-cyan-300">
-          {isLive ? (isPlaying ? 'Now Playing' : 'Paused Session') : 'Resume Session'}
-        </span>
-        <span className="text-[11px] font-mono tabular-nums text-neutral-400">
-          {savedAt ? formatRelativeSessionTime(savedAt) : formatSessionDuration(durationSeconds)}
-        </span>
-      </div>
-
-      <div className="relative z-10 flex items-center gap-3.5 min-w-0">
-        <button
-          type="button"
-          onClick={() => (isTrackCurrentlyLoaded ? setShowFullPlayer(true) : handlePrimarySessionAction())}
-          className="nm-keep-dark relative w-16 h-16 sm:w-18 sm:h-18 rounded-xl overflow-hidden bg-neutral-900 border border-white/15 shrink-0 shadow-lg cursor-pointer group"
-          title="Open in Full Player"
-        >
-          <img
-            src={artworkSrc}
-            alt={track.title}
-            referrerPolicy="no-referrer"
-            onError={() => setImgError(true)}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-          />
-          {showPlayingBadge(showPauseIcon, showBuffering)}
-        </button>
-
-        <div className="min-w-0 flex-1 space-y-1">
-          <h3
-            className="text-base sm:text-lg font-extrabold text-white truncate font-['Plus_Jakarta_Sans']"
-            title={track.title}
-          >
-            {track.title}
-          </h3>
-          <button
-            type="button"
-            onClick={() => onOpenArtist(track.artist.split(',')[0].trim())}
-            className="text-xs text-neutral-300 hover:text-white truncate block text-left transition cursor-pointer"
-          >
-            {track.artist}
-          </button>
-
-          {/* Session Timestamp Progress */}
-          <div className="pt-1.5 space-y-1">
-            <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
-              <div
-                className="h-full rounded-full transition-[width] duration-200"
-                style={{
-                  width: `${progressPercent}%`,
-                  background: `linear-gradient(90deg, ${palette.primary}, ${palette.secondary})`,
-                }}
-              />
-            </div>
-            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-neutral-400">
-              <span>{formatSessionDuration(positionSeconds)}</span>
-              <span>{formatSessionDuration(durationSeconds)}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="relative z-10 flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={handlePrimarySessionAction}
-          className="nm-btn-cta inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] text-xs font-bold cursor-pointer"
-        >
-          {showBuffering ? (
-            <SonicBufferingIndicator size="xs" variant="light" label={`Loading ${track.title}`} />
-          ) : showPauseIcon ? (
-            <Pause className="w-3.5 h-3.5 fill-current" />
-          ) : (
-            <Play className="w-3.5 h-3.5 fill-current" />
-          )}
-          <span>{showPauseIcon ? 'Pause' : isLive ? 'Resume' : 'Resume Track'}</span>
-        </button>
-
-        {isTrackCurrentlyLoaded && (
-          <button
-            type="button"
-            onClick={() => setShowFullPlayer(true)}
-            className="nm-btn-glass inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/12 text-xs font-semibold text-neutral-200 cursor-pointer"
-          >
-            <Maximize2 className="w-3.5 h-3.5" />
-            <span>Expand</span>
-          </button>
-        )}
-      </div>
-    </div>
-  );
-});
-
-function showPlayingBadge(isPlaying: boolean, isBuffering: boolean) {
-  if (!isPlaying && !isBuffering) return null;
-  return (
-    <div className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/80 border border-white/10">
-      {isBuffering ? (
-        <SonicBufferingIndicator size="xs" variant="dark" label="Buffering" />
-      ) : (
-        <div className="h-2.5 flex items-end gap-0.5">
-          <span className="w-0.5 h-full bg-cyan-400 rounded-full eq-bar-1" />
-          <span className="w-0.5 h-full bg-cyan-400 rounded-full eq-bar-2" />
-          <span className="w-0.5 h-full bg-violet-400 rounded-full eq-bar-3" />
-        </div>
-      )}
-    </div>
-  );
 }
 
 interface HomeTrackCardProps {
@@ -577,12 +375,8 @@ const CategorySection: React.FC<CategorySectionProps> = ({
 };
 
 export const HomeView: React.FC<HomeViewProps> = ({
-  onNavigate,
   onOpenArtist,
-  onOpenPlaylist,
 }) => {
-  const { currentTrack, isPlaying, playTrack, togglePlayPause } = usePlayer();
-
   const [activeFilter, setActiveFilter] = useState<HomeFilterTab>('all');
   const [isLoading, setIsLoading] = useState(true);
   const [loadingCategoryMap, setLoadingCategoryMap] = useState<Record<string, boolean>>({});
@@ -596,18 +390,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const attemptedPortraitsRef = useRef<Set<string>>(new Set());
   const [showAllHomeArtists, setShowAllHomeArtists] = useState(false);
   const [activeBannerIdx, setActiveBannerIdx] = useState(0);
-
-  // Real Listening Sessions & Library Vault state
-  const [savedSession, setSavedSession] = useState<SavedPlaybackSession | null>(() =>
-    loadPlaybackSession()
-  );
-  const [historyItems, setHistoryItems] = useState<HistorySessionEntry[]>([]);
-  const [favoritesCount, setFavoritesCount] = useState(0);
-  const [playlists, setPlaylists] = useState<Playlist[]>([]);
-  const [downloadsSummary, setDownloadsSummary] = useState<{ count: number; totalBytes: number }>({
-    count: 0,
-    totalBytes: 0,
-  });
 
   // National categories
   const [nationalBolly, setNationalBolly] = useState<Track[]>([]);
@@ -635,44 +417,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
     }, 7500);
     return () => clearInterval(timer);
   }, [slideCount]);
-
-  const syncSessionsAndVault = useCallback(async () => {
-    try {
-      setSavedSession(loadPlaybackSession());
-      const [hist, favs, pls, dls] = await Promise.all([
-        dbService.getHistory(24),
-        dbService.getFavorites(),
-        dbService.getPlaylists(),
-        dbService.getDownloads(),
-      ]);
-      setHistoryItems(hist);
-      setFavoritesCount(favs.length);
-      setPlaylists([...pls].sort((a, b) => b.updatedAt - a.updatedAt));
-      setDownloadsSummary({
-        count: dls.length,
-        totalBytes: dls.reduce((acc, item) => acc + (item.fileSizeBytes || 0), 0),
-      });
-    } catch {
-      // keep existing local state
-    }
-  }, []);
-
-  useEffect(() => {
-    syncSessionsAndVault();
-    const handleSync = () => {
-      syncSessionsAndVault();
-    };
-    window.addEventListener('novamusic:history-changed', handleSync);
-    window.addEventListener('novamusic:favorites-changed', handleSync);
-    window.addEventListener('novamusic:playlists-changed', handleSync);
-    window.addEventListener('novamusic:downloads-changed', handleSync);
-    return () => {
-      window.removeEventListener('novamusic:history-changed', handleSync);
-      window.removeEventListener('novamusic:favorites-changed', handleSync);
-      window.removeEventListener('novamusic:playlists-changed', handleSync);
-      window.removeEventListener('novamusic:downloads-changed', handleSync);
-    };
-  }, [syncSessionsAndVault]);
 
   const applyFeedPayload = useCallback((data: any) => {
     if (!data) return;
@@ -786,77 +530,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const showNational = activeFilter === 'all' || activeFilter === 'national';
   const showInternational = activeFilter === 'all' || activeFilter === 'international';
   const showMoods = activeFilter === 'all' || activeFilter === 'moods';
-
-  const activeFilterQueue = useMemo(() => {
-    if (activeFilter === 'national') {
-      return [
-        ...nationalBolly,
-        ...nationalPunjabi,
-        ...nationalHaryanvi,
-        ...nationalRegional,
-        ...nationalDevotional,
-      ];
-    }
-    if (activeFilter === 'international') {
-      return [
-        ...internationalGlobal,
-        ...internationalPop,
-        ...internationalRock,
-        ...internationalElectronic,
-      ];
-    }
-    if (activeFilter === 'moods') {
-      return [
-        ...internationalPhonk,
-        ...internationalRomantic,
-        ...internationalRelax,
-        ...internationalSad,
-        ...internationalMotivational,
-      ];
-    }
-    return [
-      ...trendingTracks,
-      ...nationalBolly.slice(0, 6),
-      ...internationalGlobal.slice(0, 6),
-      ...internationalPhonk.slice(0, 4),
-    ];
-  }, [
-    activeFilter,
-    trendingTracks,
-    nationalBolly,
-    nationalPunjabi,
-    nationalHaryanvi,
-    nationalRegional,
-    nationalDevotional,
-    internationalGlobal,
-    internationalPop,
-    internationalRock,
-    internationalElectronic,
-    internationalPhonk,
-    internationalRomantic,
-    internationalRelax,
-    internationalSad,
-    internationalMotivational,
-  ]);
-
-  const recentSessionCards = useMemo(
-    () =>
-      buildRecentSessionCards(
-        historyItems,
-        currentTrack?.id || savedSession?.track?.id || null,
-        4
-      ),
-    [historyItems, currentTrack?.id, savedSession?.track?.id]
-  );
-
-  const recentSessionQueue = useMemo(
-    () => recentSessionCards.map((entry) => entry.track),
-    [recentSessionCards]
-  );
-
-  const hasSessionActivity = Boolean(
-    currentTrack?.id || savedSession?.track?.id || recentSessionCards.length > 0
-  );
 
   const homeArtists = useMemo(() => {
     const LABEL_IGNORE =
@@ -985,8 +658,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
       cancelled = true;
     };
   }, [homeArtists]);
-
-  const latestPlaylist = playlists[0] || null;
 
   return (
     <div className="space-y-5 sm:space-y-8 pb-32 md:pb-24 select-none">
@@ -1126,240 +797,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
         ))}
       </div>
 
-      {/* 3. Listening Sessions (when active/recent exist) & Saved Vault Cards */}
-      <section id="cat-sessions" className="space-y-4 scroll-mt-6" aria-label="Sessions and library">
-        {hasSessionActivity && (
-          <>
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Clock className="w-4 h-4 text-cyan-400 shrink-0" />
-                <h2 className="text-sm sm:text-base font-bold text-white tracking-tight font-['Plus_Jakarta_Sans'] truncate">
-                  Continue Listening
-                </h2>
-              </div>
-
-              {historyItems.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('history')}
-                  className="nm-btn-glass inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-white/10 text-[11px] font-semibold text-neutral-200 whitespace-nowrap cursor-pointer"
-                >
-                  <span>History</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              {(currentTrack?.id || savedSession?.track?.id) && (
-                <div className={recentSessionCards.length > 0 ? 'lg:col-span-5 flex flex-col' : 'lg:col-span-12 flex flex-col'}>
-                  <HomeActiveSessionCard
-                    savedSession={savedSession}
-                    fallbackQueue={activeFilterQueue}
-                    onOpenArtist={onOpenArtist}
-                  />
-                </div>
-              )}
-
-              {recentSessionCards.length > 0 && (
-                <div
-                  className={`${
-                    currentTrack?.id || savedSession?.track?.id ? 'lg:col-span-7' : 'lg:col-span-12'
-                  } nm-card-tactile rounded-2xl border border-[var(--nm-border)] bg-[var(--nm-surface-card)] p-4 sm:p-5 flex flex-col justify-between gap-3.5`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold tracking-tight text-neutral-200">
-                      Recent Sessions
-                    </span>
-                    <span className="text-[11px] font-mono tabular-nums text-neutral-400">
-                      {recentSessionCards.length} played
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {recentSessionCards.map((entry) => {
-                      const t = entry.track;
-                      const isCurrent = Boolean(
-                        currentTrack &&
-                          (currentTrack.id === t.id || MatchingEngine.isSameRecording(currentTrack, t))
-                      );
-                      const isItemPlaying = isCurrent && isPlaying;
-                      const fb = generateDistinctiveArtworkUrl(t.title, t.artist);
-                      return (
-                        <div
-                          key={entry.id}
-                          onClick={() =>
-                            isCurrent ? togglePlayPause() : playTrack(t, recentSessionQueue)
-                          }
-                          className={`group flex items-center justify-between gap-2.5 p-2 rounded-xl border transition cursor-pointer ${
-                            isCurrent
-                              ? 'border-cyan-400/50 bg-[var(--nm-surface-card-active)]'
-                              : 'border-white/8 bg-white/[0.03] hover:bg-white/[0.06] hover:border-white/18'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <img
-                              src={getTrackArtwork(t)}
-                              alt={t.title}
-                              referrerPolicy="no-referrer"
-                              onError={(e) => {
-                                const target = e.target as HTMLImageElement;
-                                if (target.src !== fb) target.src = fb;
-                              }}
-                              className="w-11 h-11 rounded-lg object-cover bg-neutral-900 shrink-0 border border-white/10"
-                            />
-                            <div className="min-w-0">
-                              <p
-                                className={`text-xs font-semibold truncate ${
-                                  isCurrent ? 'text-cyan-300' : 'text-white'
-                                }`}
-                              >
-                                {t.title}
-                              </p>
-                              <p className="text-[11px] text-neutral-400 truncate">{t.artist}</p>
-                              <p className="text-[10px] font-mono text-neutral-500 truncate">
-                                {formatRelativeSessionTime(entry.timestamp)}
-                              </p>
-                            </div>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (isCurrent) {
-                                togglePlayPause();
-                              } else {
-                                playTrack(t, recentSessionQueue);
-                              }
-                            }}
-                            aria-label={isItemPlaying ? `Pause ${t.title}` : `Play ${t.title}`}
-                            className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer ${
-                              isItemPlaying
-                                ? 'nm-btn-accent bg-cyan-400 text-black'
-                                : 'nm-btn-transport border border-white/12 text-neutral-200 hover:text-white'
-                            }`}
-                          >
-                            {isItemPlaying ? (
-                              <Pause className="w-3.5 h-3.5 fill-current" />
-                            ) : (
-                              <Play className="w-3.5 h-3.5 fill-current translate-x-0.5" />
-                            )}
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-          </>
-        )}
-
-        {/* Saved Library Vault Strip (100% Real IndexedDB Counts) */}
-        <div className="grid grid-cols-3 gap-2 sm:gap-3">
-          <button
-            type="button"
-            onClick={() => onNavigate('favorites')}
-            className="nm-card-tactile group p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border border-[var(--nm-border)] hover:border-rose-400/40 bg-[var(--nm-surface-card)] text-left flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 transition hover:-translate-y-0.5 cursor-pointer"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 min-w-0 w-full">
-              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-rose-500/15 border border-rose-400/30 flex items-center justify-center shrink-0">
-                <Heart className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-400 fill-rose-400" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[11px] sm:text-xs font-bold text-white truncate">
-                  <span className="sm:hidden">Liked</span>
-                  <span className="hidden sm:inline">Liked Songs</span>
-                </p>
-                <p className="text-[10px] sm:text-[11px] font-mono tabular-nums text-neutral-400 truncate">
-                  <span className="sm:hidden">{favoritesCount} saved</span>
-                  <span className="hidden sm:inline">
-                    {favoritesCount} {favoritesCount === 1 ? 'track saved' : 'tracks saved'}
-                  </span>
-                </p>
-              </div>
-            </div>
-            <ChevronRight className="hidden sm:block w-4 h-4 text-neutral-500 group-hover:text-white transition shrink-0" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (latestPlaylist && onOpenPlaylist) {
-                onOpenPlaylist(latestPlaylist);
-              } else {
-                onNavigate('playlists');
-              }
-            }}
-            className="nm-card-tactile group p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border border-[var(--nm-border)] hover:border-violet-400/40 bg-[var(--nm-surface-card)] text-left flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 transition hover:-translate-y-0.5 cursor-pointer"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 min-w-0 w-full">
-              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-violet-500/15 border border-violet-400/30 flex items-center justify-center shrink-0">
-                <ListMusic className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-violet-300" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[11px] sm:text-xs font-bold text-white truncate">
-                  {latestPlaylist ? latestPlaylist.title : 'Playlists'}
-                </p>
-                <p className="text-[10px] sm:text-[11px] font-mono tabular-nums text-neutral-400 truncate">
-                  <span className="sm:hidden">{playlists.length} lists</span>
-                  <span className="hidden sm:inline">
-                    {playlists.length} {playlists.length === 1 ? 'playlist' : 'playlists'}
-                  </span>
-                </p>
-              </div>
-            </div>
-            <ChevronRight className="hidden sm:block w-4 h-4 text-neutral-500 group-hover:text-white transition shrink-0" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('downloads')}
-            className="nm-card-tactile group p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border border-[var(--nm-border)] hover:border-emerald-400/40 bg-[var(--nm-surface-card)] text-left flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 transition hover:-translate-y-0.5 cursor-pointer"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 min-w-0 w-full">
-              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center shrink-0">
-                <DownloadCloud className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-300" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[11px] sm:text-xs font-bold text-white truncate">
-                  <span className="sm:hidden">Offline</span>
-                  <span className="hidden sm:inline">Offline Media</span>
-                </p>
-                <p className="text-[10px] sm:text-[11px] font-mono tabular-nums text-neutral-400 truncate">
-                  <span className="sm:hidden">
-                    {downloadsSummary.count} · {formatStorageSize(downloadsSummary.totalBytes)}
-                  </span>
-                  <span className="hidden sm:inline">
-                    {downloadsSummary.count} {downloadsSummary.count === 1 ? 'file' : 'files'} ·{' '}
-                    {formatStorageSize(downloadsSummary.totalBytes)}
-                  </span>
-                </p>
-              </div>
-            </div>
-            <ChevronRight className="hidden sm:block w-4 h-4 text-neutral-500 group-hover:text-white transition shrink-0" />
-          </button>
-        </div>
-      </section>
-
       {/* Initial Loading Skeleton */}
       {isLoading && nationalBolly.length === 0 && internationalGlobal.length === 0 && (
         <SonicFetchingAnimation
           mode="grid"
-          label="Loading daily charts..."
-          sublabel="Fetching tracks across Indian, Global & Moods"
+          label="Loading charts..."
+          sublabel="Fetching tracks across India and global charts"
           rowCount={12}
         />
       )}
 
-      {/* 4. Trending Right Now */}
+      {/* 3. Trending Right Now */}
       {activeFilter === 'all' && trendingTracks.length > 0 && (
         <CategorySection
           sectionId="cat-trending"
           categoryKey="trending"
           title="Trending Right Now"
-          subtitle="Daily top-streamed masters across Indian and global charts"
+          subtitle="Top streamed tracks across Indian and global charts"
           icon={<TrendingUp className="w-4 h-4 text-cyan-400" />}
           tracks={trendingTracks}
           accentBorderClass="hover:border-cyan-400/40"
@@ -1369,7 +823,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         />
       )}
 
-      {/* 5. Popular Artists */}
+      {/* 4. Popular Artists */}
       {displayedHomeArtists.length > 0 && (
         <section id="cat-artists" className="space-y-2.5 sm:space-y-3.5 scroll-mt-6">
           <div className="flex items-center justify-between gap-3 sm:gap-4">
@@ -1384,9 +838,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     · {homeArtists.length} artists
                   </span>
                 </div>
-                <p className="hidden sm:block text-[11px] text-neutral-400 truncate mt-0.5">
-                  Tap any artist to explore their top tracks, albums &amp; essentials
-                </p>
               </div>
             </div>
 

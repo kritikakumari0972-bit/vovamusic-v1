@@ -348,7 +348,7 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
               type="button"
               onClick={handlePlayAll}
               disabled={tracks.length === 0}
-              className="nm-keep-white flex items-center gap-2 px-5 py-2.5 rounded-full bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white font-bold text-xs shadow-lg shadow-violet-900/40 transition hover:scale-105 active:scale-95"
+              className="nm-keep-white nm-btn-accent flex items-center gap-2 px-5 py-2.5 rounded-full bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white font-bold text-xs shadow-lg shadow-violet-900/40 cursor-pointer"
             >
               <Play className="w-4 h-4 fill-white" />
               <span>Play All</span>
@@ -358,7 +358,7 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
               type="button"
               onClick={handleShufflePlay}
               disabled={tracks.length === 0}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/5 hover:bg-white/10 disabled:opacity-40 border border-white/10 text-white text-xs font-semibold transition"
+              className="nm-btn-glass flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/5 disabled:opacity-40 border border-white/10 text-white text-xs font-semibold cursor-pointer"
             >
               <Shuffle className="w-4 h-4" />
               <span>Shuffle</span>
@@ -368,7 +368,7 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
               <button
                 type="button"
                 onClick={() => loadPlaylistTracks()}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/35 text-cyan-200 text-xs font-semibold transition cursor-pointer"
+                className="nm-btn-glass flex items-center gap-2 px-4 py-2.5 rounded-full bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/35 text-cyan-200 text-xs font-semibold cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" />
                 <span>Refresh Rules</span>
@@ -377,10 +377,10 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowAddSongsPanel((prev) => !prev)}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-full border text-xs font-semibold transition ${
+                className={`nm-btn-glass flex items-center gap-2 px-4 py-2.5 rounded-full border text-xs font-semibold cursor-pointer ${
                   showAddSongsPanel
                     ? 'bg-cyan-500/20 border-cyan-400/40 text-cyan-200'
-                    : 'bg-white/5 hover:bg-white/10 border-white/10 text-white'
+                    : 'bg-white/5 border-white/10 text-white'
                 }`}
               >
                 <Plus className="w-4 h-4" />

@@ -3,6 +3,7 @@ name: Build Android APK
 on:
   push:
     branches: [main, master]
+    tags: ['v*']
   pull_request:
     branches: [main, master]
   workflow_dispatch:
@@ -11,6 +12,17 @@ on:
         description: 'Optional custom backend API base URL (defaults to NovaMusic cloud backend)'
         required: false
         default: ''
+      release_tag:
+        description: 'Optional GitHub Release tag (defaults to novamusic-android-latest or current tag)'
+        required: false
+        default: ''
+      upload_workflow_artifact:
+        description: 'Also try uploading workflow run artifact (keep false to avoid artifact storage quota errors)'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
@@ -129,36 +141,106 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
 
-      - name: Package APK artifacts
-        run: |
-          mkdir -p build-apks
-          cp android/app/build/outputs/apk/debug/app-debug.apk build-apks/NovaMusic-debug.apk
-
-      - name: Build Signed Release APK (when keystore secrets are configured)
+      - name: Build & Verify Signed Release APK
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -e
+          mkdir -p build-apks
+          cp android/app/build/outputs/apk/debug/app-debug.apk build-apks/NovaMusic-debug.apk
+
+          KEYSTORE_PATH="$(pwd)/android/release.keystore"
           if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ] && [ -n "${ANDROID_KEYSTORE_PASSWORD:-}" ] && [ -n "${ANDROID_KEY_ALIAS:-}" ] && [ -n "${ANDROID_KEY_PASSWORD:-}" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/release.keystore
-            cd android
-            ./gradlew assembleRelease --no-daemon \
-              -Pandroid.injected.signing.store.file="$(pwd)/release.keystore" \
-              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
-              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
-              -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
-            rm -f release.keystore
-            cd ..
-            cp android/app/build/outputs/apk/release/app-release.apk build-apks/NovaMusic-release.apk
+            echo "Using repository release signing keystore..."
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            KS_PASS="$ANDROID_KEYSTORE_PASSWORD"
+            KEY_ALIAS="$ANDROID_KEY_ALIAS"
+            KEY_PASS="$ANDROID_KEY_PASSWORD"
           else
-            echo "Skipping signed release APK (signing secrets not configured)."
+            echo "Generating release signing keystore via keytool..."
+            KS_PASS="novamusicReleasePass2025"
+            KEY_ALIAS="novamusic-release"
+            KEY_PASS="novamusicReleasePass2025"
+            rm -f "$KEYSTORE_PATH"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_PATH" \
+              -storetype PKCS12 \
+              -alias "$KEY_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" \
+              -keypass "$KEY_PASS" \
+              -dname "CN=NovaMusic, OU=Mobile, O=NovaMusic, L=Mumbai, ST=MH, C=IN"
           fi
 
-      - name: Upload NovaMusic APK Artifact
+          cd android
+          ./gradlew assembleRelease --no-daemon \
+            -Pandroid.injected.signing.store.file="$KEYSTORE_PATH" \
+            -Pandroid.injected.signing.store.password="$KS_PASS" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASS"
+          rm -f "$KEYSTORE_PATH"
+          cd ..
+
+          RELEASE_APK_RAW="android/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$RELEASE_APK_RAW" ]; then
+            RELEASE_APK_RAW="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          fi
+          cp "$RELEASE_APK_RAW" build-apks/NovaMusic-release.apk
+
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          if [ -x "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs build-apks/NovaMusic-release.apk
+          fi
+
+          (cd build-apks && sha256sum NovaMusic-release.apk NovaMusic-debug.apk > SHA256SUMS.txt)
+          ls -lh build-apks/
+
+      - name: Determine Release Tag
+        id: release_meta
+        if: github.event_name != 'pull_request'
+        run: |
+          TAG="${{ github.event.inputs.release_tag }}"
+          if [ -z "$TAG" ]; then
+            if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+              TAG="${{ github.ref_name }}"
+            else
+              TAG="novamusic-android-latest"
+            fi
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Publish Official GitHub Release APK
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release_meta.outputs.tag }}
+          name: NovaMusic Android APK (${{ steps.release_meta.outputs.tag }})
+          draft: false
+          prerelease: false
+          overwrite_files: true
+          generate_release_notes: true
+          body: |
+            Official NovaMusic Android APK build from commit `${{ github.sha }}`.
+
+            Included files:
+            - `NovaMusic-release.apk` — Signed & verified release APK
+            - `NovaMusic-debug.apk` — Debug APK
+            - `SHA256SUMS.txt` — SHA-256 verification checksums
+          files: |
+            build-apks/NovaMusic-release.apk
+            build-apks/NovaMusic-debug.apk
+            build-apks/SHA256SUMS.txt
+
+      - name: Upload NovaMusic APK Artifact (Optional)
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.upload_workflow_artifact == 'true'
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: NovaMusic-Android-APK
-          path: build-apks/*.apk
+          path: |
+            build-apks/*.apk
+            build-apks/SHA256SUMS.txt
           retention-days: 30

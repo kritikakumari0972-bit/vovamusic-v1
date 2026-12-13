@@ -194,7 +194,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
             onClick={handleToggleFavorite}
             aria-label={isFav ? `Remove ${track.title} from favorites` : `Add ${track.title} to favorites`}
             title={isFav ? 'Remove from Liked Songs' : 'Save to Liked Songs'}
-            className={`nm-btn-transport p-1.5 rounded-lg border border-transparent transition cursor-pointer ${
+            className={`nm-btn-ghost p-1.5 rounded-lg border border-transparent cursor-pointer ${
               isFav
                 ? 'text-rose-500 border-rose-500/25 bg-rose-500/10'
                 : 'text-neutral-400 hover:text-rose-400 hover:border-white/10'
@@ -208,7 +208,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
             onClick={handleAddToQueueClick}
             aria-label={`Add ${track.title} to queue`}
             title={justQueued ? 'Added to queue' : 'Add to queue'}
-            className={`nm-btn-transport p-1.5 rounded-lg border border-transparent transition cursor-pointer ${
+            className={`nm-btn-ghost p-1.5 rounded-lg border border-transparent cursor-pointer ${
               justQueued
                 ? 'text-cyan-300 bg-cyan-500/15 border-cyan-400/25'
                 : 'text-neutral-400 hover:text-cyan-300 hover:border-white/10'
@@ -222,7 +222,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
             onClick={handleAddToPlaylistClick}
             aria-label={`Add ${track.title} to playlist`}
             title="Add to playlist"
-            className="nm-btn-transport p-1.5 rounded-lg border border-transparent text-neutral-400 hover:text-violet-300 hover:border-white/10 transition cursor-pointer"
+            className="nm-btn-ghost p-1.5 rounded-lg border border-transparent text-neutral-400 hover:text-violet-300 hover:border-white/10 cursor-pointer"
           >
             <ListPlus className="w-4 h-4" />
           </button>

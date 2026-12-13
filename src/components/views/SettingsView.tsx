@@ -33,8 +33,10 @@ import {
   getApiBaseUrl,
   getCustomApiBaseUrl,
   isNativeMobileRuntime,
+  normalizeBaseUrl,
   setCustomApiBaseUrl,
 } from '../../utils/apiBase';
+import { saveBlobToDevice } from '../../utils/nativeSaveFile';
 import { dbService } from '../../services/storage/indexedDbService';
 import { PWAInstallButton } from '../layout/PWAInstallButton';
 import { usePlayer } from '../../services/player/playerContext';
@@ -174,6 +176,37 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
     () => getCustomApiBaseUrl() || getApiBaseUrl() || DEFAULT_APK_API_BASE
   );
   const [serverNotice, setServerNotice] = useState<string | null>(null);
+  const [serverTestResult, setServerTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [testingServer, setTestingServer] = useState(false);
+
+  const handleTestServerConnection = async () => {
+    const clean = normalizeBaseUrl(serverUrlInput) || DEFAULT_APK_API_BASE;
+    setTestingServer(true);
+    setServerTestResult(null);
+    const started = performance.now();
+    try {
+      const resp = await fetch(`${clean}/api/health`, {
+        method: 'GET',
+        signal: AbortSignal.timeout(8000),
+      });
+      const elapsed = Math.round(performance.now() - started);
+      if (resp.ok) {
+        setServerTestResult({ ok: true, message: `Connected (${resp.status}) in ${elapsed} ms.` });
+      } else {
+        setServerTestResult({
+          ok: false,
+          message: `Server returned HTTP ${resp.status}. Deploy the latest backend or update this URL.`,
+        });
+      }
+    } catch (err: any) {
+      setServerTestResult({
+        ok: false,
+        message: err?.message || 'Unable to reach streaming server.',
+      });
+    } finally {
+      setTestingServer(false);
+    }
+  };
 
   const flashStudioNotice = (msg: string) => {
     setStudioNotice(msg);
@@ -197,12 +230,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
       visualizerConfig,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `novamusic-studio-profile-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    void saveBlobToDevice(
+      blob,
+      `novamusic-studio-profile-${new Date().toISOString().slice(0, 10)}.json`,
+      'application/json'
+    );
     flashStudioNotice('Exported player layout & visualizer profile JSON.');
   };
 
@@ -307,12 +339,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
       visualizerConfig,
     };
     const blob = new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `novamusic-full-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    await saveBlobToDevice(
+      blob,
+      `novamusic-full-backup-${new Date().toISOString().slice(0, 10)}.json`,
+      'application/json'
+    );
   };
 
   const formatBytes = (bytes: number) => {
@@ -414,9 +445,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
               />
               <button
                 type="button"
+                onClick={handleTestServerConnection}
+                disabled={testingServer}
+                className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold border border-white/10 disabled:opacity-50 cursor-pointer"
+              >
+                {testingServer ? 'Testing...' : 'Test Connection'}
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   const saved = setCustomApiBaseUrl(serverUrlInput);
                   setServerUrlInput(saved || DEFAULT_APK_API_BASE);
+                  setServerTestResult(null);
                   setServerNotice(saved ? 'Server URL saved.' : 'Restored default server.');
                   setTimeout(() => setServerNotice(null), 3000);
                 }}
@@ -426,6 +466,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
               </button>
             </div>
             {serverNotice && <p className="text-xs text-emerald-400">{serverNotice}</p>}
+            {serverTestResult && (
+              <p className={`text-xs ${serverTestResult.ok ? 'text-emerald-400' : 'text-amber-300'}`}>
+                {serverTestResult.message}
+              </p>
+            )}
           </div>
         )}
       </section>

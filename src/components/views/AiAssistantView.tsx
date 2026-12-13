@@ -434,7 +434,7 @@ export const AiAssistantView: React.FC = () => {
                       generatedPlaylist.tracks[0] &&
                       playTrack(generatedPlaylist.tracks[0], generatedPlaylist.tracks)
                     }
-                    className="nm-keep-white inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white cursor-pointer"
+                    className="nm-keep-white nm-btn-accent inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white cursor-pointer"
                   >
                     <Play className="w-3.5 h-3.5 fill-white" />
                     <span>Play Now</span>
@@ -442,7 +442,7 @@ export const AiAssistantView: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleSaveGeneratedPlaylist}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/35 text-xs font-bold text-cyan-200 cursor-pointer"
+                    className="nm-btn-glass inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/35 text-xs font-bold text-cyan-200 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Save Playlist</span>
@@ -525,7 +525,7 @@ export const AiAssistantView: React.FC = () => {
               <button
                 type="button"
                 onClick={handlePreviewOptimize}
-                className="nm-keep-white inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white cursor-pointer"
+                className="nm-keep-white nm-btn-accent inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white cursor-pointer"
               >
                 <Shuffle className="w-3.5 h-3.5" />
                 <span>Preview Flow Optimization</span>

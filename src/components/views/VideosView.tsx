@@ -17,6 +17,7 @@ import { usePlayer } from '../../services/player/playerContext';
 import { YouTubeService, YouTubeVideoResult } from '../../services/api/youtubeService';
 import { generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
 import { SonicFetchingAnimation, SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
+import { openExternalLink } from '../../utils/nativeSaveFile';
 
 export const VideosView: React.FC = () => {
   const { playTrack, setInPlayerVideoMode, setShowFullPlayer, downloadOpenVideo, downloadProgressMap } = usePlayer();
@@ -193,7 +194,7 @@ export const VideosView: React.FC = () => {
           <button
             type="submit"
             disabled={isSearchingVideos}
-            className="absolute right-1.5 top-1.5 px-3 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-60 text-white text-[11px] font-bold flex items-center gap-1"
+            className="nm-keep-white nm-btn-accent absolute right-1.5 top-1.5 px-3 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-60 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
           >
             {isSearchingVideos ? (
               <SonicBufferingIndicator size="xs" variant="light" label="Searching videos" />
@@ -206,31 +207,34 @@ export const VideosView: React.FC = () => {
         {/* Filter Chips */}
         <div className="flex items-center gap-2 self-start sm:self-auto overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0">
           <button
+            type="button"
             onClick={() => setActiveFilter('all')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition shrink-0 ${
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold shrink-0 cursor-pointer ${
               activeFilter === 'all'
-                ? 'bg-violet-600 text-white shadow-md'
-                : 'bg-white/5 text-neutral-400 hover:text-white'
+                ? 'nm-keep-white nm-btn-accent bg-violet-600 text-white shadow-md'
+                : 'nm-btn-glass bg-white/5 border border-white/10 text-neutral-300 hover:text-white'
             }`}
           >
             All Videos
           </button>
           <button
+            type="button"
             onClick={() => setActiveFilter('downloadable_1080p')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition shrink-0 ${
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold shrink-0 cursor-pointer ${
               activeFilter === 'downloadable_1080p'
-                ? 'bg-cyan-600 text-white shadow-md'
-                : 'bg-white/5 text-neutral-400 hover:text-white'
+                ? 'nm-keep-white nm-btn-accent bg-cyan-600 text-white shadow-md'
+                : 'nm-btn-glass bg-white/5 border border-white/10 text-neutral-300 hover:text-white'
             }`}
           >
             1080p Full HD Downloads
           </button>
           <button
+            type="button"
             onClick={() => setActiveFilter('youtube_official')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition shrink-0 ${
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold shrink-0 cursor-pointer ${
               activeFilter === 'youtube_official'
-                ? 'bg-red-600 text-white shadow-md'
-                : 'bg-white/5 text-neutral-400 hover:text-white'
+                ? 'nm-keep-white nm-btn-accent bg-red-600 text-white shadow-md'
+                : 'nm-btn-glass bg-white/5 border border-white/10 text-neutral-300 hover:text-white'
             }`}
           >
             Official YouTube Videos
@@ -317,6 +321,10 @@ export const VideosView: React.FC = () => {
                 href={activeDownloadError.youtubeUrl}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={(e) => {
+                  e.preventDefault();
+                  openExternalLink(activeDownloadError.youtubeUrl!);
+                }}
                 className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-red-600/80 hover:bg-red-500 text-white font-semibold text-[11px] transition"
               >
                 <ExternalLink className="w-3 h-3" />

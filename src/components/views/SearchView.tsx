@@ -722,6 +722,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
                   <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
                     <button
+                      type="button"
                       onClick={() =>
                         playTrack(
                           results[0],
@@ -729,9 +730,9 @@ export const SearchView: React.FC<SearchViewProps> = ({
                           detectedIntent?.isCategorySearch ? 'default' : 'search'
                         )
                       }
-                      className="nm-btn-cta flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white text-black font-bold text-xs shadow-lg transition hover:scale-105 cursor-pointer"
+                      className="nm-btn-cta flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] font-bold text-xs shadow-lg transition hover:scale-105 cursor-pointer"
                     >
-                      <Play className="w-3.5 h-3.5 fill-black" />
+                      <Play className="w-3.5 h-3.5 fill-current" />
                       <span>Play</span>
                     </button>
                   </div>
@@ -867,9 +868,9 @@ export const SearchView: React.FC<SearchViewProps> = ({
                       <button
                         type="button"
                         onClick={() => playTrack(queueForArtist[0], queueForArtist, 'search')}
-                        className="nm-btn-cta flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-black font-bold text-xs shadow-lg transition whitespace-nowrap cursor-pointer"
+                        className="nm-btn-cta flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] font-bold text-xs shadow-lg transition whitespace-nowrap cursor-pointer"
                       >
-                        <Play className="w-3.5 h-3.5 fill-black" />
+                        <Play className="w-3.5 h-3.5 fill-current" />
                         <span>Play Top Songs</span>
                       </button>
                     )}

@@ -17,6 +17,7 @@ import {
   computeListeningAnalytics,
   exportAnalyticsCsv,
 } from '../../services/analytics/analyticsService';
+import { saveBlobToDevice } from '../../utils/nativeSaveFile';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -53,23 +54,21 @@ export const AnalyticsView: React.FC = () => {
 
   const handleExportJson = () => {
     const blob = new Blob([JSON.stringify(events, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `novamusic-analytics-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    void saveBlobToDevice(
+      blob,
+      `novamusic-analytics-${new Date().toISOString().slice(0, 10)}.json`,
+      'application/json'
+    );
   };
 
   const handleExportCsv = () => {
     const csv = exportAnalyticsCsv(events);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `novamusic-analytics-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    void saveBlobToDevice(
+      blob,
+      `novamusic-analytics-${new Date().toISOString().slice(0, 10)}.csv`,
+      'text/csv'
+    );
   };
 
   const handleClear = async () => {

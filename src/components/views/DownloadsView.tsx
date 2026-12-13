@@ -16,6 +16,7 @@ import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artw
 import { dbService } from '../../services/storage/indexedDbService';
 import { computeBlobSha256 } from '../../services/storage/localLibraryService';
 import { usePlayer } from '../../services/player/playerContext';
+import { saveBlobToDevice } from '../../utils/nativeSaveFile';
 
 export const DownloadsView: React.FC = () => {
   const {
@@ -70,15 +71,9 @@ export const DownloadsView: React.FC = () => {
 
   const handleExportDisk = (item: DownloadedItem, e: React.MouseEvent) => {
     e.stopPropagation();
-    const url = URL.createObjectURL(item.blob);
-    const a = document.createElement('a');
-    a.href = url;
     const ext = item.isVideo ? 'mp4' : item.mimeType === 'audio/mp4' ? 'm4a' : 'mp3';
-    a.download = `${item.title} - ${item.artist}.${ext}`.replace(/[\/\\?%*:|"<>]/g, '_');
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    const filename = `${item.title} - ${item.artist}.${ext}`.replace(/[\/\\?%*:|"<>]/g, '_');
+    void saveBlobToDevice(item.blob, filename, item.mimeType);
   };
 
   const formatBytes = (bytes: number) => {

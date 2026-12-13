@@ -103,8 +103,9 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
     <div className="space-y-8 pb-28 md:pb-24 max-w-6xl mx-auto">
       {/* Back button */}
       <button
+        type="button"
         onClick={onBack}
-        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-neutral-300 hover:text-white transition"
+        className="nm-btn-glass inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs font-semibold text-neutral-300 hover:text-white cursor-pointer"
       >
         <ArrowLeft className="w-4 h-4" />
         <span>Back</span>
@@ -143,9 +144,10 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
 
           <div className="pt-2 flex items-center justify-center sm:justify-start gap-3">
             <button
+              type="button"
               onClick={handlePlayTop}
               disabled={tracks.length === 0}
-              className="flex items-center gap-2 px-6 py-2.5 rounded-full bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white font-bold text-xs shadow-lg shadow-violet-900/40 transition hover:scale-105 active:scale-95"
+              className="nm-keep-white nm-btn-accent flex items-center gap-2 px-6 py-2.5 rounded-full bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white font-bold text-xs shadow-lg shadow-violet-900/40 cursor-pointer"
             >
               <Play className="w-4 h-4 fill-white" />
               <span>Play Top Tracks</span>
@@ -207,8 +209,9 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
           </h3>
           {tracks.length > 0 && (
             <button
+              type="button"
               onClick={() => playTrack(tracks[0], tracks)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10 text-xs font-semibold text-violet-300 hover:text-white transition"
+              className="nm-btn-glass flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs font-semibold text-violet-300 hover:text-white cursor-pointer"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
               <span>Play All</span>

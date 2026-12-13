@@ -383,7 +383,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
           <button
             type="button"
             onClick={() => setShowCreateModal(true)}
-            className="nm-keep-white inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold shadow-lg transition cursor-pointer"
+            className="nm-keep-white nm-btn-accent inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold shadow-lg cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>Create Playlist</span>

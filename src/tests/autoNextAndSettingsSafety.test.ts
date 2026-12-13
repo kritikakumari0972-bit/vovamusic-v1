@@ -5,6 +5,8 @@ import {
   resolveAutoplayRecoveryTracks,
   buildEmergencyFeedFallbackCandidates,
   isNearEndProgressStalled,
+  shouldAcceptTrackEndTrigger,
+  pickDirectAudioFallbackUrl,
 } from '../services/player/autoNextResolver';
 import {
   DEFAULT_CUSTOMIZATION,
@@ -104,7 +106,7 @@ describe('autoNextResolver & song-end continuity', () => {
     expect(result.map((t) => t.id)).toEqual(['hin-fresh', 'eng-1', 'hin-seen']);
   });
 
-  it('detects near-end progress stall only when playback is active near EOF and stalled', () => {
+  it('detects near-end progress stall only when playback is active near EOF and stalled beyond threshold', () => {
     expect(
       isNearEndProgressStalled({
         currentTime: 209.75,
@@ -114,7 +116,30 @@ describe('autoNextResolver & song-end continuity', () => {
         lastAdvanceAtMs: 1000,
         nowMs: 3500,
       })
+    ).toBe(false);
+
+    expect(
+      isNearEndProgressStalled({
+        currentTime: 209.75,
+        duration: 210,
+        isPlaying: true,
+        isVideoSuspended: false,
+        lastAdvanceAtMs: 1000,
+        nowMs: 4600,
+      })
     ).toBe(true);
+
+    expect(
+      isNearEndProgressStalled({
+        currentTime: 209.75,
+        duration: 210,
+        isPlaying: true,
+        isTrackLoading: true,
+        isVideoSuspended: false,
+        lastAdvanceAtMs: 1000,
+        nowMs: 5000,
+      })
+    ).toBe(false);
 
     expect(
       isNearEndProgressStalled({
@@ -137,6 +162,118 @@ describe('autoNextResolver & song-end continuity', () => {
         nowMs: 5000,
       })
     ).toBe(false);
+  });
+
+  it('rejects stale/loading/duplicate ended triggers while allowing genuine current-track completion', () => {
+    expect(
+      shouldAcceptTrackEndTrigger({
+        isStaleElement: true,
+        isVideoSuspended: false,
+        isTrackLoading: false,
+        activeAudioSessionId: 5,
+        playbackSessionId: 5,
+        endedHandledSessionId: 0,
+        readyState: 4,
+      })
+    ).toBe(false);
+
+    expect(
+      shouldAcceptTrackEndTrigger({
+        isStaleElement: false,
+        isVideoSuspended: false,
+        isTrackLoading: true,
+        activeAudioSessionId: 5,
+        playbackSessionId: 5,
+        endedHandledSessionId: 0,
+        readyState: 4,
+      })
+    ).toBe(false);
+
+    expect(
+      shouldAcceptTrackEndTrigger({
+        isStaleElement: false,
+        isVideoSuspended: false,
+        isTrackLoading: false,
+        activeAudioSessionId: 4,
+        playbackSessionId: 5,
+        endedHandledSessionId: 0,
+        readyState: 4,
+      })
+    ).toBe(false);
+
+    expect(
+      shouldAcceptTrackEndTrigger({
+        isStaleElement: false,
+        isVideoSuspended: false,
+        isTrackLoading: false,
+        activeAudioSessionId: 5,
+        playbackSessionId: 5,
+        endedHandledSessionId: 5,
+        readyState: 4,
+      })
+    ).toBe(false);
+
+    expect(
+      shouldAcceptTrackEndTrigger({
+        isStaleElement: false,
+        isVideoSuspended: false,
+        isTrackLoading: false,
+        activeAudioSessionId: 5,
+        playbackSessionId: 5,
+        endedHandledSessionId: 4,
+        readyState: 0,
+      })
+    ).toBe(false);
+
+    expect(
+      shouldAcceptTrackEndTrigger({
+        isStaleElement: false,
+        isVideoSuspended: false,
+        isTrackLoading: false,
+        activeAudioSessionId: 5,
+        playbackSessionId: 5,
+        endedHandledSessionId: 4,
+        readyState: 2,
+      })
+    ).toBe(true);
+  });
+
+  it('picks a full direct HTTPS audio fallback URL ahead of previews and excludes proxy URLs', () => {
+    const track = makeTrack('fb1', 'Fallback Song', 'Artist', {
+      availableSources: [
+        {
+          provider: 'saavn',
+          providerTrackId: '1',
+          streamUrl: '/api/stream/audio?title=Fallback',
+          quality: 'Proxy',
+          format: 'mp3',
+          isFullTrack: true,
+          isDownloadable: true,
+        },
+        {
+          provider: 'itunes',
+          providerTrackId: '2',
+          streamUrl: 'https://audio-ssl.itunes.apple.com/preview.m4a',
+          quality: 'Preview',
+          format: 'm4a',
+          isFullTrack: false,
+          isDownloadable: false,
+        },
+        {
+          provider: 'openmusic',
+          providerTrackId: '3',
+          streamUrl: 'https://mp3d.jamendo.com/download/track/123/mp32/',
+          quality: '320kbps MP3',
+          format: 'mp3',
+          isFullTrack: true,
+          isDownloadable: true,
+        },
+      ],
+    });
+
+    expect(pickDirectAudioFallbackUrl(track)).toBe(
+      'https://mp3d.jamendo.com/download/track/123/mp32/'
+    );
   });
 });
 
