@@ -56,6 +56,78 @@ describe('Vercel deployment configuration & serverless handler', () => {
       expect(manifestRes.status).toBe(200);
       const manifestJson = await manifestRes.json();
       expect(manifestJson.name).toBe('NovaMusic');
+
+      // Simulate Vercel @vercel/node pre-parsed req.body on POST routes (must not hang express.json())
+      let postStatus = 0;
+      let postBody = '';
+      await new Promise<void>((resolve, reject) => {
+        const fakeReq: any = {
+          method: 'POST',
+          url: '/api/playlists',
+          headers: { 'content-type': 'application/json' },
+          body: { name: 'Test Mix' },
+          complete: true,
+          on: () => fakeReq,
+          once: () => fakeReq,
+          removeListener: () => fakeReq,
+        };
+        const fakeRes: any = {
+          statusCode: 200,
+          headers: {} as Record<string, any>,
+          writableEnded: false,
+          destroyed: false,
+          setHeader(k: string, v: any) {
+            this.headers[k.toLowerCase()] = v;
+          },
+          getHeader(k: string) {
+            return this.headers[k.toLowerCase()];
+          },
+          status(code: number) {
+            this.statusCode = code;
+            return this;
+          },
+          json(obj: any) {
+            postStatus = this.statusCode;
+            postBody = JSON.stringify(obj);
+            this.writableEnded = true;
+            resolve();
+            return this;
+          },
+          send(val: any) {
+            postStatus = this.statusCode;
+            postBody = String(val || '');
+            this.writableEnded = true;
+            resolve();
+            return this;
+          },
+          end(val?: any) {
+            postStatus = this.statusCode;
+            if (val) postBody = String(val);
+            this.writableEnded = true;
+            resolve();
+            return this;
+          },
+          once() {
+            return this;
+          },
+          on() {
+            return this;
+          },
+        };
+        Promise.resolve(handler(fakeReq, fakeRes)).catch(reject);
+      });
+      expect(postStatus).toBeGreaterThanOrEqual(200);
+      expect(postStatus).toBeLessThan(500);
+      expect(postBody.length).toBeGreaterThan(0);
+
+      // Verify relative imports from api/index.ts, server.ts, and songDetectorGuardrails.ts always carry explicit extensions for Node 22 ESM
+      for (const relFile of ['api/index.ts', 'server.ts', 'src/services/ai/songDetectorGuardrails.ts']) {
+        const src = fs.readFileSync(path.join(rootDir, relFile), 'utf8');
+        const imports = Array.from(src.matchAll(/from\s+['"](\.[^'"]+)['"]/g)).map((m) => m[1]);
+        for (const spec of imports) {
+          expect(spec).toMatch(/\.(ts|tsx|js|mjs|json)$/);
+        }
+      }
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

@@ -349,6 +349,35 @@ describe('autoNextResolver & song-end continuity', () => {
     expect(areTracksTasteCompatible(ninetyEngSeed, validEng90s)).toBe(true);
     expect(areTracksTasteCompatible(ninetyEngSeed, valid90sCand)).toBe(false);
   });
+
+  it('never misclassifies secular film songs or artist names like Udit Narayan as Devotional', () => {
+    const pehlaNashaNoMeta = makeTrack('pn', 'Pehla Nasha', 'Udit Narayan, Sadhana Sargam');
+    const ramJaane = makeTrack('rj', 'Ram Jaane', 'Udit Narayan, Alka Yagnik');
+    const radhaSong = makeTrack('rk', 'Radha Kaise Na Jale', 'Udit Narayan, Asha Bhosle');
+    const realBhajan = makeTrack('bh', 'Hanuman Chalisa', 'Gulshan Kumar');
+    const shivaBhajan = makeTrack('sb', 'Mera Bhola Hai Bhandari', 'Hansraj Raghuwanshi');
+
+    expect(classifyTrackVibe(pehlaNashaNoMeta)).toBe('90s Bollywood');
+    expect(classifyTrackVibe(ramJaane)).toBe('90s Bollywood');
+    expect(classifyTrackVibe(radhaSong)).toBe('90s Bollywood');
+    expect(classifyTrackVibe(realBhajan)).toBe('Devotional');
+    expect(classifyTrackVibe(shivaBhajan)).toBe('Devotional');
+  });
+
+  it('prevents Hindi Sad/Romantic seeds from mixing Punjabi club or English/Party tracks, and isolates English Pop', () => {
+    const sadHindi = makeTrack('sad1', 'Channa Mereya', 'Arijit Singh');
+    const romHindi = makeTrack('rom1', 'Tum Hi Ho', 'Arijit Singh, Mithoon');
+    const punjabiClub = makeTrack('pun1', 'Brown Munde', 'AP Dhillon');
+    const partyTrack = makeTrack('pty1', 'Kala Chashma', 'Badshah, Neha Kakkar');
+    const weeknd = makeTrack('wk1', 'Blinding Lights', 'The Weeknd');
+
+    expect(classifyTrackVibe(sadHindi)).toBe('Sad');
+    expect(areTracksTasteCompatible(sadHindi, romHindi)).toBe(true);
+    expect(areTracksTasteCompatible(sadHindi, punjabiClub)).toBe(false);
+    expect(areTracksTasteCompatible(sadHindi, partyTrack)).toBe(false);
+    expect(areTracksTasteCompatible(weeknd, romHindi)).toBe(false);
+    expect(areTracksTasteCompatible(weeknd, punjabiClub)).toBe(false);
+  });
 });
 
 describe('computePerformanceProfileSettings render safety', () => {

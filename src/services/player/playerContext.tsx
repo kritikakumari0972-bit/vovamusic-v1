@@ -442,7 +442,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const recentArtistKeysRef = useRef<string[]>([]);
   const engagedArtistsRef = useRef<Map<string, number>>(new Map());
   const engagedArtistSamplesRef = useRef<Map<string, Track>>(new Map());
-  const engagedTracksRef = useRef<string[]>([]);
+  const engagedTracksRef = useRef<Track[]>([]);
   const skippedArtistCountsRef = useRef<Map<string, number>>(new Map());
   const maxPlaybackPositionRef = useRef<number>(0);
   const prewarmedTrackIdRef = useRef<string>('');
@@ -545,11 +545,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         Math.min(6, (engagedArtistsRef.current.get(primaryArtist) || 0) + 1)
       );
       engagedArtistSamplesRef.current.set(primaryArtist, prev);
-      const tTitle = String(prev.title || '').trim();
-      if (tTitle) {
+      const tTitleKey = normalizeTrackIdentityKey(prev.title);
+      if (prev.title) {
         engagedTracksRef.current = [
-          tTitle,
-          ...engagedTracksRef.current.filter((t) => t.toLowerCase() !== tTitle.toLowerCase()),
+          prev,
+          ...engagedTracksRef.current.filter(
+            (t) =>
+              t.id !== prev.id &&
+              (!tTitleKey || normalizeTrackIdentityKey(t.title) !== tTitleKey)
+          ),
         ].slice(0, 12);
       }
       const prevSkips = skippedArtistCountsRef.current.get(artistKey) || 0;
@@ -958,7 +962,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const buildTasteQueryUrl = async (track: Track): Promise<string> => {
     const artistWeights = new Map<string, number>();
     const genreWeights = new Map<string, number>();
-    const tasteTrackSet = new Set<string>(engagedTracksRef.current.slice(0, 5));
+    const tasteTrackSet = new Set<string>();
     const seedArtistKey = getPrimaryArtistKey(track.artist);
 
     const addArtistWeight = (rawArtist?: string, weight = 1) => {
@@ -993,9 +997,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const isStrictVibeSeed = Boolean(activeVibe && STRICT_ISOLATED_VIBES.has(activeVibe));
 
     if (!isStrictVibeSeed) {
+      for (const et of engagedTracksRef.current) {
+        if (!et?.title) continue;
+        if (!areTracksTasteCompatible(track, et)) continue;
+        tasteTrackSet.add(et.title.trim());
+        if (tasteTrackSet.size >= 5) break;
+      }
+
       engagedArtistsRef.current.forEach((score, artistName) => {
         const sample = engagedArtistSamplesRef.current.get(artistName);
-        if (sample && !areTracksTasteCompatible(track, sample)) return;
+        if (!sample || !areTracksTasteCompatible(track, sample)) return;
         addArtistWeight(artistName, score * 2);
       });
 
@@ -1115,7 +1126,19 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   };
 
+  const orderInterestPoolForDisplay = (pool: Track[], seedTrack?: Track | null): Track[] => {
+    if (pool.length <= 1) return pool;
+    const { nextSong, remaining } = pickRandomizedInterestTrack(pool, seedTrack);
+    return nextSong ? [nextSong, ...remaining] : pool;
+  };
+
   const fetchEmergencyFeedCandidates = async (seedTrack: Track | null | undefined): Promise<Track[]> => {
+    const preferCompatible = (list: Track[]): Track[] => {
+      if (list.length === 0) return list;
+      const compatible = list.filter((t) => areTracksTasteCompatible(seedTrack, t));
+      return compatible.length > 0 ? compatible : list;
+    };
+
     try {
       const feedRes = await fetch(resolveApiUrl('/api/home/feed'), {
         signal: AbortSignal.timeout(5000),
@@ -1127,7 +1150,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           seedTrack,
           recentPlayedKeysRef.current
         );
-        if (fromFeed.length > 0) return fromFeed;
+        if (fromFeed.length > 0) return preferCompatible(fromFeed);
       }
     } catch {}
 
@@ -1139,13 +1162,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         seedTrack,
         recentPlayedKeysRef.current
       );
-      if (candidates.length > 0) return candidates;
+      if (candidates.length > 0) return preferCompatible(candidates);
     } catch {}
 
-    return buildEmergencyFeedFallbackCandidates(
-      { queue: queueRef.current },
-      seedTrack,
-      recentPlayedKeysRef.current
+    return preferCompatible(
+      buildEmergencyFeedFallbackCandidates(
+        { queue: queueRef.current },
+        seedTrack,
+        recentPlayedKeysRef.current
+      )
     );
   };
 
@@ -1182,12 +1207,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           });
           if (recovered.length > 0) {
             if (append) {
-              const merged = [...userInterestUpcomingRef.current, ...recovered].slice(0, 24);
+              const merged = orderInterestPoolForDisplay(
+                [...userInterestUpcomingRef.current, ...recovered].slice(0, 24),
+                track
+              );
               userInterestUpcomingRef.current = merged;
               setUserInterestUpcoming(merged);
             } else {
-              userInterestUpcomingRef.current = recovered;
-              setUserInterestUpcoming(recovered);
+              const ordered = orderInterestPoolForDisplay(recovered, track);
+              userInterestUpcomingRef.current = ordered;
+              setUserInterestUpcoming(ordered);
             }
             return;
           }
@@ -1198,7 +1227,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!append && fetchSeq === interestFetchSeqRef.current && userInterestUpcomingRef.current.length === 0) {
         const emergency = await fetchEmergencyFeedCandidates(track);
         if (fetchSeq === interestFetchSeqRef.current && emergency.length > 0) {
-          const slice = emergency.slice(0, 12);
+          const slice = orderInterestPoolForDisplay(emergency.slice(0, 12), track);
           userInterestUpcomingRef.current = slice;
           setUserInterestUpcoming(slice);
         }
@@ -1208,7 +1237,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!append && fetchSeq === interestFetchSeqRef.current && userInterestUpcomingRef.current.length === 0) {
         const emergency = await fetchEmergencyFeedCandidates(track);
         if (fetchSeq === interestFetchSeqRef.current && emergency.length > 0) {
-          const slice = emergency.slice(0, 12);
+          const slice = orderInterestPoolForDisplay(emergency.slice(0, 12), track);
           userInterestUpcomingRef.current = slice;
           setUserInterestUpcoming(slice);
         }
@@ -2873,74 +2902,77 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     // 3. Randomized AI-Curated Autoplay: Pick an unseen, artist-diverse track matching the user's vibe
-    if (userInterestUpcomingRef.current.length > 0) {
-      const { nextSong, remaining } = pickRandomizedInterestTrack(
-        userInterestUpcomingRef.current,
-        currentTrackRef.current
-      );
+      if (userInterestUpcomingRef.current.length > 0) {
+        const { nextSong, remaining } = pickRandomizedInterestTrack(
+          userInterestUpcomingRef.current,
+          currentTrackRef.current
+        );
 
-      if (nextSong) {
-        userInterestUpcomingRef.current = remaining;
-        setUserInterestUpcoming(remaining);
-        void playTrack(nextSong, undefined, 'autoplay', cfOpt);
-        if (remaining.length <= 4) {
-          fetchUserInterestTracks(nextSong, { append: true });
+        if (nextSong) {
+          const orderedRemaining = orderInterestPoolForDisplay(remaining, nextSong);
+          userInterestUpcomingRef.current = orderedRemaining;
+          setUserInterestUpcoming(orderedRemaining);
+          void playTrack(nextSong, undefined, 'autoplay', cfOpt);
+          if (orderedRemaining.length <= 4) {
+            fetchUserInterestTracks(nextSong, { append: true });
+          }
+          return;
         }
-        return;
       }
-    }
 
-    // 4. Dynamically fetch fresh personalized AI discovery when upcoming buffer is exhausted
-    const cur = currentTrackRef.current;
-    if (cur) {
-      try {
-        const url = await buildTasteQueryUrl(cur);
-        if (isSupersededAdvance()) return;
-        const res = await fetch(resolveApiUrl(url), { signal: AbortSignal.timeout(8000) });
-        if (isSupersededAdvance()) return;
-        if (res.ok) {
-          const data = await res.json();
+      // 4. Dynamically fetch fresh personalized AI discovery when upcoming buffer is exhausted
+      const cur = currentTrackRef.current;
+      if (cur) {
+        try {
+          const url = await buildTasteQueryUrl(cur);
           if (isSupersededAdvance()) return;
-          if (data.clusterName) setUserInterestCluster(data.clusterName);
-          if (Array.isArray(data.tracks) && data.tracks.length > 0) {
-            const candidates = resolveAutoplayRecoveryTracks({
-              seedTrack: cur,
-              rawTracks: data.tracks,
-              applyVibeFilter: (tracks) => tracks.filter((t) => areTracksTasteCompatible(cur, t)),
-              filterUnplayedFresh: (tracks) => filterUnplayedFreshTracks(tracks, cur),
-            });
+          const res = await fetch(resolveApiUrl(url), { signal: AbortSignal.timeout(8000) });
+          if (isSupersededAdvance()) return;
+          if (res.ok) {
+            const data = await res.json();
+            if (isSupersededAdvance()) return;
+            if (data.clusterName) setUserInterestCluster(data.clusterName);
+            if (Array.isArray(data.tracks) && data.tracks.length > 0) {
+              const candidates = resolveAutoplayRecoveryTracks({
+                seedTrack: cur,
+                rawTracks: data.tracks,
+                applyVibeFilter: (tracks) => tracks.filter((t) => areTracksTasteCompatible(cur, t)),
+                filterUnplayedFresh: (tracks) => filterUnplayedFreshTracks(tracks, cur),
+              });
 
-            const { nextSong, remaining } = pickRandomizedInterestTrack(candidates, cur);
-            if (nextSong) {
-              userInterestUpcomingRef.current = remaining;
-              setUserInterestUpcoming(remaining);
-              void playTrack(nextSong, undefined, 'autoplay', cfOpt);
+              const { nextSong, remaining } = pickRandomizedInterestTrack(candidates, cur);
+              if (nextSong) {
+                const orderedRemaining = orderInterestPoolForDisplay(remaining, nextSong);
+                userInterestUpcomingRef.current = orderedRemaining;
+                setUserInterestUpcoming(orderedRemaining);
+                void playTrack(nextSong, undefined, 'autoplay', cfOpt);
+                return;
+              }
+            }
+          }
+        } catch (err) {
+          console.warn('Smart interest auto-play recovery error:', err);
+        }
+
+        if (isSupersededAdvance()) return;
+
+        // 5. Emergency fallback: use cached home feed / local history / queue pool so song end never silently stalls
+        try {
+          const emergencyPool = await fetchEmergencyFeedCandidates(cur);
+          if (isSupersededAdvance()) return;
+          if (emergencyPool.length > 0) {
+            const { nextSong, remaining } = pickRandomizedInterestTrack(emergencyPool, cur);
+            const chosen = nextSong || emergencyPool[0];
+            if (chosen) {
+              const orderedRemaining = orderInterestPoolForDisplay(remaining.slice(0, 12), chosen);
+              userInterestUpcomingRef.current = orderedRemaining;
+              setUserInterestUpcoming(orderedRemaining);
+              void playTrack(chosen, undefined, 'autoplay', cfOpt);
               return;
             }
           }
-        }
-      } catch (err) {
-        console.warn('Smart interest auto-play recovery error:', err);
+        } catch {}
       }
-
-      if (isSupersededAdvance()) return;
-
-      // 5. Emergency fallback: use cached home feed / local history / queue pool so song end never silently stalls
-      try {
-        const emergencyPool = await fetchEmergencyFeedCandidates(cur);
-        if (isSupersededAdvance()) return;
-        if (emergencyPool.length > 0) {
-          const { nextSong, remaining } = pickRandomizedInterestTrack(emergencyPool, cur);
-          const chosen = nextSong || emergencyPool[0];
-          if (chosen) {
-            userInterestUpcomingRef.current = remaining.slice(0, 12);
-            setUserInterestUpcoming(remaining.slice(0, 12));
-            void playTrack(chosen, undefined, 'autoplay', cfOpt);
-            return;
-          }
-        }
-      } catch {}
-    }
 
     if (!isSupersededAdvance()) {
       setIsPlaying(false);

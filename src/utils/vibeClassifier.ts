@@ -2,7 +2,7 @@ import { Track } from '../types/music';
 import {
   REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE,
   isEraAuthenticArtist,
-} from '../services/ai/classicCatalogRegistry';
+} from '../services/ai/classicCatalogRegistry.ts';
 
 export type TrackVibeCategory =
   | 'Devotional'
@@ -38,17 +38,61 @@ export const STRICT_ISOLATED_VIBES = new Set<TrackVibeCategory>([
   'Sufi',
 ]);
 
-const DEVOTIONAL_CORE_REGEX =
-  /\b(bhajan|aarti|arti|chalisa|mantra|stotra|stotram|kirtan|stuti|vandana|amritwani|amritvani|ashtakam|sahastranam|sundarkand|gayatri|mrityunjay|bhakti|satsang|katha|gurbani|shabad|waheguru|satnam|ardas|hanuman|bajrang|pawanputra|anjani|ganesh|ganpati|gajanana|vakratunda|sukhkarta|shiva?|shankara?|shambhu|mahadev|bhole|bholenath|bhandari|parvati|gauri|krishna|kanha|radha|radhe|shyam|govind|gopal|keshav|keshavam|madhav|murari|damodar|achyutam|raghupati|raghav|raghunandan|siya|ram|raam|ramayan|janaki|durga|devi|ambey|ambe|maiya|vaishno|sherawali|navratri|mahakali|saraswati|lakshmi|laxmi|narayan|vishnu|namah|namo\s+namo|namoh|prabhu|bhagwan|ishwar|venkatesh|narasimha|narsingh|khatu|salasar|shirdi|sai\s+baba|jagannath|vrindavan|kedarnath|devotional|spiritual|aaradhana|prarthana|namaskar|shlok|paath|dohavali|chaupai|meera|ek\s+onkar|hari\s+om|om\s+jai|har\s+har)\b/i;
+// Unambiguous devotional terms (safe against artist names like Udit Narayan, Shankar Mahadevan, Devi Sri Prasad)
+const EXPLICIT_DEVOTIONAL_REGEX =
+  /\b(bhajan|aarti|arti|chalisa|mantra|stotra|stotram|kirtan|stuti|vandana|amritwani|amritvani|ashtakam|sahastranam|sundarkand|gayatri|mrityunjay|bhakti|satsang|katha|gurbani|shabad|waheguru|satnam|ardas|devotional|spiritual|aaradhana|prarthana|namaskar|shlok|paath|dohavali|chaupai|ek\s+onkar|hari\s+om|om\s+jai|har\s+har|namah|namo\s+namo|namoh|achyutam\s+keshavam|mera\s+bhola\s+hai\s+bhandari|shiv\s+tandav|mere\s+ghar\s+ram\s+aaye|sukhkarta|vakratunda|gajanana|raghupati\s+raghav|jai\s+shri\s+ram|jai\s+hanuman|om\s+namah\s+shivaya|hare\s+krishna|hare\s+rama|bhole\s+bhandari|khatu\s+shyam|sai\s+baba|vaishno\s+devi|sherawali\s+maiya|pawanputra|anjani\s+putra)\b/i;
+
+const DEITY_WITH_DEVOTIONAL_CONTEXT_REGEX =
+  /\b(hanuman|bajrang|ganesh|ganpati|shiva?|shankara?|shambhu|mahadev|bhole|bholenath|parvati|gauri|krishna|kanha|radha|radhe|shyam|govind|gopal|keshav|madhav|murari|damodar|ram|raam|ramayan|durga|devi|ambey|ambe|maiya|navratri|mahakali|saraswati|lakshmi|laxmi|narayan|vishnu|narasimha|jagannath|vrindavan|kedarnath)\b/i;
+
+const DEVOTIONAL_CONTEXT_CUE_REGEX =
+  /\b(jai|shri|shree|om|bolo|bhajan|aarti|arti|chalisa|mantra|stotra|kirtan|stuti|vandana|bhakti|naam|darbar|mandir|dham|tandav|katha|paath|mere\s+ghar)\b/i;
 
 const EXCLUSIVE_DEVOTIONAL_ARTIST_REGEX =
   /\b(lakhbir\s+singh|lakkha|anup\s+jalota|jaya\s+kishori|hansraj\s+raghuwanshi|narendra\s+chanchal|rasraj|indresh\s+upadhyay|devkinandan|bageshwar|prem\s+bhushan|tripti\s+shakya|sanjo\s+baghel|swasti\s+mehul|trilok\s+chand|babita\s+sharma|pujya|brahma\s+kumaris|iskcon|narci)\b/i;
+
+const SECULAR_FILM_OR_POP_ARTIST_REGEX =
+  /\b(udit\s+narayan|kumar\s+sanu|alka\s+yagnik|abhijeet|kavita\s+krishnamurthy|lata\s+mangeshkar|kishore\s+kumar|mohammed\s+rafi|asha\s+bhosle|sadhana\s+sargam|arijit\s+singh|shreya\s+ghoshal|sonu\s+nigam|pritam|vishal[\s-]+shekhar|shankar[\s-]+ehsaan[\s-]+loy|shankar\s+mahadevan|devi\s+sri\s+prasad|a\.?\s*r\.?\s*rahman|atif\s+aslam|mohit\s+chauhan|badshah|honey\s+singh|diljit|karan\s+aujla)\b/i;
+
+const DEVOTIONAL_REJECT_REGEX =
+  /\b(dj\s*mix|club\s*mix|party\s*mix|item\s*song|breakup|mashup|slowed\s*\+?\s*reverb|drift\s*phonk|bollywood\s*love|romantic\s*hits|ram\s+jaane|ram\s+lakhan|om\s+shanti\s+om|radha\s+kaise\s+na\s+jale|ram\s+leela|goliyon\s+ki\s+raasleela)\b/i;
+
+export function isDevotionalTrack(
+  title: string,
+  artist: string,
+  album = '',
+  genreStr = ''
+): boolean {
+  const titleAlbum = `${title || ''} ${album || ''}`;
+  if (DEVOTIONAL_REJECT_REGEX.test(titleAlbum)) return false;
+  if (/\b(devotional|bhakti|bhajan)\b/i.test(genreStr)) return true;
+  if (EXCLUSIVE_DEVOTIONAL_ARTIST_REGEX.test(artist || '')) return true;
+  if (EXPLICIT_DEVOTIONAL_REGEX.test(titleAlbum)) return true;
+  if (
+    DEITY_WITH_DEVOTIONAL_CONTEXT_REGEX.test(titleAlbum) &&
+    DEVOTIONAL_CONTEXT_CUE_REGEX.test(titleAlbum) &&
+    !SECULAR_FILM_OR_POP_ARTIST_REGEX.test(artist || '')
+  ) {
+    return true;
+  }
+  if (
+    /\b(hariharan|gulshan\s+kumar|anuradha\s+paudwal|maithili\s+thakur|suresh\s+wadkar|jubin\s+nautiyal)\b/i.test(
+      artist || ''
+    ) &&
+    (EXPLICIT_DEVOTIONAL_REGEX.test(titleAlbum) ||
+      (DEITY_WITH_DEVOTIONAL_CONTEXT_REGEX.test(titleAlbum) &&
+        DEVOTIONAL_CONTEXT_CUE_REGEX.test(titleAlbum)))
+  ) {
+    return true;
+  }
+  return false;
+}
 
 const SUFI_GHAZAL_REGEX =
   /\b(sufi|qawwali|qawali|ghazal|kalam|nusrat\s+fateh|rahat\s+fateh|abida\s+parveen|jagjit\s+singh|pankaj\s+udhas|ghulam\s+ali|mehdi\s+hassan|sabri\s+brothers|wadali\s+brothers|kailash\s+kher|rabbi\s+shergill|kavita\s+seth|rekha\s+bhardwaj|harshdeep\s+kaur|kun\s+faya\s+kun|tajdar|afreen|dama\s+dam|chaap\s+tilak|bhar\s+do\s+jholi|tere\s+bin\s+nahi\s+lagda|chithhi\s+na\s+koi\s+sandesh|hothon\s+se\s+chhu\s+lo|tum\s+itna\s+jo\s+muskura)\b/i;
 
 const NINETIES_ENGLISH_REGEX =
-  /\b(backstreet\s+boys|nsync|\*nsync|spice\s+girls|britney\s+spears|whitney\s+houston|celine\s+dion|mariah\s+carey|george\s+michael|bryan\s+adams|roxette|savage\s+garden|westlife|boyzone|blue\b|a1\b|vengaboys|aqua\b|ace\s+of\s+base|nirvana|pearl\s+jam|soundgarden|red\s+hot\s+chili|oasis\b|blur\b|r\.?e\.?m\.?|goo\s+goo\s+dolls|matchbox\s+twenty|counting\s+crows|the\s+cranberries|tlc\b|destiny'?s\s+child|boys\s+ii\s+men|boyz\s+ii\s+men|richard\s+marx|phil\s+collins|modern\s+talking|michael\s+learns|mltr|rick\s+astley|a-ha|eurythmics|enigma\b|ace\s+of\s+base|corrs|natalie\s+imbruglia|shania\s+twain|alisha\s+chinai\s+made\s+in\s+india|careless\s+whisper|my\s+heart\s+will\s+go\s+on|i\s+want\s+it\s+that\s+way|everybody\s+wants\s+to\s+rule|take\s+on\s+me|summer\s+of\s+'?69|hotel\s+california|november\s+rain|wonderwall|zombie\b|iris\b)\b/i;
+  /\b(backstreet\s+boys|nsync|\*nsync|spice\s+girls|britney\s+spears|whitney\s+houston|celine\s+dion|mariah\s+carey|george\s+michael|bryan\s+adams|roxette|savage\s+garden|westlife|boyzone|blue\b|a1\b|vengaboys|aqua\b|ace\s+of\s+base|nirvana|pearl\s+jam|soundgarden|red\s+hot\s+chili|oasis\b|blur\b|r\.?e\.?m\.?|goo\s+goo\s+dolls|matchbox\s+twenty|counting\s+crows|the\s+cranberries|tlc\b|destiny'?s\s+child|boys\s+ii\s+men|boyz\s+ii\s+men|richard\s+marx|phil\s+collins|modern\s+talking|michael\s+learns|mltr|rick\s+astley|a-ha|eurythmics|enigma\b|corrs|natalie\s+imbruglia|shania\s+twain|careless\s+whisper|my\s+heart\s+will\s+go\s+on|i\s+want\s+it\s+that\s+way|everybody\s+wants\s+to\s+rule|take\s+on\s+me|summer\s+of\s+'?69|hotel\s+california|november\s+rain|wonderwall|zombie\b|iris\b)\b/i;
 
 export function parseReleaseYear(releaseDate?: string | null): number {
   const m = String(releaseDate || '').match(/\b(19\d{2}|20\d{2})\b/);
@@ -88,10 +132,23 @@ export function inferTrackLanguage(track?: Track | null): InferredTrackLanguage 
   if (vibe === '90s Bollywood' || vibe === 'Bollywood' || vibe === 'Sufi') return 'hindi';
 
   const text = `${track.title || ''} ${track.artist || ''} ${track.album || ''}`.toLowerCase();
-  if (/\b(tum|tera|tere|teri|dil|pyar|pyaar|ishq|mohabbat|zindagi|sanam|hum|aaj|kal|mere|mera|meri|kya|kaise|kyun|jaan|khuda|rabba|yaar|sapna|chand|raat|subah|barsaat|saawan|dupatta|mehboob|dhadkan|ashiq|aashiqui)\b/.test(text)) {
+  if (
+    /\b(tum|tera|tere|teri|dil|pyar|pyaar|ishq|mohabbat|zindagi|sanam|hum|aaj|kal|mere|mera|meri|kya|kaise|kyun|jaan|khuda|rabba|yaar|sapna|chand|raat|subah|barsaat|saawan|dupatta|mehboob|dhadkan|ashiq|aashiqui|tadap|judai|bekhayali|channa|kesariya|arijit|shreya|jubin|atif|darshan raval|sonu nigam|udit narayan|kumar sanu|alka yagnik|kishore kumar|lata mangeshkar|mohammed rafi|asha bhosle|pritam|vishal|sachet|mithoon|armaan malik|mohit chauhan|shaan|sunidhi|b praak|jaani|palak muchhal|tulsi kumar|stebin ben|asees kaur)\b/.test(
+      text
+    )
+  ) {
     return 'hindi';
   }
-  if (vibe === 'Pop' || vibe === 'Rock' || vibe === 'Electronic') return 'english';
+  if (
+    vibe === 'Pop' ||
+    vibe === 'Rock' ||
+    vibe === 'Electronic' ||
+    /\b(the weeknd|ed sheeran|taylor swift|dua lipa|bruno mars|justin bieber|billie eilish|eminem|drake|kendrick|travis scott|post malone|coldplay|imagine dragons|onerepublic|linkin park|adele|lewis capaldi|sam smith|dean lewis|james arthur|maroon 5|harry styles|olivia rodrigo|sabrina carpenter|tate mcrae|benson boone|teddy swims|alan walker|marshmello|chainsmokers|calvin harris|david guetta|john legend|christina perri)\b/.test(
+      text
+    )
+  ) {
+    return 'english';
+  }
   return null;
 }
 
@@ -105,12 +162,8 @@ export function classifyTrackVibe(track?: Track | null): TrackVibeCategory | nul
   const releaseYear = parseReleaseYear(track.releaseDate);
   const langLower = String(track.language || '').trim().toLowerCase();
 
-  // 1. Check strict Devotional/Bhakti FIRST using genre or devotional title/exclusive artists
-  if (
-    /devotional|bhajan|bhakti/i.test(genreLower) ||
-    DEVOTIONAL_CORE_REGEX.test(titleAlbum) ||
-    EXCLUSIVE_DEVOTIONAL_ARTIST_REGEX.test(track.artist || '')
-  ) {
+  // 1. Strict Devotional/Bhakti FIRST — without falsely catching secular film artists/titles
+  if (isDevotionalTrack(track.title || '', track.artist || '', track.album || '', genreLower)) {
     return 'Devotional';
   }
 
@@ -155,7 +208,7 @@ export function classifyTrackVibe(track?: Track | null): TrackVibeCategory | nul
   if (/party|dance|club/i.test(genreLower)) return 'Party';
   if (/punjabi/i.test(genreLower)) return 'Punjabi';
   if (/romantic/i.test(genreLower)) return 'Romantic';
-  if (/sad/i.test(genreLower)) return 'Sad';
+  if (/sad|heartbreak|melancholy/i.test(genreLower)) return 'Sad';
   if (/motivational|gym|workout/i.test(genreLower)) return 'Motivational';
   if (/hip-?hop|rap/i.test(genreLower)) return 'Hip-Hop';
   if (/electronic|edm/i.test(genreLower)) return 'Electronic';
@@ -186,25 +239,31 @@ export function classifyTrackVibe(track?: Track | null): TrackVibeCategory | nul
   if (/kishore|lata mangeshkar|\brafi\b|asha bhosle|kumar sanu|udit narayan|alka yagnik|abhijeet|kavita krishnamurthy|sadhana sargam|anuradha paudwal|nadeem-shravan|jatin-lalit|anu malik|viju shah|lucky ali|bappi lahiri|s\.?\s*p\.?\s*balasubrahmanyam|retro|90s/i.test(full)) {
     return '90s Bollywood';
   }
-  if (/kala chashma|kar gayi chull|badtameez dil|abhi toh party|saturday saturday|london thumakda|ghungroo|nashe si chadh|dj waley babu|bom diggy|aankh marey|morni banke|saki saki|garmi|bijlee bijlee|lamberghini|gallan goodiyaan|tamma tamma/i.test(full)) {
+  if (/kala chashma|kar gayi chull|badtameez dil|abhi toh party|saturday saturday|london thumakda|ghungroo|nashe si chadh|dj waley babu|bom diggy|aankh marey|morni banke|saki saki|garmi|bijlee bijlee|lamberghini|gallan goodiyaan|tamma tamma|badshah|honey singh|yo yo|mika singh|neha kakkar|tony kakkar/i.test(full)) {
     return 'Party';
   }
-  if (/arijit|atif aslam|jubin|shreya|darshan raval|pritam|vishal mishra|sachin-jigar|arman malik|sonu nigam|\bkk\b|mohit chauhan|kesariya|tum hi ho|bollywood/i.test(full)) {
+  if (/channa mereya|agar tum saath ho|bekhayali|phir bhi tumko|hamari adhuri|tujhe kitna chahne|ae dil hai mushkil|kaun tujhe|mann bharya|qismat|filhall|thukra ke mera pyaar|b praak|jaani\b|lewis capaldi|someone you loved|someone like you|dean lewis|james arthur|sam smith|stay with me|lord huron|the night we met/i.test(full)) {
+    return 'Sad';
+  }
+  if (/tum hi ho|kesariya|raataan lambiyan|apna bana le|shayad\b|agar tum mil jao|tere hawale|ve maahi|pehli nazar|tera hone laga hoon|khuda jaane|main agar kahoon|zaalima|mast magan|subhanallah|tu jaane na|until i found you|stephen sanchez|die with a smile|john legend|all of me|a thousand years|christina perri|thinking out loud|perfect\b/i.test(full)) {
+    return 'Romantic';
+  }
+  if (/arijit|atif aslam|jubin|shreya|darshan raval|pritam|vishal mishra|vishal[\s-]+shekhar|shankar[\s-]+ehsaan|sachet[\s-]+parampara|sachin-jigar|arman malik|armaan malik|sonu nigam|\bkk\b|mohit chauhan|shaan\b|sunidhi chauhan|mithoon|papon|javed ali|asees kaur|tulsi kumar|stebin ben|palak muchhal|rochak kohli|amaal mallik|neeti mohan|shilpa rao|himesh reshammiya|ajay[\s-]+atul|amit trivedi|bollywood/i.test(full)) {
     return 'Bollywood';
   }
-  if (/divine\b|kr\$na|krsna|raftaar|seedhe maut|mc stan|emiway|eminem|drake|kendrick|travis scott|kanye|21 savage|metro boomin|hip.?hop/i.test(full)) {
+  if (/divine\b|kr\$na|krsna|raftaar|seedhe maut|mc stan|emiway|eminem|drake|kendrick|travis scott|kanye|21 savage|metro boomin|future\b|lil baby|j\.?\s*cole|hip.?hop/i.test(full)) {
     return 'Hip-Hop';
   }
-  if (/alan walker|marshmello|martin garrix|calvin harris|david guetta|chainsmokers|kygo|avicii|skrillex|tiesto|illenium|\bedm\b/i.test(full)) {
+  if (/alan walker|marshmello|martin garrix|calvin harris|david guetta|chainsmokers|kygo|avicii|skrillex|tiesto|illenium|zedd\b|alesso|dj snake|major lazer|clean bandit|lost frequencies|galantis|kshmr|\bedm\b/i.test(full)) {
     return 'Electronic';
   }
-  if (/the weeknd|dua lipa|bruno mars|ed sheeran|taylor swift|billie eilish|ariana grande|justin bieber|post malone|shawn mendes|harry styles|charlie puth|olivia rodrigo|\bsza\b|sabrina carpenter/i.test(full)) {
+  if (/the weeknd|dua lipa|bruno mars|ed sheeran|taylor swift|billie eilish|ariana grande|justin bieber|post malone|shawn mendes|harry styles|charlie puth|olivia rodrigo|\bsza\b|sabrina carpenter|adele\b|maroon 5|tate mcrae|benson boone|teddy swims|katy perry|lady gaga|rihanna|selena gomez|camila cabello|miley cyrus|doja cat|the kid laroi|lauv\b|sia\b|halsey|khalid|ellie goulding|zayn|stephen sanchez|jvke/i.test(full)) {
     return 'Pop';
   }
-  if (/imagine dragons|onerepublic|coldplay|linkin park|arctic monkeys|tame impala|queen/i.test(full)) {
+  if (/imagine dragons|onerepublic|coldplay|linkin park|arctic monkeys|tame impala|queen\b|twenty one pilots|fall out boy|the neighbourhood|glass animals|green day|foo fighters|radiohead|the killers/i.test(full)) {
     return 'Rock';
   }
-  if (/lofi|lo-fi|prateek kuhad|anuv jain|cigarettes after sex|joji/i.test(full)) {
+  if (/lofi|lo-fi|prateek kuhad|anuv jain|cigarettes after sex|joji|kasoor|baarishein|husn\b/i.test(full)) {
     return 'Chill';
   }
 
@@ -299,8 +358,6 @@ export function areTracksTasteCompatible(
 
   // Non-strict seed vibes must never pull in isolated vibes unless same vibe
   if (cv && STRICT_ISOLATED_VIBES.has(cv) && cv !== sv) {
-    // Allow 90s Bollywood / Sufi inside Romantic/Sad Hindi seeds unless era-locked,
-    // but NEVER mix Devotional, Phonk, Haryanvi, Anime, K-Pop, South Indian, or 90s English into mismatched streams.
     if (
       cv === 'Devotional' ||
       cv === 'Phonk' ||
@@ -315,10 +372,39 @@ export function areTracksTasteCompatible(
     if ((cv === '90s Bollywood' || cv === 'Sufi') && seedLang === 'english') return false;
   }
 
+  // Keep English streams strictly isolated from Indian/Asian catalog classifications
+  if (
+    seedLang === 'english' &&
+    (cv === 'Bollywood' ||
+      cv === 'Punjabi' ||
+      cv === '90s Bollywood' ||
+      cv === 'Sufi' ||
+      cv === 'Haryanvi' ||
+      cv === 'South Indian' ||
+      cv === 'Devotional')
+  ) {
+    return false;
+  }
+
+  // Keep Punjabi club tracks out of Hindi Sad / Romantic / Bollywood streams unless seed is Punjabi or Party
+  if (
+    seedLang === 'hindi' &&
+    sv !== 'Party' &&
+    sv !== 'Punjabi' &&
+    (cv === 'Punjabi' || candLang === 'punjabi')
+  ) {
+    return false;
+  }
+
   // Mood conflict prevention
   if (sv === 'Party' && (cv === 'Sad' || cv === 'Chill' || cv === 'Sufi')) return false;
-  if ((sv === 'Sad' || sv === 'Chill') && cv === 'Party') return false;
-  if (sv === 'Motivational' && (cv === 'Sad' || cv === 'Chill')) return false;
+  if ((sv === 'Sad' || sv === 'Chill') && (cv === 'Party' || cv === 'Phonk' || cv === 'Electronic' || cv === 'Hip-Hop' || cv === 'Rock' || cv === 'Motivational')) {
+    return false;
+  }
+  if (sv === 'Romantic' && (cv === 'Party' || cv === 'Phonk' || cv === 'Electronic' || cv === 'Hip-Hop' || cv === 'Rock' || cv === 'Motivational')) {
+    return false;
+  }
+  if (sv === 'Motivational' && (cv === 'Sad' || cv === 'Chill' || cv === 'Romantic')) return false;
 
   // Strict language fence when seed language is clear and candidate contradicts it
   if (seedLang && candLang && seedLang !== candLang) {
@@ -355,17 +441,10 @@ export function filterQueueForTrackVibe(track: Track, candidateQueue: Track[]): 
     return sameVibe.length > 0 ? sameVibe : [track];
   }
 
-  // For broad categories (e.g. Party, Bollywood, Punjabi, Romantic, Sad), remove conflicting strict genres
   const conflictingStrict = candidateQueue.filter((item) => {
     if (item.id === track.id) return true;
     if (seedAlbumLow && item.album && item.album.trim().toLowerCase() === seedAlbumLow) return true;
-    const itemVibe = classifyTrackVibe(item);
-    if (!itemVibe) return true;
-    if (itemVibe === 'Devotional' || itemVibe === 'Phonk') return false;
-    if (seedVibe === 'Party' && itemVibe === 'Sad') return false;
-    if (seedVibe === 'Sad' && itemVibe === 'Party') return false;
-    if (seedVibe === 'Motivational' && itemVibe === 'Sad') return false;
-    return true;
+    return areTracksTasteCompatible(track, item);
   });
 
   return conflictingStrict.length > 0 ? conflictingStrict : [track];

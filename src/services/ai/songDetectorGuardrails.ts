@@ -1,8 +1,8 @@
-export * from './classicCatalogRegistry';
+export * from './classicCatalogRegistry.ts';
 import {
   CANONICAL_CLASSIC_TITLE_ALIASES,
   canonicalClassicTitleKey,
-} from './classicCatalogRegistry';
+} from './classicCatalogRegistry.ts';
 
 export function decodeBasicHtmlEntities(text: string): string {
   return String(text || '')

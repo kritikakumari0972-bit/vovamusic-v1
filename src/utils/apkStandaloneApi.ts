@@ -15,6 +15,7 @@ import {
   classifyTrackVibe,
   getVibeClusterDisplayName,
   inferTrackLanguage,
+  isDevotionalTrack,
   parseReleaseYear,
   STRICT_ISOLATED_VIBES,
 } from './vibeClassifier';
@@ -1111,12 +1112,13 @@ async function handleRecommendations(params: URLSearchParams): Promise<any> {
   });
 
   const seedVibe = classifyTrackVibe(syntheticSeed);
-  const seedLang = inferTrackLanguage(syntheticSeed) || language;
+  const seedLang = inferTrackLanguage(syntheticSeed) || language || null;
   const primarySeedArtist = artist.split(/,|&|\bfeat\.?\b/i)[0]?.trim() || '';
   const primarySeedArtistKey = getStandalonePrimaryArtistKey(primarySeedArtist);
 
   const saavnQueries: string[] = [];
   const deezerQueries: string[] = [];
+  const itunesQueries: string[] = [];
 
   if (seedVibe === '90s Bollywood') {
     if (primarySeedArtist) saavnQueries.push(`${primarySeedArtist} 90s classic hits`);
@@ -1126,19 +1128,25 @@ async function handleRecommendations(params: URLSearchParams): Promise<any> {
       'Lata Mangeshkar Kishore Kumar evergreen',
       'Nadeem Shravan Jatin Lalit hits',
       'Abhijeet Kavita Krishnamurthy 90s',
+      'Rafi Sahab Asha Bhosle evergreen',
     ];
     saavnQueries.push(classicPools[seedHash % classicPools.length]);
     saavnQueries.push(classicPools[(seedHash + 2) % classicPools.length]);
   } else if (seedVibe === '90s English') {
-    if (primarySeedArtist) deezerQueries.push(`${primarySeedArtist} greatest hits`);
+    if (primarySeedArtist) {
+      deezerQueries.push(`${primarySeedArtist} greatest hits`);
+      itunesQueries.push(`${primarySeedArtist} hits`);
+    }
     const engPools = [
       'Backstreet Boys Westlife 90s',
       'Bryan Adams Roxette Richard Marx',
       'Whitney Houston Celine Dion Mariah Carey',
       'Nirvana Oasis Red Hot Chili Peppers',
+      'Michael Jackson George Michael 90s',
     ];
     deezerQueries.push(engPools[seedHash % engPools.length]);
     deezerQueries.push(engPools[(seedHash + 1) % engPools.length]);
+    itunesQueries.push(engPools[(seedHash + 2) % engPools.length]);
   } else if (seedVibe === 'Sufi') {
     if (primarySeedArtist) saavnQueries.push(`${primarySeedArtist} sufi hits`);
     saavnQueries.push('Nusrat Fateh Ali Khan Rahat Fateh sufi');
@@ -1148,34 +1156,143 @@ async function handleRecommendations(params: URLSearchParams): Promise<any> {
     saavnQueries.push('Hanuman Chalisa Hariharan Gulshan Kumar');
     saavnQueries.push('Krishna Bhajan Morning Aarti');
   } else if (seedVibe === 'Phonk') {
-    if (primarySeedArtist) deezerQueries.push(`${primarySeedArtist} phonk`);
+    if (primarySeedArtist) {
+      deezerQueries.push(`${primarySeedArtist} phonk`);
+      itunesQueries.push(`${primarySeedArtist} phonk`);
+    }
     deezerQueries.push('Kordhell DVRST Hennon drift phonk');
-    saavnQueries.push('drift phonk workout hits');
+    itunesQueries.push('drift phonk workout hits');
   } else if (seedVibe === 'Haryanvi') {
     if (primarySeedArtist) saavnQueries.push(`${primarySeedArtist} haryanvi`);
     saavnQueries.push('Sumit Goswami Gulzaar Chhaniwala hits');
     saavnQueries.push('Masoom Sharma Renuka Panwar haryanvi');
   } else if (seedVibe === 'Punjabi') {
     if (primarySeedArtist) saavnQueries.push(`${primarySeedArtist} punjabi hits`);
-    saavnQueries.push('Diljit Dosanjh Karan Aujla hits');
-    saavnQueries.push('AP Dhillon Shubh punjabi');
+    const punPools = [
+      'Diljit Dosanjh Karan Aujla hits',
+      'AP Dhillon Shubh punjabi',
+      'Sidhu Moose Wala Guru Randhawa hits',
+      'Harrdy Sandhu Ammy Virk punjabi',
+    ];
+    saavnQueries.push(punPools[seedHash % punPools.length]);
+    saavnQueries.push(punPools[(seedHash + 1) % punPools.length]);
   } else if (seedVibe === 'South Indian') {
     if (primarySeedArtist) saavnQueries.push(`${primarySeedArtist} hits`);
     saavnQueries.push('Anirudh Ravichander Sid Sriram hits');
+    saavnQueries.push('AR Rahman Devi Sri Prasad hits');
   } else if (seedVibe === 'K-Pop') {
-    if (primarySeedArtist) deezerQueries.push(`${primarySeedArtist} kpop`);
+    if (primarySeedArtist) {
+      deezerQueries.push(`${primarySeedArtist} kpop`);
+      itunesQueries.push(`${primarySeedArtist}`);
+    }
     deezerQueries.push('BTS BLACKPINK NewJeans Stray Kids');
   } else if (seedVibe === 'Anime') {
-    if (primarySeedArtist) deezerQueries.push(`${primarySeedArtist}`);
+    if (primarySeedArtist) {
+      deezerQueries.push(`${primarySeedArtist}`);
+      itunesQueries.push(`${primarySeedArtist}`);
+    }
     deezerQueries.push('YOASOBI RADWIMPS Kenshi Yonezu anime');
+  } else if (seedVibe === 'Sad') {
+    if (seedLang === 'english') {
+      if (primarySeedArtist) itunesQueries.push(`${primarySeedArtist} hits`);
+      const engSadPools = [
+        'Lewis Capaldi Adele heartbreaking hits',
+        'Sam Smith Dean Lewis James Arthur',
+        'Billie Eilish Lord Huron sad pop',
+      ];
+      deezerQueries.push(engSadPools[seedHash % engSadPools.length]);
+      itunesQueries.push(engSadPools[(seedHash + 1) % engSadPools.length]);
+    } else {
+      if (primarySeedArtist) saavnQueries.push(`${primarySeedArtist} sad hits`);
+      const hinSadPools = [
+        'Arijit Singh sad heartbreak songs',
+        'B Praak Jaani Vishal Mishra sad hindi',
+        'Atif Aslam Mithoon emotional hits',
+        'Darshan Raval Jubin Nautiyal sad songs',
+      ];
+      saavnQueries.push(hinSadPools[seedHash % hinSadPools.length]);
+      saavnQueries.push(hinSadPools[(seedHash + 2) % hinSadPools.length]);
+    }
+  } else if (seedVibe === 'Romantic') {
+    if (seedLang === 'english') {
+      if (primarySeedArtist) itunesQueries.push(`${primarySeedArtist} love songs`);
+      const engRomPools = [
+        'Ed Sheeran John Legend Bruno Mars love',
+        'Stephen Sanchez Christina Perri romantic',
+      ];
+      deezerQueries.push(engRomPools[seedHash % engRomPools.length]);
+      itunesQueries.push(engRomPools[(seedHash + 1) % engRomPools.length]);
+    } else {
+      if (primarySeedArtist) saavnQueries.push(`${primarySeedArtist} romantic hits`);
+      const hinRomPools = [
+        'Arijit Singh Shreya Ghoshal romantic',
+        'Atif Aslam Pritam love melodies',
+        'Jubin Nautiyal Armaan Malik romantic',
+        'Vishal Mishra Sachet Parampara love hits',
+      ];
+      saavnQueries.push(hinRomPools[seedHash % hinRomPools.length]);
+      saavnQueries.push(hinRomPools[(seedHash + 1) % hinRomPools.length]);
+    }
+  } else if (seedVibe === 'Party') {
+    if (primarySeedArtist) saavnQueries.push(`${primarySeedArtist} party dance hits`);
+    const partyPools = [
+      'Badshah Honey Singh party dance hits',
+      'Neha Kakkar Mika Singh bollywood dance',
+      'Diljit Dosanjh Vishal Shekhar club hits',
+    ];
+    saavnQueries.push(partyPools[seedHash % partyPools.length]);
+    saavnQueries.push(partyPools[(seedHash + 1) % partyPools.length]);
+  } else if (seedVibe === 'Chill') {
+    if (seedLang === 'english') {
+      if (primarySeedArtist) itunesQueries.push(primarySeedArtist);
+      deezerQueries.push('Joji Cigarettes After Sex chill indie');
+      itunesQueries.push('chill acoustic pop hits');
+    } else {
+      if (primarySeedArtist) saavnQueries.push(`${primarySeedArtist} chill acoustic`);
+      saavnQueries.push('Prateek Kuhad Anuv Jain indie chill');
+      saavnQueries.push('Bollywood lofi chill acoustic');
+    }
+  } else if (seedVibe === 'Motivational') {
+    if (seedLang === 'english') {
+      deezerQueries.push('Imagine Dragons Eminem workout hits');
+      itunesQueries.push('gym motivation pop rock');
+    } else {
+      if (primarySeedArtist) saavnQueries.push(`${primarySeedArtist} motivation`);
+      saavnQueries.push('bollywood motivation workout hits');
+      saavnQueries.push('Arijit Singh Sukhwinder Singh motivational');
+    }
+  } else if (seedVibe === 'Hip-Hop') {
+    if (seedLang === 'hindi') {
+      if (primarySeedArtist) saavnQueries.push(`${primarySeedArtist} hip hop`);
+      saavnQueries.push('DIVINE KR$NA Raftaar Seedhe Maut');
+    } else {
+      if (primarySeedArtist) {
+        deezerQueries.push(`${primarySeedArtist} hits`);
+        itunesQueries.push(`${primarySeedArtist} rap`);
+      }
+      deezerQueries.push('Drake Kendrick Lamar Travis Scott Eminem');
+      itunesQueries.push('hip hop rap hits');
+    }
   } else if (seedLang === 'english' || seedVibe === 'Pop' || seedVibe === 'Rock' || seedVibe === 'Electronic') {
-    if (primarySeedArtist) deezerQueries.push(`${primarySeedArtist} top hits`);
+    if (primarySeedArtist) {
+      deezerQueries.push(`${primarySeedArtist} top hits`);
+      itunesQueries.push(`${primarySeedArtist} hits`);
+    }
     for (const ta of tasteArtists.slice(0, 2)) {
       if (getStandalonePrimaryArtistKey(ta) !== primarySeedArtistKey) {
         deezerQueries.push(`${ta} songs`);
       }
     }
-    deezerQueries.push(`${genre || seedVibe || 'pop'} top hits`);
+    if (seedVibe === 'Rock') {
+      deezerQueries.push('Coldplay Imagine Dragons Linkin Park OneRepublic');
+      itunesQueries.push('rock alternative hits');
+    } else if (seedVibe === 'Electronic') {
+      deezerQueries.push('Alan Walker Calvin Harris Marshmello Avicii');
+      itunesQueries.push('electronic dance pop hits');
+    } else {
+      deezerQueries.push('The Weeknd Dua Lipa Taylor Swift Bruno Mars');
+      itunesQueries.push('global pop top hits');
+    }
   } else {
     if (primarySeedArtist) saavnQueries.push(`${primarySeedArtist} hit songs`);
     for (const ta of tasteArtists.slice(0, 2)) {
@@ -1183,20 +1300,23 @@ async function handleRecommendations(params: URLSearchParams): Promise<any> {
         saavnQueries.push(`${ta} hit songs`);
       }
     }
-    if (genre && genre.toLowerCase() !== 'music') {
-      saavnQueries.push(`${genre} hindi hits`);
-    } else if (trackTitle) {
-      saavnQueries.push(`${trackTitle} similar songs`);
-    }
-    if (saavnQueries.length === 0) saavnQueries.push('arijit singh shreya ghoshal bollywood');
+    const bollywoodPools = [
+      'Arijit Singh Pritam Shreya Ghoshal bollywood',
+      'Atif Aslam Mohit Chauhan Vishal Shekhar hits',
+      'Jubin Nautiyal Armaan Malik Shankar Ehsaan Loy',
+    ];
+    saavnQueries.push(bollywoodPools[seedHash % bollywoodPools.length]);
+    saavnQueries.push(bollywoodPools[(seedHash + 1) % bollywoodPools.length]);
   }
 
   const dedupSaavnQueries = Array.from(new Set(saavnQueries.filter(Boolean))).slice(0, 4);
   const dedupDeezerQueries = Array.from(new Set(deezerQueries.filter(Boolean))).slice(0, 4);
+  const dedupItunesQueries = Array.from(new Set(itunesQueries.filter(Boolean))).slice(0, 3);
 
-  const [saavnBatches, deezerBatches] = await Promise.all([
+  const [saavnBatches, deezerBatches, itunesBatches] = await Promise.all([
     Promise.allSettled(dedupSaavnQueries.map((q) => querySaavnSongs(q, 14, 1))),
     Promise.allSettled(dedupDeezerQueries.map((q) => queryDeezerSongs(q, 14))),
+    Promise.allSettled(dedupItunesQueries.map((q) => queryITunesSongs(q, 12))),
   ]);
 
   const raw: Track[] = [];
@@ -1206,16 +1326,21 @@ async function handleRecommendations(params: URLSearchParams): Promise<any> {
   for (const b of deezerBatches) {
     if (b.status === 'fulfilled') raw.push(...b.value);
   }
+  for (const b of itunesBatches) {
+    if (b.status === 'fulfilled') raw.push(...b.value);
+  }
 
   if (raw.length < 6) {
-    const fallbackQuery = dedupSaavnQueries[0] || dedupDeezerQueries[0] || `${artist} ${trackTitle}`.trim();
+    const fallbackQuery = dedupSaavnQueries[0] || dedupDeezerQueries[0] || dedupItunesQueries[0] || artist || 'arijit singh';
     if (fallbackQuery) {
-      const [sFb, dFb] = await Promise.allSettled([
-        querySaavnSongs(fallbackQuery, 12, 1),
+      const [sFb, dFb, iFb] = await Promise.allSettled([
+        dedupDeezerQueries.length > 0 && seedLang === 'english' ? Promise.resolve([]) : querySaavnSongs(fallbackQuery, 12, 1),
         queryDeezerSongs(fallbackQuery, 12),
+        queryITunesSongs(fallbackQuery, 10),
       ]);
       if (sFb.status === 'fulfilled') raw.push(...sFb.value);
       if (dFb.status === 'fulfilled') raw.push(...dFb.value);
+      if (iFb.status === 'fulfilled') raw.push(...iFb.value);
     }
   }
 
@@ -1235,6 +1360,13 @@ async function handleRecommendations(params: URLSearchParams): Promise<any> {
     if (isTributeOrImpostorArtist(t.artist)) return false;
     if (isPlaylistOrCompilationAlbum(t.album, t.artist, t.title)) return false;
 
+    const candIsDevotional = isDevotionalTrack(t.title, t.artist, t.album || '', t.genre || '');
+    if (seedVibe === 'Devotional') {
+      if (!candIsDevotional) return false;
+    } else if (candIsDevotional) {
+      return false;
+    }
+
     // Protect classic 90s streams from 2016+ remakes and T-Series recreations
     if (seedVibe === '90s Bollywood' || seedVibe === '90s English') {
       const candMeta = `${t.title} ${t.artist} ${t.album || ''}`;
@@ -1253,9 +1385,10 @@ async function handleRecommendations(params: URLSearchParams): Promise<any> {
       : merged.filter((t) => {
           const tv = classifyTrackVibe(t);
           if (seedVibe && STRICT_ISOLATED_VIBES.has(seedVibe)) return tv === seedVibe;
+          if (!areTracksTasteCompatible(syntheticSeed, t)) return false;
           return !tv || !STRICT_ISOLATED_VIBES.has(tv);
         });
-  const usable = pool.length > 0 ? pool : merged;
+  const usable = pool.length > 0 ? pool : compatible.length > 0 ? compatible : merged;
 
   const scored = [...usable].sort((a, b) => {
     const score = (t: Track) => {
@@ -1267,7 +1400,6 @@ async function handleRecommendations(params: URLSearchParams): Promise<any> {
       if (primarySeedArtistKey && aKey === primarySeedArtistKey) s += 18;
       if (tasteArtists.some((ta) => getStandalonePrimaryArtistKey(ta) === aKey)) s += 14;
       s += Math.min(20, Math.log10((t.playCount || 0) + 1) * 2.5);
-      // Slight deterministic session variation so radio restarts feel fresh
       s += (hashSeedString(`${sessionSeed}:${t.id}`) % 12);
       return s;
     };

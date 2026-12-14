@@ -23,7 +23,35 @@ function normalizeVercelRequestUrl(req: IncomingMessage): void {
   }
 }
 
-export default function handler(req: IncomingMessage, res: ServerResponse) {
+export default function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   normalizeVercelRequestUrl(req);
-  return app(req as any, res as any);
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (!settled) {
+        settled = true;
+        resolve();
+      }
+    };
+    res.once('finish', done);
+    res.once('close', done);
+    res.once('error', done);
+    try {
+      app(req as any, res as any, (err?: unknown) => {
+        if (err && !res.headersSent) {
+          res.statusCode = 500;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(JSON.stringify({ error: 'Internal server error' }));
+        }
+        done();
+      });
+    } catch {
+      if (!res.headersSent) {
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ error: 'Internal server error' }));
+      }
+      done();
+    }
+  });
 }

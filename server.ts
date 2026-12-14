@@ -55,7 +55,7 @@ import {
 
 dotenv.config();
 
-const __filename = fileURLToPath(import.meta.url);
+const __filename = typeof import.meta?.url === 'string' ? fileURLToPath(import.meta.url) : path.join(process.cwd(), 'server.ts');
 const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = fs.existsSync(path.join(__dirname, 'public')) ? __dirname : process.cwd();
 
@@ -93,7 +93,20 @@ const isProd = process.env.NODE_ENV === 'production';
 
 const jsonBodyParser = express.json({ limit: '12mb' });
 app.use((req: Request, res: Response, next: NextFunction) => {
-  if (req.readableEnded && req.body !== undefined) {
+  if (req.body !== undefined) {
+    if (Buffer.isBuffer(req.body)) {
+      try {
+        req.body = JSON.parse(req.body.toString('utf8') || '{}');
+      } catch {}
+    } else if (typeof req.body === 'string' && req.body.trim().startsWith('{')) {
+      try {
+        req.body = JSON.parse(req.body);
+      } catch {}
+    }
+    next();
+    return;
+  }
+  if (req.readableEnded || (req as any).complete) {
     next();
     return;
   }
@@ -430,7 +443,8 @@ function extractSaavnTrackMetadata(item: any): { title: string; artist: string; 
 let activeSaavnFetches = 0;
 const saavnWaitQueue: Array<() => void> = [];
 async function withSaavnConcurrency<T>(fn: () => Promise<T>): Promise<T> {
-  if (activeSaavnFetches >= 6) {
+  const maxConcurrent = isVercelRuntime ? 10 : 6;
+  if (activeSaavnFetches >= maxConcurrent) {
     await new Promise<void>((resolve) => saavnWaitQueue.push(resolve));
   }
   activeSaavnFetches += 1;
@@ -445,13 +459,15 @@ async function withSaavnConcurrency<T>(fn: () => Promise<T>): Promise<T> {
 
 async function fetchSaavnResults(query: string, limit = 10, timeoutMs = 4500): Promise<any[]> {
   if (!query || !query.trim()) return [];
+  const effectiveTimeout = isVercelRuntime ? Math.min(timeoutMs, 2800) : timeoutMs;
+  const maxAttempts = isVercelRuntime ? 1 : 2;
   return withSaavnConcurrency(async () => {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
         const url = `https://www.jiosaavn.com/api.php?__call=search.getResults&q=${encodeURIComponent(query)}&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=${limit}&p=1`;
         const res = await fetch(url, {
           headers: SAAVN_HEADERS,
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: AbortSignal.timeout(effectiveTimeout),
         });
         if (!res.ok) continue;
         const data = await res.json();
@@ -751,6 +767,8 @@ async function resolveYouTubeVideoId(title: string, artist?: string): Promise<st
   return null;
 }
 
+const VERCEL_CHUNK_BYTES = 2 * 1024 * 1024; // Strictly under Vercel 4.5MB serverless payload cap
+
 function streamMediaFile(filePath: string, req: Request, res: Response, contentType: string, downloadName?: string) {
   if (!fs.existsSync(filePath)) {
     res.status(404).end();
@@ -763,11 +781,12 @@ function streamMediaFile(filePath: string, req: Request, res: Response, contentT
     return;
   }
   const range = req.headers.range;
+  const shouldCapChunk = isVercelRuntime || req.query.chunked === '1';
 
   const baseHeaders: Record<string, string | number> = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': '*',
-    'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges',
+    'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges, Content-Disposition',
     'Accept-Ranges': 'bytes',
     'Cache-Control': 'public, max-age=86400',
     'Content-Type': contentType,
@@ -820,6 +839,10 @@ function streamMediaFile(filePath: string, req: Request, res: Response, contentT
       return;
     }
 
+    if (shouldCapChunk && end - start + 1 > VERCEL_CHUNK_BYTES) {
+      end = Math.min(fileSize - 1, start + VERCEL_CHUNK_BYTES - 1);
+    }
+
     const chunkSize = end - start + 1;
     res.writeHead(206, {
       ...baseHeaders,
@@ -827,6 +850,25 @@ function streamMediaFile(filePath: string, req: Request, res: Response, contentT
       'Content-Length': chunkSize,
     });
 
+    const stream = fs.createReadStream(filePath, { start, end, highWaterMark: 128 * 1024 });
+    stream.on('error', (err) => {
+      console.warn('Media stream error:', err);
+      if (!res.headersSent) res.status(500).end();
+      else if (!res.destroyed) res.destroy();
+    });
+    const cleanup = () => stream.destroy();
+    req.on('close', cleanup);
+    res.on('close', cleanup);
+    stream.pipe(res);
+  } else if (shouldCapChunk && fileSize > VERCEL_CHUNK_BYTES) {
+    const start = 0;
+    const end = Math.min(fileSize - 1, VERCEL_CHUNK_BYTES - 1);
+    const chunkSize = end - start + 1;
+    res.writeHead(206, {
+      ...baseHeaders,
+      'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+      'Content-Length': chunkSize,
+    });
     const stream = fs.createReadStream(filePath, { start, end, highWaterMark: 128 * 1024 });
     stream.on('error', (err) => {
       console.warn('Media stream error:', err);
@@ -9355,22 +9397,50 @@ app.get('/api/recommendations/user-interest', async (req: Request, res: Response
       }
     }
 
-    const DEVOTIONAL_CORE_REGEX =
-      /\b(bhajan|aarti|arti|chalisa|mantra|stotra|stotram|kirtan|stuti|vandana|amritwani|amritvani|ashtakam|sahastranam|sundarkand|gayatri|mrityunjay|bhakti|satsang|katha|gurbani|shabad|waheguru|satnam|ardas|hanuman|bajrang|pawanputra|anjani|ganesh|ganpati|gajanana|vakratunda|sukhkarta|shiva?|shankara?|shambhu|mahadev|bhole|bholenath|bhandari|parvati|gauri|krishna|kanha|radha|radhe|shyam|govind|gopal|keshav|keshavam|madhav|murari|damodar|achyutam|raghupati|raghav|raghunandan|siya|ram|raam|ramayan|janaki|durga|devi|ambey|ambe|maiya|vaishno|sherawali|navratri|mahakali|saraswati|lakshmi|laxmi|narayan|vishnu|namah|namo\s+namo|namoh|prabhu|bhagwan|ishwar|venkatesh|narasimha|narsingh|khatu|salasar|shirdi|sai\s+baba|jagannath|vrindavan|kedarnath|devotional|spiritual|aaradhana|prarthana|namaskar|shlok|paath|dohavali|chaupai|meera|ek\s+onkar|hari\s+om|om\s+jai|har\s+har)\b/i;
+    // Unambiguous devotional terms (safe against artist names like Udit Narayan, Shankar Mahadevan, Devi Sri Prasad)
+    const EXPLICIT_DEVOTIONAL_REGEX =
+      /\b(bhajan|aarti|arti|chalisa|mantra|stotra|stotram|kirtan|stuti|vandana|amritwani|amritvani|ashtakam|sahastranam|sundarkand|gayatri|mrityunjay|bhakti|satsang|katha|gurbani|shabad|waheguru|satnam|ardas|devotional|spiritual|aaradhana|prarthana|namaskar|shlok|paath|dohavali|chaupai|ek\s+onkar|hari\s+om|om\s+jai|har\s+har|namah|namo\s+namo|namoh|achyutam\s+keshavam|mera\s+bhola\s+hai\s+bhandari|shiv\s+tandav|mere\s+ghar\s+ram\s+aaye|sukhkarta|vakratunda|gajanana|raghupati\s+raghav|jai\s+shri\s+ram|jai\s+hanuman|om\s+namah\s+shivaya|hare\s+krishna|hare\s+rama|bhole\s+bhandari|khatu\s+shyam|sai\s+baba|vaishno\s+devi|sherawali\s+maiya|pawanputra|anjani\s+putra)\b/i;
+
+    const DEITY_WITH_DEVOTIONAL_CONTEXT_REGEX =
+      /\b(hanuman|bajrang|ganesh|ganpati|shiva?|shankara?|shambhu|mahadev|bhole|bholenath|parvati|gauri|krishna|kanha|radha|radhe|shyam|govind|gopal|keshav|madhav|murari|damodar|ram|raam|ramayan|durga|devi|ambey|ambe|maiya|navratri|mahakali|saraswati|lakshmi|laxmi|narayan|vishnu|narasimha|jagannath|vrindavan|kedarnath)\b/i;
+
+    const DEVOTIONAL_CONTEXT_CUE_REGEX =
+      /\b(jai|shri|shree|om|bolo|bhajan|aarti|arti|chalisa|mantra|stotra|kirtan|stuti|vandana|bhakti|naam|darbar|mandir|dham|tandav|katha|paath|mere\s+ghar)\b/i;
 
     const EXCLUSIVE_DEVOTIONAL_ARTIST_REGEX =
       /\b(lakhbir\s+singh|lakkha|anup\s+jalota|jaya\s+kishori|hansraj\s+raghuwanshi|narendra\s+chanchal|rasraj|indresh\s+upadhyay|devkinandan|bageshwar|prem\s+bhushan|tripti\s+shakya|sanjo\s+baghel|swasti\s+mehul|trilok\s+chand|babita\s+sharma|pujya|brahma\s+kumaris|iskcon|narci)\b/i;
 
+    const SECULAR_FILM_OR_POP_ARTIST_REGEX =
+      /\b(udit\s+narayan|kumar\s+sanu|alka\s+yagnik|abhijeet|kavita\s+krishnamurthy|lata\s+mangeshkar|kishore\s+kumar|mohammed\s+rafi|asha\s+bhosle|sadhana\s+sargam|arijit\s+singh|shreya\s+ghoshal|sonu\s+nigam|pritam|vishal[\s-]+shekhar|shankar[\s-]+ehsaan[\s-]+loy|shankar\s+mahadevan|devi\s+sri\s+prasad|a\.?\s*r\.?\s*rahman|atif\s+aslam|mohit\s+chauhan|badshah|honey\s+singh|diljit|karan\s+aujla)\b/i;
+
     const DEVOTIONAL_REJECT_REGEX =
       /\b(dj\s*mix|club\s*mix|party\s*mix|item\s*song|breakup|mashup|slowed\s*\+?\s*reverb|drift\s*phonk|bollywood\s*love|romantic\s*hits)\b/i;
 
-    const isStrictlyDevotionalCandidate = (title: string, artist: string, album = ''): boolean => {
+    const isDevotionalTitleAlbum = (title: string, artist: string, album = '', genreStr = ''): boolean => {
       const titleAlbum = `${title || ''} ${album || ''}`;
       if (DEVOTIONAL_REJECT_REGEX.test(titleAlbum)) return false;
-      if (DEVOTIONAL_CORE_REGEX.test(titleAlbum)) return true;
+      if (/\b(devotional|bhakti|bhajan)\b/i.test(genreStr)) return true;
       if (EXCLUSIVE_DEVOTIONAL_ARTIST_REGEX.test(artist || '')) return true;
+      if (EXPLICIT_DEVOTIONAL_REGEX.test(titleAlbum)) return true;
+      if (
+        DEITY_WITH_DEVOTIONAL_CONTEXT_REGEX.test(titleAlbum) &&
+        DEVOTIONAL_CONTEXT_CUE_REGEX.test(titleAlbum) &&
+        !SECULAR_FILM_OR_POP_ARTIST_REGEX.test(artist || '')
+      ) {
+        return true;
+      }
+      if (
+        /\b(hariharan|gulshan\s+kumar|anuradha\s+paudwal|maithili\s+thakur|suresh\s+wadkar|jubin\s+nautiyal)\b/i.test(artist || '') &&
+        (EXPLICIT_DEVOTIONAL_REGEX.test(titleAlbum) ||
+          (DEITY_WITH_DEVOTIONAL_CONTEXT_REGEX.test(titleAlbum) && DEVOTIONAL_CONTEXT_CUE_REGEX.test(titleAlbum)))
+      ) {
+        return true;
+      }
       return false;
     };
+
+    const isStrictlyDevotionalCandidate = (title: string, artist: string, album = ''): boolean =>
+      isDevotionalTitleAlbum(title, artist, album, '');
 
     type VibeSpec = {
       clusterName: string;
@@ -9382,13 +9452,13 @@ app.get('/api/recommendations/user-interest', async (req: Request, res: Response
       strictVibe?: boolean;
     };
 
-    const resolveVibeSpec = (ctx: string): VibeSpec | null => {
+    const resolveVibeSpec = (ctx: string, seedMeta?: { title: string; artist: string; genre: string }): VibeSpec | null => {
       if (
-        DEVOTIONAL_CORE_REGEX.test(ctx) ||
-        EXCLUSIVE_DEVOTIONAL_ARTIST_REGEX.test(ctx) ||
-        /\b(hariharan|gulshan\s+kumar|anuradha\s+paudwal|maithili\s+thakur|suresh\s+wadkar)\b.*\b(bhajan|aarti|chalisa|mantra|stotra|bhakti|ram|shiv|krishna|hanuman|mata|devi)\b|\b(devotional|bhakti|bhajan|aarti|chalisa)\b/i.test(
-          ctx
-        )
+        seedMeta
+          ? isDevotionalTitleAlbum(seedMeta.title, seedMeta.artist, '', seedMeta.genre)
+          : EXPLICIT_DEVOTIONAL_REGEX.test(ctx) ||
+            EXCLUSIVE_DEVOTIONAL_ARTIST_REGEX.test(ctx) ||
+            /\b(devotional|bhakti|bhajan|aarti|chalisa)\b/i.test(ctx)
       ) {
         return {
           clusterName: 'Devotional, Bhajans & Peace',
@@ -9406,6 +9476,8 @@ app.get('/api/recommendations/user-interest', async (req: Request, res: Response
             'Mere Ghar Ram Aaye Hain',
             'Har Har Shambhu Shiv Mahadeva',
             'Gayatri Mantra Anuradha Paudwal',
+            'Jaya Kishori Krishna Bhajan',
+            'Lakhbir Singh Lakkha Mata Bhajan',
           ],
         };
       }
@@ -9950,16 +10022,40 @@ Rules:
       fetchAiRadioPlan(),
     ]);
 
-    const cleanSeedMatches = (Array.isArray(seedSaavnMatches) ? seedSaavnMatches : []).filter(
-      (item: any) => !isJunkMusicText(`${item?.title || ''} ${item?.subtitle || ''} ${item?.more_info?.album || ''}`, cleanSeedTitle)
-    );
-    const matchedSeedItem = cleanSeedMatches[0] || null;
+    const seedSaavnMatchesFiltered = (Array.isArray(seedSaavnMatches) ? seedSaavnMatches : []).filter((item: any) => {
+      if (!item || !item.title) return false;
+      const meta = extractSaavnTrackMetadata(item);
+      if (isJunkMusicText(`${meta.title} ${meta.artist} ${meta.album}`, cleanSeedTitle)) return false;
+      const candNormTitle = normalizeForComparison(cleanTitleForMatch(meta.title));
+      const reqNormTitle = normalizeForComparison(cleanTitleForMatch(cleanSeedTitle));
+      if (!candNormTitle || !reqNormTitle) return false;
+      const reqWords = reqNormTitle.split(' ').filter((w) => w.length >= 2);
+      const titleFits =
+        candNormTitle === reqNormTitle ||
+        (reqWords.length > 0 && reqWords.every((w) => hasWholeWord(candNormTitle, w)));
+      if (!titleFits) return false;
+      if (primarySeedArtist && !/unknown/i.test(primarySeedArtist)) {
+        const seedArtTokens = normalizeForComparison(primarySeedArtist)
+          .split(' ')
+          .filter((w) => w.length >= 3);
+        const candArtNorm = normalizeForComparison(`${meta.artist} ${meta.album} ${meta.title}`);
+        if (seedArtTokens.length > 0 && !seedArtTokens.some((tok) => hasWholeWord(candArtNorm, tok))) {
+          return false;
+        }
+      }
+      return true;
+    });
+    const matchedSeedItem = seedSaavnMatchesFiltered[0] || null;
     const saavnSeedLanguage = String(matchedSeedItem?.language || '').trim().toLowerCase();
     const matchedSeedYear = Number(matchedSeedItem?.year || 0);
     const inferredClassicFromYear = matchedSeedYear > 1945 && matchedSeedYear <= 2005;
     const seedLanguage = (aiPlan?.detectedLanguage || saavnSeedLanguage || rawSeedLang || '').toLowerCase();
 
-    let matchedVibe = resolveVibeSpec(`${seedContext} ${seedLanguage}`);
+    let matchedVibe = resolveVibeSpec(`${seedContext} ${seedLanguage}`, {
+      title: cleanSeedTitle,
+      artist: seedArtist,
+      genre: seedGenre,
+    });
     if (!matchedVibe && (seedIsClassic || inferredClassicFromYear)) {
       matchedVibe = resolveVibeSpec(seedLanguage === 'english' ? '90s english' : '90s hindi');
     } else if (
@@ -10096,11 +10192,31 @@ Rules:
       // Guard against jarring cross-language pollution when language is clearly known
       if (effectiveLang && candLang) {
         const l = candLang.toLowerCase();
-        if (effectiveLang === 'english' && /\b(bhojpuri|bihari|haryanvi|gujarati|marathi|assamese)\b/.test(l)) {
+        if (
+          effectiveLang === 'english' &&
+          /\b(hindi|punjabi|haryanvi|bhojpuri|bihari|gujarati|marathi|assamese|tamil|telugu|malayalam|kannada|korean|japanese)\b/.test(
+            l
+          )
+        ) {
           return false;
         }
         if (
-          (effectiveLang === 'hindi' || effectiveLang === 'punjabi' || effectiveLang === 'haryanvi') &&
+          effectiveLang === 'hindi' &&
+          /\b(english|haryanvi|bhojpuri|tamil|telugu|malayalam|kannada|spanish|french|korean|japanese|portuguese)\b/.test(
+            l
+          )
+        ) {
+          return false;
+        }
+        if (
+          effectiveLang === 'hindi' &&
+          (vibeSpec.genreTag === 'Romantic' || vibeSpec.genreTag === 'Sad' || vibeSpec.genreTag === '90s Bollywood') &&
+          /\bpunjabi\b/.test(l)
+        ) {
+          return false;
+        }
+        if (
+          (effectiveLang === 'punjabi' || effectiveLang === 'haryanvi') &&
           /\b(bhojpuri|tamil|telugu|malayalam|kannada|spanish|french|korean|japanese|portuguese)\b/.test(l)
         ) {
           return false;
@@ -10378,33 +10494,36 @@ Rules:
       extraQueries.push(t);
     };
 
-    if (primarySeedArtist && !/unknown/i.test(primarySeedArtist)) {
-      if (vibeSpec.genreTag === 'Devotional') {
-        if (EXCLUSIVE_DEVOTIONAL_ARTIST_REGEX.test(primarySeedArtist)) {
-          addExtraQuery(`${primarySeedArtist} bhajan`);
+    const allowSaavnExtra = effectiveLang !== 'english' && vibeSpec.genreTag !== '90s English' && vibeSpec.genreTag !== 'Anime' && vibeSpec.genreTag !== 'K-Pop';
+    if (allowSaavnExtra) {
+      if (primarySeedArtist && !/unknown/i.test(primarySeedArtist)) {
+        if (vibeSpec.genreTag === 'Devotional') {
+          if (EXCLUSIVE_DEVOTIONAL_ARTIST_REGEX.test(primarySeedArtist)) {
+            addExtraQuery(`${primarySeedArtist} bhajan`);
+          }
+        } else {
+          addExtraQuery(`${primarySeedArtist} top songs`);
         }
-      } else {
-        addExtraQuery(`${primarySeedArtist} top songs`);
+      }
+
+      for (const vq of seededShuffle(vibeSpec.pool, `${sessionSeed}:pool`).slice(0, 5)) {
+        addExtraQuery(vq);
+      }
+
+      if (!vibeSpec.strictVibe && tasteArtists.length > 0) {
+        const diffTaste = tasteArtists.filter(
+          (ta) =>
+            normalizeForComparison(ta) !== normalizeForComparison(primarySeedArtist) &&
+            !avoidArtistKeys.has(normalizePrimaryArtistKey(ta))
+        );
+        if (diffTaste.length > 0) {
+          const pickedTaste = seededShuffle(diffTaste, `${sessionSeed}:ta`).slice(0, 2);
+          for (const pt of pickedTaste) addExtraQuery(pt);
+        }
       }
     }
 
-    for (const vq of seededShuffle(vibeSpec.pool, `${sessionSeed}:pool`).slice(0, 4)) {
-      addExtraQuery(vq);
-    }
-
-    if (!vibeSpec.strictVibe && tasteArtists.length > 0) {
-      const diffTaste = tasteArtists.filter(
-        (ta) =>
-          normalizeForComparison(ta) !== normalizeForComparison(primarySeedArtist) &&
-          !avoidArtistKeys.has(normalizePrimaryArtistKey(ta))
-      );
-      if (diffTaste.length > 0) {
-        const pickedTaste = seededShuffle(diffTaste, `${sessionSeed}:ta`).slice(0, 2);
-        for (const pt of pickedTaste) addExtraQuery(pt);
-      }
-    }
-
-    const extraFetches = extraQueries.slice(0, 5).map((q) =>
+    const extraFetches = extraQueries.slice(0, 6).map((q) =>
       fetchSaavnResults(q, 10, 2900)
         .then((items) => ({ query: q, items }))
         .catch(() => ({ query: q, items: [] as any[] }))
@@ -10431,7 +10550,10 @@ Rules:
       for (const pick of aiPicks.slice(0, 4)) {
         pushDzQ(`${pick.title} ${pick.artist}`, true, pick.artist);
       }
-      for (const vq of seededShuffle(vibeSpec.pool, `${sessionSeed}:dzpool`).slice(0, 3)) {
+      if (primarySeedArtist && !/unknown/i.test(primarySeedArtist)) {
+        pushDzQ(primarySeedArtist, false, primarySeedArtist);
+      }
+      for (const vq of seededShuffle(vibeSpec.pool, `${sessionSeed}:dzpool`).slice(0, 4)) {
         pushDzQ(vq, false);
       }
       if (!vibeSpec.strictVibe) {
@@ -10443,9 +10565,6 @@ Rules:
         for (const ta of seededShuffle(diffTaste, `${sessionSeed}:dzta`).slice(0, 2)) {
           pushDzQ(ta, false);
         }
-      }
-      if (deezerQueryList.length === 0 && primarySeedArtist) {
-        pushDzQ(primarySeedArtist, false);
       }
     }
 
@@ -10460,10 +10579,23 @@ Rules:
         )
       : [];
 
-    const [aiResolvedBatches, extraBatches, deezerBatches] = await Promise.all([
+    const itunesFetches =
+      allowExt && vibeSpec.useItunes
+        ? deezerQueryList.slice(0, 4).map((spec) =>
+            fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(spec.q)}&entity=song&limit=8`, {
+              signal: AbortSignal.timeout(2500),
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((d) => ({ spec, items: Array.isArray(d?.results) ? d.results : [] }))
+              .catch(() => ({ spec, items: [] as any[] }))
+          )
+        : [];
+
+    const [aiResolvedBatches, extraBatches, deezerBatches, itunesBatches] = await Promise.all([
       Promise.all(aiResolvePromises),
       Promise.all(extraFetches),
       Promise.all(deezerFetches),
+      Promise.all(itunesFetches),
     ]);
 
     for (const { pick, items } of aiResolvedBatches) {
@@ -10580,6 +10712,82 @@ Rules:
       }
     }
 
+    if (allowExt && Array.isArray(itunesBatches)) {
+      for (const { spec, items } of itunesBatches) {
+        for (const it of (items || []).slice(0, spec.isAi ? 2 : 5)) {
+          if (!it?.trackName || !it?.artistName || !it?.trackId) continue;
+          const title = decodeEntities(String(it.trackName));
+          const artist = decodeEntities(String(it.artistName));
+          const album = decodeEntities(String(it.collectionName || ''));
+          const trackId = `itunes-${it.trackId}`;
+          if (seenCandidateIds.has(trackId)) continue;
+          const durSec = it.trackTimeMillis ? Math.round(it.trackTimeMillis / 1000) : 210;
+          if (durSec > 0 && (durSec < 75 || durSec > 540)) continue;
+          if (
+            isSameAsExcluded(title) ||
+            seenTitleSet.has(normalizeForComparison(title)) ||
+            isCompilationOrJunkEdit(title, artist, album) ||
+            isJunkMusicText(title, spec.q) ||
+            isJunkMusicText(album, spec.q) ||
+            isFakeCompilationOrBootleg(title, artist, album, spec.q) ||
+            isPlaylistOrCompilationAlbumServer(album, artist, title, spec.q) ||
+            isLiveConcertAlbumServer(album, spec.q) ||
+            isCompilationArtworkUrlServer(it.artworkUrl100 || '') ||
+            !matchesStrictVibeCandidate(title, artist, album, effectiveLang)
+          ) {
+            continue;
+          }
+          const aKey = normalizePrimaryArtistKey(artist);
+          if (aKey && avoidArtistKeys.has(aKey)) continue;
+          const relYear = it.releaseDate ? Number(String(it.releaseDate).slice(0, 4)) : 0;
+          if (vibeSpec.genreTag === '90s English' && relYear >= 2012 && !isEraAuthenticArtist(artist)) {
+            continue;
+          }
+          let itScore = spec.isAi ? 120 : 55;
+          if (vibeSpec.genreTag === '90s English' && (isEraAuthenticArtist(artist) || (relYear > 1950 && relYear <= 2005))) {
+            itScore += 45;
+          }
+          if (aKey && tasteArtistKeySet.has(aKey)) itScore += 30;
+          itScore += hashSeedString(`${sessionSeed}:${it.trackId}`) % 12;
+
+          markSeenCandidate(trackId, title);
+          const artwork = normalizeServerArtworkUrl(it.artworkUrl100 || '');
+          const audioUrl = `/api/stream/audio?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}`;
+          scoredCandidates.push({
+            score: itScore,
+            track: {
+              id: trackId,
+              title,
+              artist,
+              album: album || undefined,
+              releaseDate: it.releaseDate ? String(it.releaseDate).slice(0, 10) : undefined,
+              durationSeconds: durSec,
+              artworkUrl: artwork,
+              highResArtworkUrl: artwork,
+              genre: vibeSpec.genreTag,
+              language: effectiveLang,
+              primarySource: 'itunes',
+              playbackType: 'full',
+              hasOfficialVideo: true,
+              youtubeVideoId: findRegistryVideoId(title, artist) || undefined,
+              availableSources: [
+                {
+                  provider: 'itunes',
+                  providerTrackId: String(it.trackId),
+                  streamUrl: audioUrl,
+                  quality: 'Original Master',
+                  format: 'mp3',
+                  isFullTrack: true,
+                  isDownloadable: true,
+                  downloadUrl: audioUrl,
+                },
+              ],
+            },
+          });
+        }
+      }
+    }
+
     // Sort highest quality + personalized relevance first, then interleave artists round-robin (max 2 per artist, never adjacent repeats)
     scoredCandidates.sort((a, b) => b.score - a.score);
 
@@ -10591,7 +10799,7 @@ Rules:
 
     // Pass 1: Pick highest-ranked unique primary artists first so tracks vary smoothly
     for (const entry of scoredCandidates) {
-      if (diverseFinal.length >= 16) break;
+      if (diverseFinal.length >= 20) break;
       const aKey = normalizePrimaryArtistKey(entry.track.artist);
       if (aKey && (artistCount.get(aKey) || 0) >= 1) continue;
       artistCount.set(aKey, 1);
@@ -10601,7 +10809,7 @@ Rules:
 
     // Pass 2: Top up remaining slots up to per-artist cap while avoiding adjacent same-artist placement
     for (const entry of scoredCandidates) {
-      if (diverseFinal.length >= 16) break;
+      if (diverseFinal.length >= 20) break;
       if (usedTrackIds.has(entry.track.id)) continue;
       const aKey = normalizePrimaryArtistKey(entry.track.artist);
       const count = artistCount.get(aKey) || 0;
@@ -10611,7 +10819,7 @@ Rules:
         diverseFinal.length > 0
           ? normalizePrimaryArtistKey(diverseFinal[diverseFinal.length - 1].artist)
           : '';
-      if (aKey && lastKey === aKey && diverseFinal.length < 12) continue;
+      if (aKey && lastKey === aKey && diverseFinal.length < 16) continue;
       artistCount.set(aKey, count + 1);
       usedTrackIds.add(entry.track.id);
       diverseFinal.push(entry.track);
@@ -11539,12 +11747,16 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
       }
     }
 
-    const DEVOTIONAL_HOME_REGEX =
-      /\b(bhajan|aarti|arti|chalisa|mantra|stotra|stotram|kirtan|stuti|vandana|amritwani|gayatri|hanuman|bajrang|ganesh|ganpati|shiva?|shankara?|shambhu|mahadev|bhole|bholenath|bhandari|krishna|kanha|radha|radhe|shyam|govind|gopal|keshav|achyutam|raghupati|ram|raam|siya|durga|devi|ambey|maiya|vaishno|sherawali|lakshmi|saraswati|sai\s+baba|narayan|namah|namo\s+namo|devotional|bhakti|har\s+har)\b/i;
+    const DEVOTIONAL_HOME_TITLE_REGEX =
+      /\b(bhajan|aarti|arti|chalisa|mantra|stotra|stotram|kirtan|stuti|vandana|amritwani|gayatri|hanuman|bajrang|ganesh|ganpati|shiv\s*tandav|mahadev|bhole|bholenath|bhandari|kanha|radhe|achyutam|raghupati|mere\s+ghar\s+ram|har\s+har\s+shambhu|vaishno|sherawali|sai\s+baba|namah|namo\s+namo|devotional|bhakti)\b/i;
+    const DEVOTIONAL_HOME_ARTIST_REGEX =
+      /\b(lakhbir\s+singh|lakkha|anup\s+jalota|jaya\s+kishori|hansraj\s+raghuwanshi|narendra\s+chanchal|gulshan\s+kumar|hariharan|anuradha\s+paudwal|suresh\s+wadkar)\b/i;
 
     const filteredDevotionalLists = (devotionalLists || []).map((list: any[]) =>
-      (list || []).filter((t: any) =>
-        DEVOTIONAL_HOME_REGEX.test(`${t?.title || ''} ${t?.album || ''} ${t?.artist || ''}`)
+      (list || []).filter(
+        (t: any) =>
+          DEVOTIONAL_HOME_TITLE_REGEX.test(`${t?.title || ''} ${t?.album || ''}`) ||
+          DEVOTIONAL_HOME_ARTIST_REGEX.test(t?.artist || '')
       )
     );
 
@@ -12531,15 +12743,16 @@ async function getFreshSoundCloudClientId(forceRefresh = false): Promise<string>
 
   const runner = (async () => {
     try {
-      const page = await fetch('https://soundcloud.com', { signal: AbortSignal.timeout(4000) }).then((r) => r.text());
+      const fetchTimeout = isVercelRuntime ? 2200 : 4000;
+      const page = await fetch('https://soundcloud.com', { signal: AbortSignal.timeout(fetchTimeout) }).then((r) => r.text());
       const scriptUrls = (page.match(/https:\/\/[a-z0-9-]+\.sndcdn\.com\/assets\/[a-zA-Z0-9-]+\.js/g) || []).reverse();
       // Scan newest JS bundles in parallel batches of 3 for ~2s discovery
-      for (let i = 0; i < Math.min(scriptUrls.length, 9); i += 3) {
+      for (let i = 0; i < Math.min(scriptUrls.length, isVercelRuntime ? 6 : 9); i += 3) {
         const batch = scriptUrls.slice(i, i + 3);
         const found = await Promise.all(
           batch.map(async (s) => {
             try {
-              const js = await fetch(s, { signal: AbortSignal.timeout(4500) }).then((r) => r.text());
+              const js = await fetch(s, { signal: AbortSignal.timeout(isVercelRuntime ? 2400 : 4500) }).then((r) => r.text());
               const m = js.match(/client_id\s*:\s*"([a-zA-Z0-9]{32})"/);
               return m?.[1] || '';
             } catch {
@@ -12815,8 +13028,6 @@ async function findFullLengthMirrorAudioUrl(rawTitle: string, rawArtist: string)
   return null;
 }
 
-const VERCEL_CHUNK_BYTES = 2 * 1024 * 1024; // Strictly under Vercel 4.5MB serverless payload cap
-
 // Fast HTTP 206 Range pass-through for progressive AAC/MP4/MP3 CDNs (zero FFmpeg CPU, instant start + seeking)
 async function proxyProgressiveAudio(
   sourceUrl: string,
@@ -12919,6 +13130,17 @@ async function proxyProgressiveAudio(
       headers['Content-Disposition'] = `attachment; filename="${safeAscii}"; filename*=UTF-8''${encodeURIComponent(opts.downloadFilename)}`;
     }
 
+    const upstreamLen = cl ? parseInt(cl, 10) : 0;
+    const VERCEL_SAFE_MAX_BYTES = 3_900_000;
+    // If upstream ignored Range and returned >3.9MB 200 OK on Vercel, redirect audio playback directly to CDN so 4.5MB serverless limit is never hit
+    if (isVercelRuntime && upstream.status !== 206 && upstreamLen > VERCEL_SAFE_MAX_BYTES && !opts?.downloadFilename) {
+      try {
+        void upstream.body.cancel();
+      } catch {}
+      res.redirect(302, sourceUrl);
+      return true;
+    }
+
     // If client didn't ask for Range and entire file fit inside the capped chunk, return 200 OK cleanly
     let statusCode = upstream.status === 206 ? 206 : 200;
     const rangeMetaMatch = cr?.match(/^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i);
@@ -12953,6 +13175,7 @@ async function proxyProgressiveAudio(
     res.once('close', handleClientClose);
     res.once('error', abortUpstream);
 
+    let streamedBytes = 0;
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
@@ -12960,6 +13183,15 @@ async function proxyProgressiveAudio(
         abortUpstream();
         break;
       }
+      if (isVercelRuntime && streamedBytes + value.byteLength > VERCEL_SAFE_MAX_BYTES) {
+        const remaining = VERCEL_SAFE_MAX_BYTES - streamedBytes;
+        if (remaining > 0) {
+          res.write(Buffer.from(value.subarray(0, remaining)));
+        }
+        abortUpstream();
+        break;
+      }
+      streamedBytes += value.byteLength;
       if (!res.write(Buffer.from(value))) {
         await new Promise<void>((resolve) => {
           res.once('drain', resolve);
