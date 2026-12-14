@@ -7,6 +7,7 @@ import {
   STRICT_ISOLATED_VIBES,
   getVibeClusterDisplayName,
   filterQueueForTrackVibe,
+  areTracksTasteCompatible,
 } from '../../utils/vibeClassifier';
 import {
   audioEqualizerEngine,
@@ -64,6 +65,7 @@ import {
   isNearEndProgressStalled,
   shouldAcceptTrackEndTrigger,
   pickDirectAudioFallbackUrl,
+  selectNextInterestCandidate,
 } from './autoNextResolver';
 
 export interface ExternalVideoController {
@@ -439,6 +441,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const recentPlayedTitlesRef = useRef<string[]>([]);
   const recentArtistKeysRef = useRef<string[]>([]);
   const engagedArtistsRef = useRef<Map<string, number>>(new Map());
+  const engagedArtistSamplesRef = useRef<Map<string, Track>>(new Map());
   const engagedTracksRef = useRef<string[]>([]);
   const skippedArtistCountsRef = useRef<Map<string, number>>(new Map());
   const maxPlaybackPositionRef = useRef<number>(0);
@@ -541,6 +544,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         primaryArtist,
         Math.min(6, (engagedArtistsRef.current.get(primaryArtist) || 0) + 1)
       );
+      engagedArtistSamplesRef.current.set(primaryArtist, prev);
       const tTitle = String(prev.title || '').trim();
       if (tTitle) {
         engagedTracksRef.current = [
@@ -553,11 +557,25 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (prevSkips <= 1) skippedArtistCountsRef.current.delete(artistKey);
         else skippedArtistCountsRef.current.set(artistKey, prevSkips - 1);
       }
-    } else if (reason === 'manual_switch' && totalDur >= 65 && listenedSec >= 2 && listenedSec < 22) {
+    } else if (
+      reason === 'manual_switch' &&
+      totalDur >= 45 &&
+      listenedSec < 25 &&
+      (listenedSec >= 1.5 || lastAdvanceAutoRef.current || lastPlaySourceRef.current === 'autoplay')
+    ) {
       skippedArtistCountsRef.current.set(
         artistKey,
         Math.min(5, (skippedArtistCountsRef.current.get(artistKey) || 0) + 1)
       );
+      if (userInterestUpcomingRef.current.length > 0) {
+        const pruned = userInterestUpcomingRef.current.filter(
+          (t) => t && t.id !== prev.id && getPrimaryArtistKey(t.artist) !== artistKey
+        );
+        if (pruned.length !== userInterestUpcomingRef.current.length) {
+          userInterestUpcomingRef.current = pruned;
+          setUserInterestUpcoming(pruned);
+        }
+      }
     }
 
     if (listenedSec >= 4) {
@@ -976,6 +994,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     if (!isStrictVibeSeed) {
       engagedArtistsRef.current.forEach((score, artistName) => {
+        const sample = engagedArtistSamplesRef.current.get(artistName);
+        if (sample && !areTracksTasteCompatible(track, sample)) return;
         addArtistWeight(artistName, score * 2);
       });
 
@@ -986,16 +1006,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           dbService.getHistory(45).catch(() => [] as { id: string; track: Track; timestamp: number }[]),
         ]);
         for (const fav of favorites.slice(0, 24)) {
-          const fv = classifyTrackVibe(fav);
-          if (activeVibe && fv && fv !== activeVibe) continue;
+          if (!areTracksTasteCompatible(track, fav)) continue;
           addArtistWeight(fav.artist, 4);
           addGenreWeight(fav.genre, 2);
           if (fav.title) tasteTrackSet.add(fav.title.trim());
         }
         for (const pl of playlists.slice(0, 6)) {
           for (const pt of (pl?.tracks || []).slice(0, 12)) {
-            const pv = classifyTrackVibe(pt);
-            if (activeVibe && pv && pv !== activeVibe) continue;
+            if (!areTracksTasteCompatible(track, pt)) continue;
             addArtistWeight(pt.artist, 3);
             addGenreWeight(pt.genre, 2);
             if (pt.title) tasteTrackSet.add(pt.title.trim());
@@ -1004,8 +1022,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         history.slice(0, 35).forEach((entry, idx) => {
           const ht = entry?.track;
           if (!ht) return;
-          const hv = classifyTrackVibe(ht);
-          if (activeVibe && hv && hv !== activeVibe) return;
+          if (!areTracksTasteCompatible(track, ht)) return;
           addArtistWeight(ht.artist, idx < 10 ? 2 : 1);
           addGenreWeight(ht.genre, 1);
           if (idx < 8 && ht.title) tasteTrackSet.add(ht.title.trim());
@@ -1091,56 +1108,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     pool: Track[],
     seedTrack?: Track | null
   ): { nextSong: Track | null; remaining: Track[] } => {
-    if (!pool || pool.length === 0) return { nextSong: null, remaining: [] };
-    const curId = seedTrack?.id;
-    const curTitleKey = normalizeTrackIdentityKey(seedTrack?.title);
-    const curArtistKey = getPrimaryArtistKey(seedTrack?.artist);
-    const recentArtistSet = new Set(recentArtistKeysRef.current.slice(0, 2));
-    if (curArtistKey) recentArtistSet.add(curArtistKey);
-
-    const unseen = pool.filter((t) => {
-      if (!t || t.id === curId) return false;
-      const tk = normalizeTrackIdentityKey(t.title);
-      if (curTitleKey && tk === curTitleKey) return false;
-      return !recentPlayedKeysRef.current.has(t.id) && (!tk || !recentPlayedKeysRef.current.has(tk));
+    return selectNextInterestCandidate(pool, seedTrack, {
+      recentPlayedKeys: recentPlayedKeysRef.current,
+      recentArtistKeys: recentArtistKeysRef.current,
+      skippedArtistCounts: skippedArtistCountsRef.current,
     });
-
-    const usable = unseen.length > 0 ? unseen : pool.filter((t) => t && t.id !== curId);
-    if (usable.length === 0) return { nextSong: null, remaining: [] };
-
-    const nonSkipped = usable.filter(
-      (t) => (skippedArtistCountsRef.current.get(getPrimaryArtistKey(t.artist)) || 0) < 1
-    );
-    const eligible = nonSkipped.length > 0 ? nonSkipped : usable;
-
-    const freshArtist = eligible.filter(
-      (t) => !recentArtistSet.has(getPrimaryArtistKey(t.artist))
-    );
-    const nonRepeatSeedArtist = curArtistKey
-      ? eligible.filter((t) => getPrimaryArtistKey(t.artist) !== curArtistKey)
-      : eligible;
-    const candidatePool =
-      freshArtist.length > 0
-        ? freshArtist
-        : nonRepeatSeedArtist.length > 0
-        ? nonRepeatSeedArtist
-        : eligible;
-
-    // Weighted selection over top 5 matches so top user-interest tracks lead while staying dynamic
-    const candidateWindow = candidatePool.slice(0, Math.min(5, candidatePool.length));
-    const weights = candidateWindow.map((_, idx) => candidateWindow.length - idx + 1);
-    const totalWeight = weights.reduce((acc, w) => acc + w, 0);
-    let roll = Math.random() * totalWeight;
-    let chosen = candidateWindow[0];
-    for (let i = 0; i < candidateWindow.length; i++) {
-      roll -= weights[i];
-      if (roll <= 0) {
-        chosen = candidateWindow[i];
-        break;
-      }
-    }
-    const remaining = pool.filter((t) => t && t.id !== chosen.id);
-    return { nextSong: chosen, remaining };
   };
 
   const fetchEmergencyFeedCandidates = async (seedTrack: Track | null | undefined): Promise<Track[]> => {
@@ -1197,16 +1169,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         if (data.clusterName) setUserInterestCluster(data.clusterName);
         if (Array.isArray(data.tracks) && data.tracks.length > 0) {
-          const seedVibe = classifyTrackVibe(track);
           const recovered = resolveAutoplayRecoveryTracks({
             seedTrack: track,
             rawTracks: data.tracks,
-            applyVibeFilter: (tracks) =>
-              seedVibe
-                ? STRICT_ISOLATED_VIBES.has(seedVibe)
-                  ? tracks.filter((t) => classifyTrackVibe(t) === seedVibe)
-                  : filterQueueForTrackVibe(track, tracks)
-                : tracks,
+            applyVibeFilter: (tracks) => tracks.filter((t) => areTracksTasteCompatible(track, t)),
             filterUnplayedFresh: (tracks) =>
               filterUnplayedFreshTracks(
                 tracks,
@@ -1706,12 +1672,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 : userInterestUpcomingRef.current[0];
             if (upcomingTrack && !upcomingTrack.isLocalFile) {
               const nextStreamUrl = resolveTrackAudioStreamUrl(upcomingTrack);
-              if (
-                nextStreamUrl &&
-                nextStreamUrl.includes('/api/stream/audio') &&
-                (!isNativeMobileRuntime() || isRemoteBackendReachable())
-              ) {
-                fetch(nextStreamUrl, {
+              const directUrl = pickDirectAudioFallbackUrl(upcomingTrack);
+              const prewarmTarget =
+                isNativeMobileRuntime() && !isRemoteBackendReachable()
+                  ? directUrl
+                  : nextStreamUrl && nextStreamUrl.includes('/api/stream/audio')
+                  ? nextStreamUrl
+                  : directUrl;
+              if (prewarmTarget && /^https?:\/\/|^\//i.test(prewarmTarget)) {
+                fetch(prewarmTarget, {
                   headers: { Range: 'bytes=0-65535' },
                   signal: AbortSignal.timeout(8000),
                 }).catch(() => {});
@@ -2934,16 +2903,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           if (isSupersededAdvance()) return;
           if (data.clusterName) setUserInterestCluster(data.clusterName);
           if (Array.isArray(data.tracks) && data.tracks.length > 0) {
-            const seedVibe = classifyTrackVibe(cur);
             const candidates = resolveAutoplayRecoveryTracks({
               seedTrack: cur,
               rawTracks: data.tracks,
-              applyVibeFilter: (tracks) =>
-                seedVibe
-                  ? STRICT_ISOLATED_VIBES.has(seedVibe)
-                    ? tracks.filter((t) => classifyTrackVibe(t) === seedVibe)
-                    : filterQueueForTrackVibe(cur, tracks)
-                  : tracks,
+              applyVibeFilter: (tracks) => tracks.filter((t) => areTracksTasteCompatible(cur, t)),
               filterUnplayedFresh: (tracks) => filterUnplayedFreshTracks(tracks, cur),
             });
 

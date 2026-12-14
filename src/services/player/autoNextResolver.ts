@@ -1,4 +1,10 @@
 import { RepeatMode, Track } from '../../types/music';
+import {
+  areTracksTasteCompatible,
+  classifyTrackVibe,
+  inferTrackLanguage,
+  STRICT_ISOLATED_VIBES,
+} from '../../utils/vibeClassifier';
 
 export interface QueueAdvanceResult {
   kind: 'queue' | 'repeat_all';
@@ -12,6 +18,83 @@ export function normalizeAutoNextTitleKey(title?: string): string {
     .replace(/\s*[\(\[][^)\]]*[\)\]]\s*/g, ' ')
     .replace(/\b(feat\.?|ft\.?|from|lofi|slowed|reverb|remix|version)\b/gi, ' ')
     .replace(/[^a-z0-9]/g, '');
+}
+
+export function normalizeAutoNextArtistKey(artist?: string): string {
+  return String(artist || '')
+    .split(/,|&|\bfeat\.?\b|\bft\.?\b|\bx\b|\bwith\b/i)[0]
+    ?.trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '') || '';
+}
+
+export interface SelectNextInterestOptions {
+  recentPlayedKeys?: Set<string>;
+  recentArtistKeys?: string[];
+  skippedArtistCounts?: Map<string, number>;
+}
+
+/**
+ * Deterministic Auto Radio selector aligned with visible Up Next[0] and pre-warmer[0].
+ * Picks the first eligible unplayed, non-skipped candidate rather than a random element from [0..4].
+ */
+export function selectNextInterestCandidate(
+  pool: Track[],
+  seedTrack?: Track | null,
+  options?: SelectNextInterestOptions
+): { nextSong: Track | null; remaining: Track[] } {
+  if (!Array.isArray(pool) || pool.length === 0) {
+    return { nextSong: null, remaining: [] };
+  }
+
+  const curId = seedTrack?.id;
+  const curTitleKey = normalizeAutoNextTitleKey(seedTrack?.title);
+  const curArtistKey = normalizeAutoNextArtistKey(seedTrack?.artist);
+  const recentPlayed = options?.recentPlayedKeys;
+  const recentArtistSet = new Set(options?.recentArtistKeys?.slice(0, 2) || []);
+  if (curArtistKey) recentArtistSet.add(curArtistKey);
+  const skippedMap = options?.skippedArtistCounts;
+
+  const unseen = pool.filter((t) => {
+    if (!t || !t.id || t.id === curId) return false;
+    const tk = normalizeAutoNextTitleKey(t.title);
+    if (curTitleKey && tk === curTitleKey) return false;
+    if (!recentPlayed) return true;
+    return !recentPlayed.has(t.id) && (!tk || !recentPlayed.has(tk));
+  });
+
+  const usable = unseen.length > 0 ? unseen : pool.filter((t) => t && t.id !== curId);
+  if (usable.length === 0) return { nextSong: null, remaining: [] };
+
+  const nonSkipped = skippedMap
+    ? usable.filter((t) => (skippedMap.get(normalizeAutoNextArtistKey(t.artist)) || 0) < 1)
+    : usable;
+  const eligible = nonSkipped.length > 0 ? nonSkipped : usable;
+
+  // Keep queue order deterministic whenever the top track is eligible & doesn't immediately repeat the current artist,
+  // so QueueDrawer index 0 and audio pre-warming at 72% always match what plays next.
+  const firstEligibleArtist = normalizeAutoNextArtistKey(eligible[0].artist);
+  const nonRepeatSeedArtist = curArtistKey
+    ? eligible.find((t) => normalizeAutoNextArtistKey(t.artist) !== curArtistKey)
+    : undefined;
+  const freshArtist = eligible.find(
+    (t) => !recentArtistSet.has(normalizeAutoNextArtistKey(t.artist))
+  );
+
+  let chosen = eligible[0];
+  if (curArtistKey && firstEligibleArtist === curArtistKey) {
+    chosen = freshArtist || nonRepeatSeedArtist || eligible[0];
+  } else if (
+    recentArtistSet.has(firstEligibleArtist) &&
+    freshArtist &&
+    eligible.indexOf(freshArtist) <= 2
+  ) {
+    // Only jump over index 0 if the recent artist is sitting right at the front and a fresh artist is immediately behind
+    chosen = freshArtist;
+  }
+
+  const remaining = pool.filter((t) => t && t.id !== chosen.id);
+  return { nextSong: chosen, remaining };
 }
 
 /**
@@ -95,8 +178,9 @@ export function buildEmergencyFeedFallbackCandidates(
 
   const seedId = seedTrack?.id || '';
   const seedTitleKey = normalizeAutoNextTitleKey(seedTrack?.title);
-  const seedLang = String(seedTrack?.language || '').trim().toLowerCase();
+  const seedLang = inferTrackLanguage(seedTrack) || String(seedTrack?.language || '').trim().toLowerCase();
   const seedGenre = String(seedTrack?.genre || '').trim().toLowerCase();
+  const seedVibe = classifyTrackVibe(seedTrack);
 
   const seenIds = new Set<string>();
   const seenTitles = new Set<string>();
@@ -121,15 +205,25 @@ export function buildEmergencyFeedFallbackCandidates(
   return collected.sort((a, b) => {
     const score = (t: Track): number => {
       let s = 0;
-      const tLang = String(t.language || '').trim().toLowerCase();
+      const tLang = inferTrackLanguage(t) || String(t.language || '').trim().toLowerCase();
       const tGenre = String(t.genre || '').trim().toLowerCase();
       const tKey = normalizeAutoNextTitleKey(t.title);
+      const tVibe = classifyTrackVibe(t);
       const isRecent = Boolean(
         recentPlayedKeys && (recentPlayedKeys.has(t.id) || (tKey && recentPlayedKeys.has(tKey)))
       );
       if (!isRecent) s += 60;
-      if (seedLang && tLang && tLang === seedLang) s += 30;
+      if (seedLang && tLang && tLang === seedLang) s += 25;
       if (seedGenre && tGenre && tGenre === seedGenre) s += 15;
+      if (seedVibe && tVibe && tVibe === seedVibe) s += 15;
+      else if (
+        seedVibe &&
+        tVibe &&
+        tVibe !== seedVibe &&
+        (STRICT_ISOLATED_VIBES.has(tVibe) || STRICT_ISOLATED_VIBES.has(seedVibe))
+      ) {
+        s -= 80;
+      }
       return s;
     };
     return score(b) - score(a);

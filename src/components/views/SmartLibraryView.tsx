@@ -106,6 +106,8 @@ export const SmartLibraryView: React.FC = () => {
 
   // Song Recognition & DSP Audio Analysis state
   const [recognitionQuery, setRecognitionQuery] = useState('');
+  const [recognitionFocus, setRecognitionFocus] = useState<'all' | '90s' | 'lyrics' | 'movie'>('all');
+  const [isListeningVoice, setIsListeningVoice] = useState(false);
   const [recognizing, setRecognizing] = useState(false);
   const [recognitionResult, setRecognitionResult] = useState<{
     success: boolean;
@@ -114,6 +116,10 @@ export const SmartLibraryView: React.FC = () => {
     track?: Track | null;
     related?: Track[];
     explanation?: string;
+    matchedLyricSnippet?: string;
+    albumOrMovie?: string;
+    releaseYear?: number;
+    detectedFromMode?: string;
   } | null>(null);
   const [analyzingDsp, setAnalyzingDsp] = useState(false);
   const [analysisReport, setAnalysisReport] = useState<AudioAnalysisReport | null>(null);
@@ -376,17 +382,26 @@ export const SmartLibraryView: React.FC = () => {
   }, [libraryPool, variantFilter]);
 
   // Song Recognition handler
-  const handleRecognizeSong = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = recognitionQuery.trim();
+  const runRecognizeSong = async (rawInput: string, focusOverride?: 'all' | '90s' | 'lyrics' | 'movie') => {
+    const q = rawInput.trim();
     if (!q) return;
+    const focus = focusOverride || recognitionFocus;
+    let shapedQuery = q;
+    if (focus === '90s' && !/\b(19\d{2}|90s|80s|70s|old|classic|original)\b/i.test(q)) {
+      shapedQuery = `${q} 90s original`;
+    } else if (focus === 'lyrics' && !/^(lyrics?:|line)/i.test(q)) {
+      shapedQuery = `lyrics: ${q}`;
+    } else if (focus === 'movie' && !/\b(movie|film|soundtrack)\b/i.test(q)) {
+      shapedQuery = `${q} movie song`;
+    }
+
     setRecognizing(true);
     setRecognitionResult(null);
     try {
       const resp = await fetch(resolveApiUrl('/api/ai/recognize-audio'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: q }),
+        body: JSON.stringify({ query: shapedQuery }),
       });
       const data = await resp.json();
       setRecognitionResult({
@@ -396,6 +411,10 @@ export const SmartLibraryView: React.FC = () => {
         track: data?.verifiedTrack || null,
         related: Array.isArray(data?.relatedTracks) ? data.relatedTracks : [],
         explanation: data?.aiDetection?.explanation,
+        matchedLyricSnippet: data?.aiDetection?.matchedLyricSnippet,
+        albumOrMovie: data?.aiDetection?.albumOrMovie,
+        releaseYear: data?.aiDetection?.releaseYear,
+        detectedFromMode: data?.aiDetection?.detectedFromMode,
       });
     } catch {
       setRecognitionResult({
@@ -404,6 +423,47 @@ export const SmartLibraryView: React.FC = () => {
       });
     } finally {
       setRecognizing(false);
+    }
+  };
+
+  const handleRecognizeSong = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runRecognizeSong(recognitionQuery);
+  };
+
+  const handleVoiceClueInput = () => {
+    const SpeechRec =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setRecognitionResult({
+        success: false,
+        error: 'Voice input is not supported in this browser. Type your lyrics or clue above.',
+      });
+      return;
+    }
+    try {
+      const rec = new SpeechRec();
+      rec.lang = 'en-IN';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      setIsListeningVoice(true);
+      rec.onresult = (ev: any) => {
+        const spoken = String(ev?.results?.[0]?.[0]?.transcript || '').trim();
+        setIsListeningVoice(false);
+        if (spoken) {
+          setRecognitionQuery(spoken);
+          void runRecognizeSong(spoken);
+        }
+      };
+      rec.onerror = () => {
+        setIsListeningVoice(false);
+      };
+      rec.onend = () => {
+        setIsListeningVoice(false);
+      };
+      rec.start();
+    } catch {
+      setIsListeningVoice(false);
     }
   };
 
@@ -1103,8 +1163,31 @@ export const SmartLibraryView: React.FC = () => {
                 <span>Song Recognition &amp; Lyric Identification</span>
               </h3>
               <p className="text-xs text-neutral-400">
-                Enter lyrics, chorus fragments, or a song clue to match against verified multi-catalog indexes with confidence scores.
+                Enter partial lyrics, Hinglish lines, 90s movie scenes, or paste a music link to verify the original release.
               </p>
+            </div>
+
+            {/* Era & Mode Focus Selector */}
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { id: 'all' as const, label: 'All Eras' },
+                { id: '90s' as const, label: '80s / 90s Classic' },
+                { id: 'lyrics' as const, label: 'Lyric Line' },
+                { id: 'movie' as const, label: 'Movie / Scene' },
+              ].map((mode) => (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={() => setRecognitionFocus(mode.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                    recognitionFocus === mode.id
+                      ? 'bg-cyan-600 text-white'
+                      : 'bg-white/5 text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  {mode.label}
+                </button>
+              ))}
             </div>
 
             <form onSubmit={handleRecognizeSong} className="flex gap-2">
@@ -1112,9 +1195,29 @@ export const SmartLibraryView: React.FC = () => {
                 type="text"
                 value={recognitionQuery}
                 onChange={(e) => setRecognitionQuery(e.target.value)}
-                placeholder="Type lyrics or song clue (e.g. 'sunflower count me in')..."
-                className="flex-1 px-3.5 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white focus:outline-none focus:border-cyan-400"
+                placeholder={
+                  recognitionFocus === '90s'
+                    ? "Type 80s/90s song, movie or lyric (e.g. 'tip tip barsa paani')..."
+                    : recognitionFocus === 'lyrics'
+                    ? "Paste any lyric line (e.g. 'tu safar mera hai tu hi meri manzil')..."
+                    : recognitionFocus === 'movie'
+                    ? "Describe movie or scene (e.g. 'train station song ddlj')..."
+                    : "Type lyrics, 90s classic, or song clue..."
+                }
+                className="flex-1 min-w-0 px-3.5 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white focus:outline-none focus:border-cyan-400"
               />
+              <button
+                type="button"
+                onClick={handleVoiceClueInput}
+                title="Speak lyrics or clue"
+                className={`p-2 rounded-xl border transition cursor-pointer shrink-0 ${
+                  isListeningVoice
+                    ? 'bg-rose-500/20 border-rose-500/50 text-rose-300 animate-pulse'
+                    : 'bg-white/5 border-white/10 text-neutral-300 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <Mic className="w-4 h-4" />
+              </button>
               <button
                 type="submit"
                 disabled={recognizing}
@@ -1124,15 +1227,51 @@ export const SmartLibraryView: React.FC = () => {
               </button>
             </form>
 
+            {/* Quick Example Clues */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] text-neutral-500 mr-1">Try:</span>
+              {[
+                'tu safar mera hai tu hi meri manzil',
+                'tip tip barsa paani 90s',
+                'pehle nasha',
+                'i want it that way',
+              ].map((sample) => (
+                <button
+                  key={sample}
+                  type="button"
+                  onClick={() => {
+                    setRecognitionQuery(sample);
+                    void runRecognizeSong(sample, 'all');
+                  }}
+                  className="px-2 py-0.5 rounded-md bg-white/[0.04] hover:bg-white/10 border border-white/10 text-[10px] text-neutral-300 hover:text-white cursor-pointer"
+                >
+                  {sample}
+                </button>
+              ))}
+            </div>
+
             {recognitionResult && (
-              <div className="p-4 rounded-2xl bg-black/25 border border-white/10 space-y-2.5">
+              <div className="p-4 rounded-2xl bg-black/25 border border-white/10 space-y-3">
                 {recognitionResult.success && recognitionResult.track ? (
                   <>
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] font-bold text-emerald-300">
-                        Verified Match {recognitionResult.confidence ? `(${recognitionResult.confidence}% confidence)` : ''}
+                        Verified Match {recognitionResult.confidence ? `(${recognitionResult.confidence}% match)` : ''}
                       </span>
+                      <div className="flex items-center gap-1.5 text-[10px] text-neutral-400">
+                        {(recognitionResult.albumOrMovie || recognitionResult.track.album) && (
+                          <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10">
+                            {recognitionResult.albumOrMovie || recognitionResult.track.album}
+                          </span>
+                        )}
+                        {recognitionResult.releaseYear && (
+                          <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10 font-mono">
+                            {recognitionResult.releaseYear}
+                          </span>
+                        )}
+                      </div>
                     </div>
+
                     <div className="flex items-center gap-3">
                       <img
                         src={getTrackArtwork(recognitionResult.track)}
@@ -1155,8 +1294,48 @@ export const SmartLibraryView: React.FC = () => {
                         Play
                       </button>
                     </div>
+
+                    {recognitionResult.matchedLyricSnippet && (
+                      <div className="p-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-[11px] text-cyan-200 italic">
+                        &ldquo;{recognitionResult.matchedLyricSnippet}&rdquo;
+                      </div>
+                    )}
+
                     {recognitionResult.explanation && (
                       <p className="text-[11px] text-neutral-400">{recognitionResult.explanation}</p>
+                    )}
+
+                    {recognitionResult.related && recognitionResult.related.length > 0 && (
+                      <div className="pt-2 border-t border-white/10 space-y-1.5">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                          Other Possible Matches
+                        </div>
+                        <div className="space-y-1">
+                          {recognitionResult.related.slice(0, 4).map((rel) => (
+                            <div
+                              key={rel.id}
+                              onClick={() => playTrack(rel)}
+                              className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] cursor-pointer transition"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <img
+                                  src={getTrackArtwork(rel)}
+                                  alt={rel.title}
+                                  className="w-8 h-8 rounded-lg object-cover bg-neutral-900 shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <p className="text-xs font-semibold text-white truncate">{rel.title}</p>
+                                  <p className="text-[10px] text-neutral-400 truncate">
+                                    {rel.artist}
+                                    {rel.album ? ` · ${rel.album}` : ''}
+                                  </p>
+                                </div>
+                              </div>
+                              <Play className="w-3.5 h-3.5 text-violet-300 shrink-0" />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
                     )}
                   </>
                 ) : (

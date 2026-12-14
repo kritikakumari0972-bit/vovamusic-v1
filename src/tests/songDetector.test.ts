@@ -509,5 +509,37 @@ We found love in a hopeless place
       expect(isPlaylistOrCompilationAlbum(alb, 'Artist', 'Song')).toBe(true);
     }
   });
+
+  it('12. Preserves 70s/80s/90s canonical originals over remakes, resolves Hinglish phonetics, and classifies era intent', async () => {
+    const {
+      detectEraIntent,
+      isEraAuthenticArtist,
+      matchesCanonicalOriginalArtist,
+      matchesCanonicalClassicOriginal,
+      REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE,
+      cleanNaturalLanguageMusicQueryStrict,
+      canonicalClassicTitleKey,
+      CANONICAL_CLASSIC_TITLE_ALIASES,
+    } = await import('../services/ai/songDetectorGuardrails');
+
+    const era90 = detectEraIntent('tip tip barsa paani 90s original');
+    expect(era90.wantsClassicEra).toBe(true);
+    expect(era90.wantsOriginalVersion).toBe(true);
+    expect(era90.targetDecade).toBe('1990s');
+
+    expect(isEraAuthenticArtist('Kumar Sanu, Alka Yagnik')).toBe(true);
+    expect(isEraAuthenticArtist('Backstreet Boys')).toBe(true);
+    expect(isEraAuthenticArtist('Tanishk Bagchi, Neha Kakkar')).toBe(false);
+
+    expect(matchesCanonicalOriginalArtist('Tip Tip Barsa Paani', 'Alka Yagnik, Udit Narayan', 'Mohra')).toBe(true);
+    expect(matchesCanonicalClassicOriginal('Dilbar', 'Alka Yagnik', 'Sirf Tum')).toBe(true);
+    expect(REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE.test('Dilbar (From "Satyameva Jayate") Tanishk Bagchi')).toBe(true);
+
+    // Hinglish phonetic equivalence & canonical alias normalization
+    expect(tokenFuzzySim('tuje', 'tujhe')).toBeGreaterThanOrEqual(0.8);
+    expect(CANONICAL_CLASSIC_TITLE_ALIASES[canonicalClassicTitleKey('pehle nasha')]).toBe('pehla nasha');
+    expect(cleanNaturalLanguageMusicQueryStrict('find old 90s song pehle nasha')).toContain('pehle nasha');
+  });
 });
+
 

@@ -7,7 +7,9 @@ import {
   isNearEndProgressStalled,
   shouldAcceptTrackEndTrigger,
   pickDirectAudioFallbackUrl,
+  selectNextInterestCandidate,
 } from '../services/player/autoNextResolver';
+import { classifyTrackVibe, areTracksTasteCompatible } from '../utils/vibeClassifier';
 import {
   DEFAULT_CUSTOMIZATION,
   computePerformanceProfileSettings,
@@ -293,6 +295,60 @@ describe('autoNextResolver & song-end continuity', () => {
       'https://aac.saavncdn.com/kesariya_320.mp4'
     );
   });
+
+  it('picks Auto Radio next track deterministically aligned with index 0 while avoiding skipped and immediate-repeat artists', () => {
+    const seed = makeTrack('seed', 'Tujhe Dekha To', 'Kumar Sanu');
+    const c1 = makeTrack('1', 'Chura Ke Dil Mera', 'Kumar Sanu');
+    const c2 = makeTrack('2', 'Pehla Nasha', 'Udit Narayan');
+    const c3 = makeTrack('3', 'Tip Tip Barsa Paani', 'Alka Yagnik');
+
+    // Skips c1 (same immediate artist as seed) and selects c2 deterministically
+    const pick1 = selectNextInterestCandidate([c1, c2, c3], seed, {
+      skippedArtistCounts: new Map([['uditnarayan', 1]]),
+    });
+    expect(pick1.nextSong?.id).toBe('3');
+
+    // When c2 is not skipped and comes first with a distinct artist, index 0 is preserved consistently
+    const pick2 = selectNextInterestCandidate([c2, c3, c1], seed, {});
+    expect(pick2.nextSong?.id).toBe('2');
+  });
+
+  it('isolates 90s Bollywood, 90s English, and Sufi tracks cleanly from remakes and cross-genre pollution', () => {
+    const ninetyHinSeed = makeTrack('s90', 'Pehla Nasha', 'Udit Narayan, Sadhana Sargam', {
+      language: 'hindi',
+      releaseDate: '1992-05-22',
+    });
+    const valid90sCand = makeTrack('c90', 'Tip Tip Barsa Paani', 'Alka Yagnik, Udit Narayan', {
+      language: 'hindi',
+      releaseDate: '1994-07-01',
+    });
+    const remakeCand = makeTrack('remake', 'Dilbar', 'Tanishk Bagchi, Neha Kakkar', {
+      album: 'Satyameva Jayate',
+      language: 'hindi',
+      releaseDate: '2018-07-04',
+    });
+    const haryanviCand = makeTrack('har', 'Solid Body', 'Raju Punjabi', {
+      language: 'haryanvi',
+      genre: 'Haryanvi',
+    });
+
+    expect(classifyTrackVibe(ninetyHinSeed)).toBe('90s Bollywood');
+    expect(areTracksTasteCompatible(ninetyHinSeed, valid90sCand)).toBe(true);
+    expect(areTracksTasteCompatible(ninetyHinSeed, remakeCand)).toBe(false);
+    expect(areTracksTasteCompatible(ninetyHinSeed, haryanviCand)).toBe(false);
+
+    const ninetyEngSeed = makeTrack('e90', 'I Want It That Way', 'Backstreet Boys', {
+      language: 'english',
+      releaseDate: '1999-04-12',
+    });
+    const validEng90s = makeTrack('e90b', 'My Heart Will Go On', 'Celine Dion', {
+      language: 'english',
+      releaseDate: '1997-11-18',
+    });
+    expect(classifyTrackVibe(ninetyEngSeed)).toBe('90s English');
+    expect(areTracksTasteCompatible(ninetyEngSeed, validEng90s)).toBe(true);
+    expect(areTracksTasteCompatible(ninetyEngSeed, valid90sCand)).toBe(false);
+  });
 });
 
 describe('computePerformanceProfileSettings render safety', () => {
@@ -318,3 +374,4 @@ describe('computePerformanceProfileSettings render safety', () => {
     }
   });
 });
+

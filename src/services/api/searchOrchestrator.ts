@@ -436,7 +436,14 @@ export class SearchOrchestrator {
     } else if (categoryPhrase('(?:road\\s+trip|long\\s+drive|drive|travel|travelling|journey|car|highway)').test(q)) {
       intent.isCategorySearch = true;
       intent.genre = 'Travel';
-    } else if (categoryPhrase('(?:90s|retro|old\\s+hindi|evergreen|classic\\s+hindi|golden\\s+era)', true).test(q)) {
+    } else if (
+      /\b(?:90s|80s|70s|retro|old)\b/i.test(q) &&
+      /\b(?:english|pop|rock|hollywood|western|american)\b/i.test(q) &&
+      !/\b(?:hindi|bollywood|punjabi|desi)\b/i.test(q)
+    ) {
+      intent.isCategorySearch = true;
+      intent.genre = '90s English';
+    } else if (categoryPhrase('(?:70s|80s|90s|2000s|retro|old\\s+hindi|evergreen|classic\\s+hindi|golden\\s+era|purane?)', true).test(q)) {
       intent.isCategorySearch = true;
       intent.genre = '90s Bollywood';
     } else if (categoryPhrase('(?:sufi|qawwali|ghazal)', true).test(q)) {
@@ -511,15 +518,17 @@ export class SearchOrchestrator {
     const intent = this.parseIntent(trimmed);
     const query = intent.cleanQuery || trimmed;
     const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
+    const { hasArtistCue } = this.extractArtistSubject(trimmed);
+    const looksLikeExplicitClue =
+      /^https?:\/\//i.test(trimmed) ||
+      Boolean(extractCrossoverOperands(trimmed)) ||
+      /^(lyrics?:|what song|which song|who sings|find song|song where|song that|konsa gaana|gaana konsa)/i.test(trimmed) ||
+      /\b(lyrics?|chorus|verse|goes like|movie|film|season|ost|theme|scene|saree|whistl|humming|original|90s|80s|70s)\b/i.test(trimmed);
     const looksLikeLyricOrPrompt =
       !options?.skipAiDetect &&
       !intent.isCategorySearch &&
-      (/^https?:\/\//i.test(trimmed) ||
-        wordCount >= 3 ||
-        Boolean(extractCrossoverOperands(trimmed)) ||
-        generateSpacedQueryVariants(trimmed).length > 0 ||
-        /^(lyrics?:|what song|who sings|find song|song where|song that)/i.test(trimmed) ||
-        /\b(lyrics?|movie|film|season|ost|theme|gaana|song about|sung by)\b/i.test(trimmed));
+      !hasArtistCue &&
+      (looksLikeExplicitClue || wordCount >= 4 || generateSpacedQueryVariants(trimmed).length > 0);
 
     // 1. Query unified catalog search + merged AI song detection seamlessly
     try {
@@ -616,15 +625,15 @@ export class SearchOrchestrator {
           }
         }
 
-        // Merge verified AI detection tracks at top priority alongside catalog matches
+        // Merge verified AI detection tracks alongside catalog matches without wiping out strong direct catalog hits
         const mode = aiResult.aiDetection?.detectedFromMode;
         const detTitle = aiResult.aiDetection?.canonicalTitle || '';
         const coreDetTitle = detTitle ? MatchingEngine.extractCoreTitle(detTitle) : '';
         const shouldFilterUnrelatedRaw =
-          detTitle &&
+          Boolean(detTitle) &&
           mode !== 'movie' &&
-          (mode === 'lyrics' || mode === 'clue' || mode === 'url') &&
-          aiTracks.length > 0;
+          aiTracks.length > 0 &&
+          (mode === 'url' || ((mode === 'lyrics' || mode === 'clue') && (!hasStrongCatalogHit || looksLikeExplicitClue)));
         const filteredRaw = shouldFilterUnrelatedRaw
           ? rawTracks.filter((tr) => {
               const coreTrTitle = MatchingEngine.extractCoreTitle(tr.title);
@@ -644,6 +653,7 @@ export class SearchOrchestrator {
       const effectiveQuery =
         !isCrossoverQuery &&
         aiHasValidMatch &&
+        (!hasStrongCatalogHit || looksLikeExplicitClue) &&
         aiResult?.aiDetection?.detectedFromMode !== 'movie' &&
         aiResult?.aiDetection?.searchKeywords
           ? aiResult.aiDetection.searchKeywords
@@ -656,26 +666,26 @@ export class SearchOrchestrator {
         const vTrack = aiResult.verifiedTrack;
         const detMode = aiResult.aiDetection?.detectedFromMode;
         const mustPinDetectedTop =
-          detMode === 'lyrics' ||
-          detMode === 'clue' ||
           detMode === 'url' ||
           detMode === 'typo' ||
-          isExplicitCrossoverOrEditQuery(trimmed);
+          isExplicitCrossoverOrEditQuery(trimmed) ||
+          ((detMode === 'lyrics' || detMode === 'clue') && (!hasStrongCatalogHit || looksLikeExplicitClue));
         const vIdx = finalTracks.findIndex(
           (t) => t.id === vTrack.id || MatchingEngine.isSameRecording(t, vTrack, effectiveQuery)
         );
+        const topMatchesQueryDirectly =
+          finalTracks.length > 0 &&
+          MatchingEngine.phraseTokenCoverage(trimmed, `${finalTracks[0].title} ${finalTracks[0].artist}`) >= 0.72;
         const topHasEqualOrBetterAuthority =
           !mustPinDetectedTop &&
-          finalTracks.length > 0 &&
           vIdx !== 0 &&
-          MatchingEngine.phraseTokenCoverage(trimmed, `${finalTracks[0].title} ${finalTracks[0].artist}`) >= 0.72 &&
-          ((finalTracks[0].playCount || 0) >= 500_000 || normalizeEffectiveDeezerRank(finalTracks[0].rank) >= 180_000) &&
-          (finalTracks[0].playCount || 0) >= (vTrack.playCount || 0);
+          topMatchesQueryDirectly &&
+          ((finalTracks[0].playCount || 0) >= 250_000 || normalizeEffectiveDeezerRank(finalTracks[0].rank) >= 140_000);
         if (!topHasEqualOrBetterAuthority) {
           if (vIdx > 0) {
             const [pinned] = finalTracks.splice(vIdx, 1);
             finalTracks = [pinned, ...finalTracks];
-          } else if (vIdx === -1) {
+          } else if (vIdx === -1 && (!hasStrongCatalogHit || mustPinDetectedTop)) {
             finalTracks = [vTrack, ...finalTracks];
           }
         }

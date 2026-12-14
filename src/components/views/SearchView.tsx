@@ -64,6 +64,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const [activeTab, setActiveTab] = useState<'all' | 'songs' | 'artists' | 'albums'>('all');
   const [selectedTrackForPlaylist, setSelectedTrackForPlaylist] = useState<Track | null>(null);
   const [searched, setSearched] = useState(false);
+  const [matchedLyricSnippet, setMatchedLyricSnippet] = useState<string | null>(null);
 
   // Suggested popular searches & natural category queries
   const suggestedQueries = [
@@ -105,6 +106,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
     setLoading(true);
     setLoadingMode('standard');
     setSearched(true);
+    setMatchedLyricSnippet(null);
     setActiveTab('all');
     if (onAiSearchingChange) onAiSearchingChange(false);
 
@@ -186,6 +188,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
     setLoading(true);
     setLoadingMode('ai');
     setSearched(true);
+    setMatchedLyricSnippet(null);
     setActiveTab('all');
     if (onAiSearchingChange) onAiSearchingChange(true);
 
@@ -216,6 +219,11 @@ export const SearchView: React.FC<SearchViewProps> = ({
         aiRes?.success &&
           aiRes?.verifiedTrack &&
           (aiRes?.aiDetection?.confidencePercent || 0) >= 75
+      );
+      setMatchedLyricSnippet(
+        aiHasValidMatch && aiRes?.aiDetection?.matchedLyricSnippet
+          ? String(aiRes.aiDetection.matchedLyricSnippet)
+          : null
       );
       const aiDetMode = aiHasValidMatch ? aiRes?.aiDetection?.detectedFromMode : undefined;
       const primaryCatArtist = catalogData?.intent?.detectedPrimaryArtist?.name || '';
@@ -344,7 +352,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
           orderedPool.length > 0 &&
           verifiedIndex !== 0 &&
           MatchingEngine.phraseTokenCoverage(q, `${orderedPool[0].title} ${orderedPool[0].artist}`) >= 0.72 &&
-          ((orderedPool[0].playCount || 0) >= 500_000 || (orderedPool[0].rank || 0) >= 180_000) &&
+          ((orderedPool[0].playCount || 0) >= 50_000 || (orderedPool[0].rank || 0) >= 150_000) &&
           (orderedPool[0].playCount || 0) >= (aiRes.verifiedTrack.playCount || 0);
         if (!topIsStrongerCatalog) {
           if (verifiedIndex > 0) {
@@ -632,22 +640,29 @@ export const SearchView: React.FC<SearchViewProps> = ({
         />
       )}
 
-      {/* Query Resolution Caption */}
-      {!loading && searched && detectedIntent?.correctedQuery && detectedIntent.correctedQuery.toLowerCase() !== query.toLowerCase() && (
-        <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-white/[0.03] border border-white/10 text-xs sm:text-sm text-neutral-300">
-          <Search className="w-4 h-4 text-neutral-400 shrink-0" />
-          <div>
-            <span>
-              Showing results for{' '}
-              <button
-                type="button"
-                onClick={() => selectQuery(detectedIntent.correctedQuery!.replace(/\s+—\s+/g, ' '))}
-                className="font-semibold text-white hover:underline cursor-pointer"
-              >
-                {detectedIntent.correctedQuery}
-              </button>
-            </span>
-          </div>
+      {/* Query Resolution & Matched Lyric Caption */}
+      {!loading && searched && ((detectedIntent?.correctedQuery && detectedIntent.correctedQuery.toLowerCase() !== query.toLowerCase()) || matchedLyricSnippet) && (
+        <div className="flex flex-col gap-1.5 px-4 py-2.5 rounded-xl bg-white/[0.03] border border-white/10 text-xs sm:text-sm text-neutral-300">
+          {detectedIntent?.correctedQuery && detectedIntent.correctedQuery.toLowerCase() !== query.toLowerCase() && (
+            <div className="flex items-center gap-2.5">
+              <Search className="w-4 h-4 text-neutral-400 shrink-0" />
+              <span>
+                Showing results for{' '}
+                <button
+                  type="button"
+                  onClick={() => selectQuery(detectedIntent.correctedQuery!.replace(/\s+—\s+/g, ' '))}
+                  className="font-semibold text-white hover:underline cursor-pointer"
+                >
+                  {detectedIntent.correctedQuery}
+                </button>
+              </span>
+            </div>
+          )}
+          {matchedLyricSnippet && (
+            <div className="text-[11px] sm:text-xs text-cyan-200 italic pl-6">
+              Matched lyric: &ldquo;{matchedLyricSnippet}&rdquo;
+            </div>
+          )}
         </div>
       )}
 

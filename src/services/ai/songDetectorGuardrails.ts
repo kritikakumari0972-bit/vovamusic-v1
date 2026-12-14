@@ -1,3 +1,9 @@
+export * from './classicCatalogRegistry';
+import {
+  CANONICAL_CLASSIC_TITLE_ALIASES,
+  canonicalClassicTitleKey,
+} from './classicCatalogRegistry';
+
 export function decodeBasicHtmlEntities(text: string): string {
   return String(text || '')
     .replace(/&amp;/gi, '&')
@@ -110,6 +116,7 @@ export function phoneticToken(raw: string): string {
   t = t
     .replace(/ight/g, 'it')
     .replace(/igh/g, 'i')
+    .replace(/cch|chh/g, 'ch')
     .replace(/ph/g, 'f')
     .replace(/gh/g, 'g')
     .replace(/kh/g, 'k')
@@ -123,8 +130,9 @@ export function phoneticToken(raw: string): string {
     .replace(/z/g, 's')
     .replace(/ck/g, 'k')
     .replace(/aa+/g, 'a')
+    .replace(/au|aw/g, 'o')
     .replace(/ee+|ea|ie|ei|iy/g, 'i')
-    .replace(/eh|ae/g, 'e')
+    .replace(/eh|ae|ay/g, 'e')
     .replace(/oo+|ou/g, 'u')
     .replace(/([aeiou][bcdfghjklmnpqrstvwxyz])e(s?)$/g, '$1$2')
     .replace(/(.)\1+/g, '$1');
@@ -313,6 +321,18 @@ export function normalizeLyricText(raw: string): string {
     .replace(/\bwanna\b/g, 'want to')
     .replace(/\bgotta\b/g, 'got to')
     .replace(/\b(?:cuz|cos|cause)\b/g, 'because')
+    .replace(/\bhain\b/g, 'hai')
+    .replace(/\bmein\b/g, 'main')
+    .replace(/\btoh\b/g, 'to')
+    .replace(/\byeh\b/g, 'ye')
+    .replace(/\bwoh\b/g, 'wo')
+    .replace(/\bkuchh\b/g, 'kuch')
+    .replace(/\bkyun\b/g, 'kyu')
+    .replace(/\bhoon\b/g, 'hu')
+    .replace(/\bpyaar\b/g, 'pyar')
+    .replace(/\bbaarish\b/g, 'barish')
+    .replace(/\bdeewana\b/g, 'diwana')
+    .replace(/\bpaani\b/g, 'pani')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -688,15 +708,26 @@ export function hasGroundedQueryRelationship(input: GroundingEvaluationInput): {
     }
   }
 
+  const classicQKey = canonicalClassicTitleKey(input.cleanQuery || input.rawQuery);
+  const classicTKey = canonicalClassicTitleKey(input.title);
+  const aliasResolvedQ = CANONICAL_CLASSIC_TITLE_ALIASES[classicQKey] || classicQKey;
+  const canonicalAliasMatch = Boolean(
+    classicTKey &&
+      (classicTKey === classicQKey ||
+        classicTKey === aliasResolvedQ ||
+        (aliasResolvedQ.length >= 6 && classicTKey.startsWith(`${aliasResolvedQ} `)))
+  );
+
   const directTitleHit =
     Boolean(
-      coreTitle &&
-        (coreTitle === qNorm ||
-          areTitleEquivalent(coreTitle, qNorm) ||
-          (lookupQuery && (lookupTitle === lookupQuery || areTitleEquivalent(lookupTitle, lookupQuery))) ||
-          titleSim >= 0.78 ||
-          (qTokens.length <= 3 && titleCov >= 0.65) ||
-          (qTokens.length >= 4 && titleCov >= 0.72 && revTitleCov >= 0.62))
+      canonicalAliasMatch ||
+        (coreTitle &&
+          (coreTitle === qNorm ||
+            areTitleEquivalent(coreTitle, qNorm) ||
+            (lookupQuery && (lookupTitle === lookupQuery || areTitleEquivalent(lookupTitle, lookupQuery))) ||
+            titleSim >= 0.78 ||
+            (qTokens.length <= 3 && titleCov >= 0.65) ||
+            (qTokens.length >= 4 && titleCov >= 0.72 && revTitleCov >= 0.62)))
     );
 
   // Handles combined searches like "chaleya jawan", "kesariya arijit", "badboy badshah", "blinding lites weeknd", "kesria arjit"
@@ -911,7 +942,7 @@ export function isVerifiedTrackRelevant(input: VerifiedTrackScoreInput): boolean
 }
 
 export const STRICT_MULTIWORD_MOVIE_ALLOWLIST = new Set([
-  'aashiqui 2', 'yeh jawaani hai deewani', 'yjhd', 'kabir singh', 'shershaah',
+  'aashiqui 2', 'aashiqui', 'yeh jawaani hai deewani', 'yjhd', 'kabir singh', 'shershaah',
   'ae dil hai mushkil', 'adhm', 'jab we met', 'dilwale dulhania le jayenge', 'ddlj',
   '3 idiots', 'om shanti om', 'dil se', 'zindagi na milegi dobara', 'znmd',
   'hum aapke hain koun', 'kal ho naa ho', 'veer zaara', 'bajirao mastani',
@@ -921,7 +952,30 @@ export const STRICT_MULTIWORD_MOVIE_ALLOWLIST = new Set([
   'jab tak hai jaan', 'kapoor and sons', 'slumdog millionaire', 'la la land',
   'frozen 2', 'squid game', 'spider man into the spider verse',
   'guardians of the galaxy', 'top gun', 'pushpa 2', 'kalki 2898 ad',
+  'jo jeeta wohi sikandar', 'hum dil de chuke sanam', 'dil to pagal hai',
+  'raja hindustani', '1942 a love story', 'rangeela', 'mohra', 'baazigar',
+  'saajan', 'pardes', 'taal', 'qayamat se qayamat tak', 'kaho naa pyaar hai',
+  'maine pyar kiya', 'border',
 ]);
+
+export function cleanNaturalLanguageMusicQueryStrict(rawQuery: string): string {
+  return String(rawQuery || '')
+    .trim()
+    .replace(/^(?:please\s+|pls\s+)?(?:find|search|detect|identify|tell me|what is|which is|name of|play)\s+(?:the\s+)?(?:song|track|music|gaana|gana)\s*(?:called|named|whose|with|by|from|that\s+goes\s+like|goes\s+like|lyrics)?\s*[:,-]?\s*/i, '')
+    .replace(/^(?:lyrics?:|lyric\s+search:|sung\s+by|find\s+by\s+lyrics?)\s*/i, '')
+    .replace(/\b(?:which\s+(?:song|track|gaana)\s+(?:is\s+this|has\s+lyrics)|what\s+song\s+goes\s+like|konsa\s+gaana\s+hai)\b/gi, '')
+    .replace(/["""'']/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function extractExplicitMovieClueStrict(rawQuery: string): string {
+  const m = String(rawQuery || '').match(/\b(?:from\s+(?:the\s+)?(?:movie|film|series|show)|(?:movie|film|series|show)\s+called)\s+["']?([a-z0-9\s.&'-]{2,40})/i);
+  if (m && m[1]) return normalizeTextForMatch(m[1]);
+  const m2 = String(rawQuery || '').match(/^([a-z0-9\s.&'-]{2,35})\s+(?:movie|film|ost|soundtrack)\s+(?:song|songs|track|tracks)/i);
+  if (m2 && m2[1]) return normalizeTextForMatch(m2[1]);
+  return '';
+}
 
 export function shouldUseMovieSoundtrackMode(params: {
   rawQuery: string;

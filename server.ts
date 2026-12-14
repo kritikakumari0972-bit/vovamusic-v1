@@ -37,6 +37,20 @@ import {
   extractCrossoverOperands,
   isExplicitCrossoverOrEditQuery,
   hasUnrequestedFeatVariant,
+  CANONICAL_ORIGINAL_ARTISTS,
+  CANONICAL_CLASSIC_TITLE_ALIASES,
+  REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE,
+  ERA_CLASSIC_ARTISTS_RE,
+  CANONICAL_CLASSIC_ORIGINALS,
+  CANONICAL_ORIGINAL_SEARCH_HINTS,
+  SEMANTIC_SONG_CLUE_RULES,
+  canonicalClassicTitleKey,
+  matchesCanonicalOriginalArtist,
+  matchesCanonicalClassicOriginal,
+  isEraAuthenticArtist,
+  detectEraIntent,
+  cleanNaturalLanguageMusicQueryStrict,
+  extractExplicitMovieClueStrict,
 } from './src/services/ai/songDetectorGuardrails.ts';
 
 dotenv.config();
@@ -574,249 +588,6 @@ const VERIFIED_VIDEO_REGISTRY: Record<string, VerifiedVideoEntry> = {
   'o maahi': { videoId: 'Etkd-07gnxM', artists: ['arijit singh', 'pritam'] },
   'sajni': { videoId: 'k3g_QWojSWY', artists: ['arijit singh', 'ram sampath'] },
 };
-
-// Canonical famous original artist mapping (guides detection & search ranking without hardcoding unverified videoIds)
-const CANONICAL_ORIGINAL_ARTISTS: Record<string, string[]> = {
-  'blinding lights': ['the weeknd'],
-  'starboy': ['the weeknd', 'daft punk'],
-  'shape of you': ['ed sheeran'],
-  'perfect': ['ed sheeran'],
-  'sapphire': ['ed sheeran'],
-  'die with a smile': ['lady gaga', 'bruno mars'],
-  'fein': ['travis scott', 'playboi carti'],
-  'pasoori': ['ali sethi', 'shae gill'],
-  'tum hi ho': ['arijit singh', 'mithoon'],
-  'channa mereya': ['arijit singh', 'pritam'],
-  'tum se hi': ['mohit chauhan', 'pritam'],
-  'kal ho naa ho': ['sonu nigam', 'shankar'],
-  'tera ban jaunga': ['akhil sachdeva', 'tulsi kumar'],
-  'kun faya kun': ['rahman', 'javed ali', 'mohit chauhan'],
-  'pehle bhi main': ['vishal mishra'],
-  'zindagi do pal ki': ['kk', 'rajesh roshan'],
-  'lag ja gale': ['lata mangeshkar', 'madan mohan'],
-  'lag ja gale se phir': ['lata mangeshkar', 'madan mohan'],
-  'o maahi': ['arijit singh', 'pritam'],
-  'sajni': ['arijit singh', 'ram sampath'],
-  'heeriye': ['jasleen royal'],
-  'satranga': ['arijit singh', 'shreyas'],
-  'kesariya': ['arijit singh', 'pritam'],
-  'apna bana le': ['arijit singh', 'sachin'],
-  'chaleya': ['arijit singh', 'shilpa rao', 'anirudh'],
-  'chaiyya chaiyya': ['sukhwinder singh', 'sapna awasthi', 'rahman'],
-  'tere mere pyar ke charche': ['mohammed rafi', 'suman kalyanpur', 'shankar'],
-  'hanuman chalisa': ['hariharan', 'gulshan kumar'],
-  'shree hanuman chalisa': ['hariharan', 'gulshan kumar'],
-  'remember the name': ['fort minor', 'styles of beyond'],
-  'believer': ['imagine dragons'],
-  'thunder': ['imagine dragons'],
-  'someone like you': ['adele'],
-  'hello': ['adele', 'lionel richie'],
-  'rolling in the deep': ['adele'],
-  'hotel california': ['eagles'],
-  'billie jean': ['michael jackson'],
-  'smells like teen spirit': ['nirvana'],
-  'senorita': ['shawn mendes', 'camila cabello'],
-  'heat waves': ['glass animals'],
-  'as it was': ['harry styles'],
-  'despacito': ['luis fonsi', 'daddy yankee'],
-  'metamorphosis': ['interworld'],
-  'murder in my mind': ['kordhell'],
-  'close eyes': ['dvrst'],
-  'espresso': ['sabrina carpenter'],
-  'birds of a feather': ['billie eilish'],
-  'levitating': ['dua lipa'],
-  'flowers': ['miley cyrus'],
-  'cruel summer': ['taylor swift'],
-  'anti hero': ['taylor swift'],
-  'night changes': ['one direction'],
-  'lose yourself': ['eminem'],
-  'mockingbird': ['eminem'],
-  'numb': ['linkin park'],
-  'in the end': ['linkin park'],
-  'yellow': ['coldplay'],
-  'viva la vida': ['coldplay'],
-  'feelings': ['sumit goswami'],
-  '52 gaj ka daman': ['renuka panwar', 'aman jaji'],
-  'saaki': ['sukhwinder singh', 'sunidhi chauhan'],
-  'saki': ['sukhwinder singh', 'sunidhi chauhan'],
-  'saki saki': ['sukhwinder singh', 'sunidhi chauhan'],
-  'o saki saki': ['sukhwinder singh', 'sunidhi chauhan'],
-  'the sound of silence': ['simon', 'garfunkel'],
-  'sound of silence': ['simon', 'garfunkel'],
-  'bohemian rhapsody': ['queen'],
-  'we found love': ['rihanna', 'calvin harris'],
-  'rockstar': ['post malone', '21 savage'],
-  'love story': ['taylor swift'],
-  'o meri laila': ['atif aslam', 'jyotica tangri'],
-  'tera hone laga hoon': ['atif aslam', 'alisha chinai', 'pritam'],
-  'tu jaane na': ['atif aslam', 'pritam'],
-  'jeene laga hoon': ['atif aslam', 'shreya ghoshal', 'sachin'],
-  'dil diyan gallan': ['atif aslam', 'vishal'],
-  'bol na halke halke': ['rahat fateh ali khan', 'mahalaxmi iyer', 'shankar'],
-  'o re piya': ['rahat fateh ali khan', 'salim'],
-  'tajdar e haram': ['atif aslam'],
-  'oo antava oo oo antava': ['indravathi chauhan', 'devi sri prasad'],
-  'oo antava': ['indravathi chauhan', 'devi sri prasad'],
-  'golden hour': ['jvke'],
-  'wake me up': ['avicii'],
-  'shayad': ['arijit singh', 'pritam'],
-  'mere naseeb mein': ['lata mangeshkar', 'laxmikant'],
-  'o haseena zulfon wali': ['mohammed rafi', 'asha bhosle', 'r d burman'],
-  'o haseena zulfonwale jaane jahan': ['mohammed rafi', 'asha bhosle', 'r d burman'],
-  'o haseena zulfonwale jane jahan': ['mohammed rafi', 'asha bhosle', 'r d burman'],
-  'hungama ho gaya': ['asha bhosle', 'laxmikant', 'amit trivedi'],
-  'bachna ae haseeno': ['kishore kumar', 'r d burman', 'vishal', 'sumit kumar'],
-  'i want it that way': ['backstreet boys'],
-  'fix you': ['coldplay'],
-  'attention': ['charlie puth'],
-  'stitches': ['shawn mendes'],
-  'kaun tujhe': ['palak muchhal'],
-  'sunflower': ['post malone', 'swae lee'],
-  'someone you loved': ['lewis capaldi'],
-  'passive': ['a perfect circle'],
-  'photograph': ['ed sheeran', 'nickelback'],
-  'counting stars': ['onerepublic'],
-  'faded': ['alan walker'],
-  'closer': ['the chainsmokers', 'halsey', 'ne-yo'],
-  'stay': ['the kid laroi', 'justin bieber', 'rihanna'],
-  'memories': ['maroon 5'],
-  'humdard': ['arijit singh', 'mithoon'],
-  'hawayein': ['arijit singh', 'pritam'],
-  'zaalima': ['arijit singh', 'harshdeep kaur', 'pritam'],
-  'softly': ['karan aujla', 'ikky'],
-  '295': ['sidhu moose wala'],
-  'bones': ['imagine dragons'],
-  'unstoppable': ['sia'],
-  'phir bhi tumko chaahunga': ['arijit singh', 'mithoon'],
-  'agar tum saath ho': ['alka yagnik', 'arijit singh', 'a r rahman'],
-  'tujhe kitna chahne lage': ['arijit singh', 'mithoon'],
-  'pal pal dil ke paas': ['kishore kumar', 'kalyanji'],
-  'dekha hazaro dafaa': ['arijit singh', 'palak muchhal', 'jeetu shankar'],
-  'en kadhal solla': ['yuvan shankar raja', 'tanvi shah'],
-  'shivers': ['ed sheeran'],
-  'zara zara': ['bombay jayashri', 'harris jayaraj'],
-  'gulabi aankhen': ['mohammed rafi', 'r d burman'],
-  'gulabi ankhen': ['mohammed rafi', 'r d burman'],
-  'mere rashke qamar': ['nusrat fateh ali khan', 'rahat fateh ali khan'],
-  'gajban': ['vishvajeet choudhary'],
-  'lolly pop lageli': ['pawan singh'],
-  'dynasty': ['miia'],
-  'the spectre': ['alan walker'],
-  'spectre': ['alan walker'],
-  'thunderstruck': ['ac dc', 'acdc'],
-  'alone': ['alan walker', 'marshmello'],
-  'tu hai kahan': ['aur'],
-  'bad guy': ['billie eilish'],
-  'bloody mary': ['lady gaga'],
-  'dilruba': ['kailash kher', 'kumar sanu', 'alka yagnik'],
-};
-
-const CANONICAL_CLASSIC_TITLE_ALIASES: Record<string, string> = {
-  'lag ja gale se phir': 'lag ja gale',
-  'lag ja gale ke phir': 'lag ja gale',
-  'dilbar dilbar': 'dilbar',
-  'aankh mare': 'aankh marey',
-  'hamma hamma': 'humma humma',
-  'the humma song': 'humma humma',
-  'ek ho gaye hum aur tum': 'humma humma',
-  'saaki': 'o saki saki',
-  'saki': 'o saki saki',
-  'saki saki': 'o saki saki',
-  'too cheez badi hain': 'tu cheez badi hai mast',
-  'tu cheez badi hai': 'tu cheez badi hai mast',
-  'cheez badi': 'tu cheez badi hai mast',
-  'oo antava': 'oo antava oo oo antava',
-  'o haseena zulfon wali': 'o haseena zulfonwale jane jahan',
-  'o haseena zulfonwali': 'o haseena zulfonwale jane jahan',
-  'o haseena zulfonwale jaane jahan': 'o haseena zulfonwale jane jahan',
-  'bachna ae hasinon': 'bachna ae haseeno',
-  'zara zara bahekta hai': 'zara zara',
-  'zara zara behekta hai': 'zara zara',
-  'gulabi ankhen': 'gulabi aankhen',
-  'gajban pani ne chali': 'gajban',
-  'gajban paani ne chali': 'gajban',
-  'lollipop lagelu': 'lolly pop lageli',
-  'lollypop lageli': 'lolly pop lageli',
-  'lolipop lagelu': 'lolly pop lageli',
-  'spectre': 'the spectre',
-};
-
-function canonicalClassicTitleKey(title: string): string {
-  const k = cleanTitleForLookup(title);
-  return CANONICAL_CLASSIC_TITLE_ALIASES[k] || k;
-}
-
-const REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE =
-  /\b(?:badshah|tanishk\s*bagchi|neha\s*kakkar|tulsi\s*kumar|tony\s*kakkar|benny\s*dayal|anmol\s*malik|b\s*praak|dhvani\s*bhanushali|jubin\s*nautiyal|shashaa\s*tirupati|sanam|jalraj|ok\s*jaanu|batla\s*house|hungama\s*2|simmba|satyameva\s*jayate|bhoomi|machine|baaghi\s*2|judwaa\s*2|sooryavanshi|dil\s+vil\s+pyar\s+vyar|(?:bollywood|classic|retro|old)\s+revisited|revisited\s+vol|unwind\s+mix|t[\s-]*series\s+acoustics|revolutionary\s+singer|shirley\s+setia)\b/i;
-
-// Classic originals specifically targeted when the user includes "original" for iconic remade songs
-const CANONICAL_CLASSIC_ORIGINALS: Record<string, string[]> = {
-  'dilbar': ['alka yagnik', 'nadeem shravan', 'vinod rathod'],
-  'dilbar dilbar': ['alka yagnik', 'nadeem shravan', 'vinod rathod'],
-  'aankh marey': ['kumar sanu', 'kavita krishnamurthy', 'viju shah'],
-  'aankh mare': ['kumar sanu', 'kavita krishnamurthy', 'viju shah'],
-  'humma humma': ['remo fernandes', 'swarnalatha', 'suresh peters', 'a r rahman'],
-  'hamma hamma': ['remo fernandes', 'swarnalatha', 'suresh peters', 'a r rahman'],
-  'the humma song': ['remo fernandes', 'swarnalatha', 'suresh peters'],
-  'ek ho gaye hum aur tum': ['remo fernandes', 'swarnalatha', 'suresh peters', 'a r rahman'],
-  'tip tip barsa paani': ['alka yagnik', 'udit narayan', 'viju shah'],
-  'masakali': ['mohit chauhan', 'rahman', 'a r rahman'],
-  'lag ja gale': ['lata mangeshkar', 'madan mohan'],
-  'lag ja gale se phir': ['lata mangeshkar', 'madan mohan'],
-  'tu cheez badi hai mast': ['udit narayan', 'kavita krishnamurthy', 'viju shah'],
-  'too cheez badi hain': ['udit narayan', 'kavita krishnamurthy', 'viju shah'],
-  'cheez badi': ['udit narayan', 'kavita krishnamurthy', 'viju shah'],
-  'chura ke dil mera': ['kumar sanu', 'alka yagnik'],
-  'laila main laila': ['kanchan', 'amit kumar', 'kalyanji'],
-  'tamma tamma': ['bappi lahiri', 'anuradha paudwal'],
-  'tamma tamma loge': ['bappi lahiri', 'anuradha paudwal'],
-  'o saki saki': ['sukhwinder singh', 'sunidhi chauhan'],
-  'saki saki': ['sukhwinder singh', 'sunidhi chauhan'],
-  'saaki': ['sukhwinder singh', 'sunidhi chauhan'],
-  'saki': ['sukhwinder singh', 'sunidhi chauhan'],
-  'mere rashke qamar': ['nusrat fateh ali khan', 'rahat fateh ali khan'],
-  'afreen afreen': ['nusrat fateh ali khan'],
-};
-
-const CANONICAL_ORIGINAL_SEARCH_HINTS: Record<string, string> = {
-  'o saki saki': 'Saaki Musafir Sukhwinder Singh Sunidhi Chauhan',
-  'humma humma': 'Ek Ho Gaye Hum Aur Tum Bombay',
-  'chura ke dil mera': 'Chura Ke Dil Mera Main Khiladi Tu Anari Kumar Sanu Alka Yagnik',
-  'dilbar': 'Dilbar Dilbar Sirf Tum Alka Yagnik',
-  'aankh marey': 'Aankh Marey Tere Mere Sapne Kumar Sanu Kavita Krishnamurthy',
-  'tip tip barsa paani': 'Tip Tip Barsa Paani Mohra Alka Yagnik Udit Narayan',
-  'masakali': 'Masakali Delhi 6 Mohit Chauhan A R Rahman',
-  'tu cheez badi hai mast': 'Tu Cheez Badi Hai Mast Mohra Udit Narayan Kavita Krishnamurthy',
-  'lag ja gale': 'Lag Ja Gale Se Phir Lata Mangeshkar',
-  'zara zara': 'Zara Zara Bombay Jayashri Rehnaa Hai Terre Dil Mein',
-  'gulabi aankhen': 'Gulabi Ankhen Mohammed Rafi The Train',
-  'gajban': 'Gajban Vishvajeet Choudhary',
-  'lolly pop lageli': 'Lolly Pop Lageli Pawan Singh',
-  'mere rashke qamar': 'Mere Rashke Qamar Rahat Fateh Ali Khan Baadshaho',
-  'the spectre': 'The Spectre Alan Walker',
-  'spectre': 'The Spectre Alan Walker',
-  'dilruba': 'Dilruba Kailash Kher Aamir',
-};
-
-function matchesCanonicalOriginalArtist(title: string, artist: string, album = ''): boolean {
-  if (REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE.test(`${artist || ''} ${album || ''}`)) return false;
-  const rawKey = cleanTitleForLookup(title);
-  const aliasKey = canonicalClassicTitleKey(title);
-  const expected = CANONICAL_ORIGINAL_ARTISTS[rawKey] || CANONICAL_ORIGINAL_ARTISTS[aliasKey];
-  if (!expected || expected.length === 0) return false;
-  const aNorm = cleanTitleForLookup(artist || '');
-  return expected.some((exp) => aNorm.includes(exp));
-}
-
-function matchesCanonicalClassicOriginal(title: string, artist: string, album = ''): boolean {
-  if (REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE.test(`${artist || ''} ${album || ''}`)) return false;
-  const rawKey = cleanTitleForLookup(title);
-  const aliasKey = canonicalClassicTitleKey(title);
-  const expected = CANONICAL_CLASSIC_ORIGINALS[rawKey] || CANONICAL_CLASSIC_ORIGINALS[aliasKey];
-  if (!expected || expected.length === 0) return false;
-  const aNorm = cleanTitleForLookup(artist || '');
-  return expected.some((exp) => aNorm.includes(exp));
-}
 
 function isArtistNameStuffedImpostor(title?: string, artist?: string, playCount = 0, rank = 0): boolean {
   if (isTributeOrImpostorArtist(artist || '')) return true;
@@ -2855,7 +2626,8 @@ async function fetchMusicBrainzRecordings(query: string, timeoutMs = 2400): Prom
 }
 
 function cleanNaturalLanguageMusicQuery(raw: string): string {
-  return String(raw || '')
+  const preCleaned = cleanNaturalLanguageMusicQueryStrict(raw);
+  return String(preCleaned || raw || '')
     .replace(
       /^(?:please\s+|pls\s+)?(?:can\s+(?:you|anyone)\s+|could\s+you\s+|anyone\s+know\s+)?(?:find|play|search\s*(?:for)?|identify|detect|tell\s+me|what\s+is\s+(?:this|that|the)\s+(?:song|track|music|name\s+of\s+(?:this|the)\s+song)|which\s+(?:hindi\s+|punjabi\s+|english\s+)?(?:song|gaana)\s+(?:is\s+this|goes(?:\s+like)?|has\s+(?:the\s+)?lyrics?)|what\s+(?:song|track)\s+(?:is(?:\s+this|\s+that|\s+it)?|goes(?:\s+like)?)|(?:the\s+)?song\s+(?:that\s+)?(?:goes\s*(?:like)?|where|with\s+(?:the\s+)?lyrics?|called|from)|lyrics?\s+(?:of|for|to|:)|who\s+(?:sang|sings)|name\s+the\s+song|gaana\s+konsa\s+hai|konsa\s+gaana\s+hai)\s+/i,
       ''
@@ -3212,51 +2984,6 @@ async function fetchMovieSoundtrackTracks(
     tracks: tracks.slice(0, limit),
   };
 }
-
-const SEMANTIC_SONG_CLUE_RULES: Array<{
-  pattern: RegExp;
-  title: string;
-  artist: string;
-  album?: string;
-  year?: string;
-  genre?: string;
-  language?: string;
-}> = [
-  { pattern: /\bstranger\s*things\b.*\b(?:season\s*4|s4|max|kate\s*bush|running|hill)\b/i, title: 'Running Up That Hill (A Deal with God)', artist: 'Kate Bush', album: 'Hounds of Love', year: '1985', genre: 'Pop', language: 'English' },
-  { pattern: /\bblack\s*suit\b.*\b(?:punjabi|hindi|song|guru|kudi)\b|\b(?:guru|punjabi)\b.*\bblack\s*suit\b/i, title: 'Suit Suit', artist: 'Guru Randhawa, Arjun', album: 'Hindi Medium', year: '2017', genre: 'Punjabi', language: 'Punjabi' },
-  { pattern: /\byellow\s*saree\b.*\b(?:rain|barish|baarish|raveena|akshay|hindi|song)\b/i, title: 'Tip Tip Barsa Paani', artist: 'Alka Yagnik, Udit Narayan', album: 'Mohra', year: '1994', genre: 'Bollywood', language: 'Hindi' },
-  { pattern: /^\s*(?:the\s+)?h[au]mma\s+h[au]mma\b.*\b(?:original|og|bombay|old|1995)\b|\b(?:original|bombay)\b.*\bh[au]mma\s+h[au]mma\b/i, title: 'Ek Ho Gaye Hum Aur Tum', artist: 'Remo Fernandes, Swarnalatha, Suresh Peters, A.R. Rahman', album: 'Bombay', year: '1995', genre: 'Bollywood', language: 'Hindi' },
-  { pattern: /\bdeadpool\b.*\b(?:intro|dance|bye|nsync|opening)\b/i, title: 'Bye Bye Bye', artist: '*NSYNC', album: 'No Strings Attached', year: '2000', genre: 'Pop', language: 'English' },
-  { pattern: /\bbobby\s*deol\b.*\b(?:entry|animal|dance|glass|jamal)\b|\bjamal\s*kudu\b/i, title: "Abrar's Entry (Jamal Kudu)", artist: 'Harshavardhan Rameshwar', album: 'ANIMAL', year: '2023', genre: 'Soundtrack', language: 'Persian' },
-  { pattern: /\btitanic\b.*\b(?:song|theme|music|rose|jack|heart)\b/i, title: 'My Heart Will Go On', artist: 'Celine Dion', album: "Let's Talk About Love", year: '1997', genre: 'Pop', language: 'English' },
-  { pattern: /\bwednesday\b.*\b(?:dance|song|jenna|bloody)\b/i, title: 'Bloody Mary', artist: 'Lady Gaga', album: 'Born This Way', year: '2011', genre: 'Pop', language: 'English' },
-  { pattern: /\b(?:spider[\s-]?verse|miles\s*morales)\b.*\b(?:song|sunflower|theme)\b/i, title: 'Sunflower', artist: 'Post Malone, Swae Lee', album: 'Spider-Man: Into the Spider-Verse', year: '2018', genre: 'Hip-Hop', language: 'English' },
-  { pattern: /\bpeaky\s*blinders\b.*\b(?:theme|intro|opening|song)\b/i, title: 'Red Right Hand', artist: 'Nick Cave & the Bad Seeds', album: 'Let Love In', year: '1994', genre: 'Rock', language: 'English' },
-  { pattern: /\bmoney\s*heist\b.*\b(?:song|bella|ciao|theme)\b|\bbella\s*ciao\b/i, title: 'Bella Ciao', artist: 'Manu Pilas', album: 'La Casa de Papel', year: '2018', genre: 'Soundtrack', language: 'Italian' },
-  { pattern: /\binterstellar\b.*\b(?:organ|theme|music|docking|hans\s*zimmer|song)\b/i, title: 'Cornfield Chase', artist: 'Hans Zimmer', album: 'Interstellar (Original Motion Picture Soundtrack)', year: '2014', genre: 'Soundtrack', language: 'Instrumental' },
-  { pattern: /\bcareless\s*whisper\b|\bsax(?:ophone)?\s+intro\b.*\b(?:80s|romantic|meme|george\s*michael)\b/i, title: 'Careless Whisper', artist: 'George Michael', album: 'Make It Big', year: '1984', genre: 'Pop', language: 'English' },
-  { pattern: /\brick\s*roll\b/i, title: 'Never Gonna Give You Up', artist: 'Rick Astley', album: 'Whenever You Need Somebody', year: '1987', genre: 'Pop', language: 'English' },
-  { pattern: /\b(?:top\s*gun)\b.*\b(?:song|theme|danger)\b/i, title: 'Danger Zone', artist: 'Kenny Loggins', album: 'Top Gun', year: '1986', genre: 'Rock', language: 'English' },
-  { pattern: /\brocky\b.*\b(?:theme|training|eye|tiger|song)\b/i, title: 'Eye of the Tiger', artist: 'Survivor', album: 'Eye of the Tiger', year: '1982', genre: 'Rock', language: 'English' },
-  { pattern: /\beuphoria\b.*\b(?:zendaya|song|all\s*for\s*us)\b/i, title: 'All For Us', artist: 'Labrinth, Zendaya', album: 'Euphoria', year: '2019', genre: 'Soundtrack', language: 'English' },
-  { pattern: /\byour\s*name\b.*\b(?:song|theme|sparkle|zenzenzense)\b/i, title: 'Sparkle', artist: 'RADWIMPS', album: 'Your Name.', year: '2016', genre: 'Anime', language: 'Japanese' },
-  { pattern: /\bsuzume\b.*\b(?:song|theme|anime)\b/i, title: 'Suzume', artist: 'RADWIMPS, Toaka', album: 'Suzume', year: '2022', genre: 'Anime', language: 'Japanese' },
-  { pattern: /\bpurple\s*dress\b.*\b(?:punjabi|yellow|blue)\b|\blehenga\b.*\bjass\b/i, title: 'Lehanga', artist: 'Jass Manak', album: 'Lehanga', year: '2019', genre: 'Punjabi', language: 'Punjabi' },
-  { pattern: /\b(?:squid\s*game)\b.*\b(?:mingle|round\s*and\s*round|season\s*2|s2|donggeulge)\b/i, title: 'Mingle Game Song (Round and Round)', artist: 'Squid Game', album: 'Squid Game Season 2', year: '2024', genre: 'Soundtrack', language: 'Korean' },
-  { pattern: /\bsquid\s*game\b.*\b(?:way\s*back\s*then|red\s*light|pink\s*soldiers)\b|\bsquid\s*game\s*(?:theme|ost)\b/i, title: 'Way Back then', artist: 'jung jaeil', album: 'Squid Game', year: '2021', genre: 'Soundtrack', language: 'Korean' },
-  { pattern: /\boh\s*no\s*oh\s*no\s*oh\s*no(?:\s*no){1,3}\b/i, title: 'Oh No', artist: 'Kreepa', album: 'Oh No', year: '2020', genre: 'Hip-Hop', language: 'English' },
-  { pattern: /\btunak\s*tunak\b/i, title: 'Tunak Tunak Tun', artist: 'Daler Mehndi', album: 'Tunak Tunak Tun', year: '1998', genre: 'Punjabi', language: 'Punjabi' },
-  { pattern: /\bwhistl(?:e|ing)\b.*\b(?:beginning|start|intro|song)\b|\b(?:english|pop)\s+song\s+whistl(?:e|ing)\b/i, title: 'Whistle', artist: 'Flo Rida', album: 'Wild Ones', year: '2012', genre: 'Pop', language: 'English' },
-  // Famous mondegreens (misheard lyrics)
-  { pattern: /['’]?scuse\s*me\s*while\s*i\s*kiss\s*this\s*guy|\bexcuse\s*me\s*while\s*i\s*kiss\s*this\s*guy\b/i, title: 'Purple Haze', artist: 'The Jimi Hendrix Experience', album: 'Are You Experienced', year: '1967', genre: 'Rock', language: 'English' },
-  { pattern: /\bhold\s*me\s*closer\s*tony\s*danza\b/i, title: 'Tiny Dancer', artist: 'Elton John', album: 'Madman Across the Water', year: '1971', genre: 'Rock', language: 'English' },
-  { pattern: /\bthere'?s\s*a\s*bathroom\s*on\s*the\s*right\b/i, title: 'Bad Moon Rising', artist: 'Creedence Clearwater Revival', album: 'Green River', year: '1969', genre: 'Rock', language: 'English' },
-  { pattern: /\b(?:wrapped|revved)\s*up\s*like\s*a\s*(?:douche|deuce)\b/i, title: 'Blinded by the Light', artist: "Manfred Mann's Earth Band", album: 'The Roaring Silence', year: '1976', genre: 'Rock', language: 'English' },
-  { pattern: /\bhit\s*me\s*with\s*your\s*pet\s*shark\b/i, title: 'Hit Me with Your Best Shot', artist: 'Pat Benatar', album: 'Crimes of Passion', year: '1980', genre: 'Rock', language: 'English' },
-  { pattern: /\bsecret\s*asian\s*man\b/i, title: 'Secret Agent Man', artist: 'Johnny Rivers', album: 'And I Know You Wanna Dance', year: '1966', genre: 'Rock', language: 'English' },
-  { pattern: /\ball\s*the\s*lonely\s*starbucks\s*lovers\b/i, title: 'Blank Space', artist: 'Taylor Swift', album: '1989', year: '2014', genre: 'Pop', language: 'English' },
-  { pattern: /\bken\s*lee\b.*\btulibu\b|\btulibu\s*dibu\b/i, title: 'Without You', artist: 'Mariah Carey', album: 'Music Box', year: '1993', genre: 'Pop', language: 'English' },
-];
 
 async function resolveMusicUrlMetadata(rawInput: string): Promise<{
   title: string;
@@ -3769,6 +3496,8 @@ function measureLyricMatchQuality(lyricsText: string, cleanQuery: string): { rat
 }
 
 function extractExplicitMovieClue(rawQuery: string): string {
+  const strict = extractExplicitMovieClueStrict(rawQuery);
+  if (strict) return strict;
   const m =
     rawQuery.match(/(?:from|of|in)\s+(?:the\s+)?(?:movie|film|series|show)\s+([a-z0-9\s&']+?)(?=\s+(?:by|feat|singer|arijit|shreya|pritam|song|track|lyrics|$)|\s*$)/i) ||
     rawQuery.match(/(?:^|\s)(?:movie|film)\s+([a-z0-9\s&']+?)(?=\s+(?:by|feat|singer|arijit|shreya|pritam|song|track|lyrics|$)|\s*$)/i);
@@ -3799,7 +3528,7 @@ function hasYouTubeSnippetContentMatch(hit: RawYtLyricHit | undefined, cleanQuer
 async function identifySongCluesWithGemini(
   rawQuery: string,
   cleanQuery: string,
-  timeoutMs = 2600
+  timeoutMs = 3400
 ): Promise<{
   identified: boolean;
   confidence: number;
@@ -3819,14 +3548,15 @@ User input: "${rawQuery}"
 Cleaned query: "${cleanQuery}"
 
 Rules:
-1. Handle English, Hindi, Punjabi, Haryanvi, Tamil, Telugu, Spanish, Korean, Japanese, and global songs.
-2. Recognize partial lyrics, mondegreens/misheard lyrics, phonetic spellings/typos, movie scene clues, music descriptions, or humming syllables.
-3. If the user asks for an entire movie soundtrack ("animal movie", "songs from rockstar"), set isMovieQuery=true and list lead songs.
-4. CRITICAL: If the input is nonsense, gibberish, random unrelated words, or you are NOT confident it refers to a real song, set identified=false, confidence=0, and candidates=[]. NEVER invent or guess a random song!`,
+1. Handle 1960s/1970s/1980s/1990s/2000s classics AND modern hits across Hindi/Bollywood, English, Punjabi, Haryanvi, Ghazal, Sufi, Tamil, Telugu, Spanish, Korean, Japanese.
+2. Recognize partial lyrics (including Hinglish romanized typos like "pehle nasha" -> "Pehla Nasha", "tuje dekha to" -> "Tujhe Dekha To"), mondegreens/misheard lyrics, phonetic spellings, movie/actor/scene clues, and humming syllables.
+3. For classic 70s/80s/90s/00s songs (e.g. Kumar Sanu, Udit Narayan, Alka Yagnik, Kishore Kumar, Mohammed Rafi, Lata Mangeshkar, Asha Bhosle, Jagjit Singh, Backstreet Boys, Nirvana, Celine Dion, Oasis, George Michael), return the ORIGINAL iconic studio artist, film/album, and release year — NOT 2018+ remakes unless the user explicitly asked for a remake/remix!
+4. If the user asks for an entire movie soundtrack ("animal movie", "mohra songs", "90s movie ddlj songs"), set isMovieQuery=true and list lead songs.
+5. CRITICAL: If the input is a broad playlist/category prompt ("90s sad songs", "best of kumar sanu"), OR nonsense, gibberish, random unrelated words, or you are NOT confident it refers to a specific real song, set identified=false, confidence=0, and candidates=[]. NEVER invent or guess a random song!`,
       config: {
         thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         systemInstruction:
-          'You are a high-precision music identification engine. Never hallucinate or guess on ambiguous gibberish; only return real songs when confident.',
+          'You are a high-precision music identification engine covering all decades from 1950s classics to modern hits. Return canonical original studio artists; never hallucinate on gibberish or broad playlist prompts.',
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -3957,9 +3687,12 @@ function scoreDetectionCandidate(params: {
   const isLyricStyleQuery = qTokensCount >= 4;
   const explicitCrossoverOrEdit = isExplicitCrossoverOrEditQuery(rawQuery);
   const crossoverOps = extractCrossoverOperands(cleanQuery || rawQuery);
-  const wantsOriginalVersion = /\b(?:original(?:\s+(?:song|track|version|hindi|old))?|og\s+version)\b/i.test(rawQuery);
+  const eraIntent = detectEraIntent(rawQuery);
+  const wantsOriginalVersion = eraIntent.wantsOriginalVersion;
+  const wantsClassicEra = eraIntent.wantsClassicEra;
   const isCanonicalArtistHit = matchesCanonicalOriginalArtist(title, artist, album);
   const isClassicOriginalHit = wantsOriginalVersion && matchesCanonicalClassicOriginal(title, artist, album);
+  const isEraClassicArtist = isEraAuthenticArtist(artist);
   const effectivePop = Math.max(effPlays, effRank, ytViews >= 1_000_000 ? 600000 : 0);
 
   let score = 0;
@@ -4131,10 +3864,11 @@ function scoreDetectionCandidate(params: {
     score -= 2600;
   }
 
-  // Verified LRCLIB lyric match — do NOT let a different song's chorus override a 1–3 word exact song-title hit ("wake me up" -> Avicii, NOT Evanescence)
+  // Verified LRCLIB lyric match — do NOT let a different song's chorus/snippet override a real 1–5 word exact song-title hit
+  const explicitLyricCue = /\b(?:lyrics?|chorus|verse|goes\s+like)\b/i.test(rawQuery);
   const suppressLyricOverrideOnShortTitle =
     (!isLyricStyleQuery && exactTitleMatch) ||
-    (qTokensCount <= 3 && !/\blyrics?\b/i.test(rawQuery) && exactTitleExistsElsewhere && !exactTitleMatch);
+    (qTokensCount <= 5 && !explicitLyricCue && exactTitleExistsElsewhere && !exactTitleMatch);
   if (lyrEval.exactSubstring) {
     score += suppressLyricOverrideOnShortTitle ? 180 : 3900;
   } else if (lyrEval.ratio >= 0.66) {
@@ -4240,10 +3974,11 @@ function scoreDetectionCandidate(params: {
     }
     if (
       !isCanonicalArtistHit &&
+      !isEraClassicArtist &&
       REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE.test(`${artist || ''} ${album || ''}`) &&
       !REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE.test(rawQuery || '')
     ) {
-      score -= wantsOriginalVersion ? 2800 : 2200;
+      score -= wantsOriginalVersion || wantsClassicEra ? 3000 : 2200;
     }
   }
   const canonicalLookupKey = canonicalClassicTitleKey(title);
@@ -4253,23 +3988,23 @@ function scoreDetectionCandidate(params: {
       CANONICAL_CLASSIC_ORIGINALS[canonicalLookupKey] ||
       CANONICAL_CLASSIC_ORIGINALS[queryClassicKey]
   );
-  if (wantsOriginalVersion && classicRequiredForQuery && !isClassicOriginalHit) {
+  if ((wantsOriginalVersion || wantsClassicEra) && classicRequiredForQuery && !isClassicOriginalHit && !isEraClassicArtist) {
     score -= 2600;
   }
   const yr = releaseYear ? parseInt(releaseYear.slice(0, 4), 10) : 0;
   if (
-    yr > 1940 &&
-    yr <= 2005 &&
-    (!classicRequiredForQuery || isClassicOriginalHit) &&
-    /\b(?:lata\s+mangeshkar|kishore\s+kumar|mohammed\s+rafi|asha\s+bhosle|mukesh|manna\s+dey|r\s*d\s*burman|jagjit\s+singh|noor\s+jehan|sukhwinder\s+singh|sunidhi\s+chauhan|kavita\s+krishnamurthy|kumar\s+sanu|alka\s+yagnik|udit\s+narayan|a\s*r\s*rahman|vishal[\s-]*shekhar|simon\s*&\s*garfunkel)\b/i.test(
-      normArtist
-    )
+    ((yr > 1940 && yr <= 2005) || isEraClassicArtist) &&
+    (!classicRequiredForQuery || isClassicOriginalHit || isEraClassicArtist) &&
+    (isEraClassicArtist ||
+      /\b(?:lata\s+mangeshkar|kishore\s+kumar|mohammed\s+rafi|asha\s+bhosle|mukesh|manna\s+dey|r\s*d\s*burman|jagjit\s+singh|noor\s+jehan|sukhwinder\s+singh|sunidhi\s+chauhan|kavita\s+krishnamurthy|kumar\s+sanu|alka\s+yagnik|udit\s+narayan|a\s*r\s*rahman|vishal[\s-]*shekhar|simon\s*&\s*garfunkel)\b/i.test(
+        normArtist
+      ))
   ) {
-    score += wantsOriginalVersion ? 2200 : 1050;
-  } else if (wantsOriginalVersion && yr > 1940 && yr <= 2006 && (!classicRequiredForQuery || isClassicOriginalHit)) {
-    score += 1600;
-  } else if (wantsOriginalVersion && yr >= 2015 && !isClassicOriginalHit) {
-    score -= (CANONICAL_ORIGINAL_ARTISTS[lookupTitle] && !isCanonicalArtistHit) || classicRequiredForQuery ? 2200 : 450;
+    score += wantsOriginalVersion || wantsClassicEra ? 2300 : 1150;
+  } else if ((wantsOriginalVersion || wantsClassicEra) && yr > 1940 && yr <= 2006 && (!classicRequiredForQuery || isClassicOriginalHit)) {
+    score += 1700;
+  } else if ((wantsOriginalVersion || wantsClassicEra) && yr >= 2015 && !isClassicOriginalHit && !isEraClassicArtist && !isCanonicalArtistHit) {
+    score -= (CANONICAL_ORIGINAL_ARTISTS[lookupTitle] && !isCanonicalArtistHit) || classicRequiredForQuery ? 2400 : 950;
   }
 
   return score;
@@ -4278,13 +4013,16 @@ function scoreDetectionCandidate(params: {
 async function resolveMusicQueryIntelligently(query: string): Promise<AiDetectedMusic> {
   const q = query.trim();
   const clean = cleanNaturalLanguageMusicQuery(q) || q;
-  const wantsOriginalVersion = /\b(?:original(?:\s+(?:song|track|version|hindi|old))?|og\s+version)\b/i.test(q);
-  const cleanWithoutOriginal = wantsOriginalVersion
-    ? clean
-        .replace(/\b(?:original(?:\s+(?:song|track|version|hindi|old))?|og\s+(?:song|version))\b/gi, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-    : clean;
+  const eraIntent = detectEraIntent(q);
+  const wantsOriginalVersion = eraIntent.wantsOriginalVersion;
+  const wantsClassicEra = eraIntent.wantsClassicEra;
+  const cleanWithoutOriginal =
+    wantsOriginalVersion || wantsClassicEra
+      ? clean
+          .replace(/\b(?:original(?:\s+(?:song|track|version|hindi|old))?|og\s+(?:song|version)|(?:70s|80s|90s)\s+(?:song|track|version|hindi|classic)?|purana\s+(?:gaana|song)|old\s+(?:hindi\s+)?(?:version|song))\b/gi, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+      : clean;
   const primarySearch = cleanWithoutOriginal.length >= 2 ? cleanWithoutOriginal : clean;
   const phoneticClean = phoneticNormalizePhrase(primarySearch);
   const clueKeywords = extractClueKeywords(q);
@@ -4307,7 +4045,28 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
     KNOWN_MOVIE_TITLE_ALLOWLIST.has(normalizeForComparison(strippedMovieTargetRaw)) ||
     KNOWN_MOVIE_TITLE_ALLOWLIST.has(normalizeForComparison(strippedMovieTarget));
   const isExplicitMovieRequest = hasExplicitMovieWords || isStrictMultiwordMovie;
-  const isClueStyle = /\b(?:season|episode|movie|film|series|show|theme|soundtrack|ost|opening|ending|scene|ad|commercial|tiktok|instagram|reels|viral|whistl|humming|sax|intro|beginning|yellow\s*saree|black\s*suit|purple\s*dress|stranger\s*things|wednesday|titanic|peaky|pushpa|rrr|aashiqui|squid\s*game|kantara|ddlj|dilwale|animal|rockstar|friends|bechara|deadpool|bobby\s*deol|original|saturday\s*night)\b/i.test(
+  const isBroadCollectionPrompt =
+    !isUrlQuery &&
+    !isExplicitMovieRequest &&
+    !crossoverOps &&
+    !explicitMovieClue &&
+    !/\b(?:lyrics?|goes\s+like|humming|whistl|scene|saree|entry|about|where|which\s+song|what\s+song|song\s+called)\b/i.test(q) &&
+    (/\b(?:playlist|jukebox|mixtape|nonstop|non-stop|collection|superhits)\b/i.test(q) ||
+      /^(?:(?:70s|80s|90s|2000s|old|retro|classic|evergreen|sad|romantic|party|love|gym|workout|chill|lofi|sufi|ghazal|punjabi|haryanvi|hindi|english|tamil|telugu|bollywood|hollywood|best|top)\s+){1,4}(?:songs|hits|tracks|music|melodies|anthems|classics)$/i.test(q) ||
+      /^(?:70s|80s|90s|2000s)\s+(?:hindi|bollywood|english|punjabi|pop|rock|sad|romantic|retro|classics?)$/i.test(q) ||
+      /^(?:best|top)\s+(?:\d+\s+)?(?:songs|hits|tracks|of)\s+/i.test(q));
+  if (isBroadCollectionPrompt) {
+    return {
+      canonicalTitle: '',
+      canonicalArtist: '',
+      detectedFromMode: 'catalog',
+      confidencePercent: 0,
+      explanation: 'Broad collection or playlist query — showing full search results.',
+      searchKeywords: q,
+      similarRecommended: [],
+    };
+  }
+  const isClueStyle = /\b(?:season|episode|movie|film|series|show|theme|soundtrack|ost|opening|ending|scene|ad|commercial|tiktok|instagram|reels|viral|whistl|humming|sax|intro|beginning|yellow\s*saree|black\s*suit|purple\s*dress|stranger\s*things|wednesday|titanic|peaky|pushpa|rrr|aashiqui|squid\s*game|kantara|ddlj|dilwale|animal|rockstar|friends|bechara|deadpool|bobby\s*deol|original|saturday\s*night|70s|80s|90s|purana|retro|classic|evergreen|srk|shahrukh|shah\s*rukh|salman|aamir|akshay|govinda|raveena|madhuri|kajol|karisma|juhi|kumar\s*sanu|udit|alka|kishore|rafi|lata|asha|jagjit|gulzar|nadeem|jatin|rahman)\b/i.test(
     q
   );
   const isLyricStyle =
@@ -4643,7 +4402,7 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
       !isExplicitMovieRequest && mayBeMovieOnlyQuery
         ? fetchMovieSoundtrackTracks(primarySearch, 16, true).catch(() => null)
         : Promise.resolve(null),
-      shouldRunGemini ? identifySongCluesWithGemini(q, primarySearch, 2500).catch(() => null) : Promise.resolve(null),
+      shouldRunGemini ? identifySongCluesWithGemini(q, primarySearch, 3400).catch(() => null) : Promise.resolve(null),
     ]);
 
     // Check Safe Movie-Only Song Detector Disambiguation
@@ -5036,6 +4795,19 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
       }
       if (ytPairsPool[idx]) pushSeed(ytPairsPool[idx]);
       if (itunesTopSeeds[idx]) pushSeed(itunesTopSeeds[idx]);
+    }
+    // Also push top clean JioSaavn & Deezer catalog hits into Stage 2 verification so 90s/classic Bollywood & regional hits undergo LRCLIB & cross-catalog verification
+    for (const sv of (saavnRaw || []).slice(0, 3)) {
+      if (!sv?.title) continue;
+      const m = extractSaavnTrackMetadata(sv);
+      if (m.title && m.artist && m.artist !== 'Unknown Artist') {
+        pushSeed({ title: m.title, artist: m.artist, ytViews: 0 });
+      }
+    }
+    for (const dz of (deezerRes?.data || []).slice(0, 2)) {
+      if (dz?.title && dz?.artist?.name) {
+        pushSeed({ title: decodeHtmlEntities(dz.title), artist: decodeHtmlEntities(dz.artist.name), ytViews: 0 });
+      }
     }
     for (const wk of wikiHits.slice(0, 2)) {
       for (const qt of wk.quotedTitles.slice(0, 2)) {
@@ -5447,21 +5219,60 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
       return (other.playCount || 0) >= 1_000_000 || normalizeEffectiveDeezerRank(other.deezerRank) >= 600_000;
     });
     if (hasHighPlayClassicSibling) {
-      if (!cIsCanon && cPlays < 120_000 && (cPlays > 0 || cRank < 350_000)) {
+      const cIsClassicAuthentic = cIsCanon || isEraAuthenticArtist(cand.artist);
+      if (!cIsClassicAuthentic && cPlays < 120_000 && (cPlays > 0 || cRank < 350_000)) {
         cand.score -= 2200;
-      } else if ((cPlays >= 1_000_000 || cRank >= 650_000) && !extractTrackVariantTag(cand.title)) {
+      } else if ((cPlays >= 1_000_000 || cRank >= 650_000 || cIsClassicAuthentic) && !extractTrackVariantTag(cand.title)) {
         cand.score += 1200;
       }
     }
   }
   const candidates = candidateList.sort((a, b) => b.score - a.score);
-  const winner = candidates.find((cand) =>
+  let winner = candidates.find((cand) =>
     isQualifiedDetectionWinner({
       ...cand,
       rawQuery: q,
       cleanQuery: detectedCleanQuery,
     })
   );
+
+  // Stage 2 Rescue: If Stage 1 catalog + LRCLIB yielded no winner and Gemini hadn't run (e.g., short 2-word classic clue/typo), ask Gemini & cross-verify once
+  if (!winner && ai && Date.now() >= geminiQuotaExhaustedUntil && !isUrlQuery && searchTokenCount >= 2 && searchTokenCount <= 4) {
+    const rescueClue = await identifySongCluesWithGemini(q, primarySearch, 3000).catch(() => null);
+    if (rescueClue?.identified && rescueClue.confidence >= 0.78 && rescueClue.candidates[0]) {
+      const topPick = rescueClue.candidates[0];
+      const rescueQuery = `${topPick.title} ${topPick.artist}`.trim();
+      const [rSv, rDz] = await Promise.all([
+        fetchSaavnResults(rescueQuery, 3, 2000).catch(() => []),
+        fetch(`https://api.deezer.com/search/track?q=${encodeURIComponent(rescueQuery)}&limit=3`, { signal: AbortSignal.timeout(2000) })
+          .then((r) => (r.ok ? r.json() : { data: [] }))
+          .catch(() => ({ data: [] })),
+      ]);
+      const topDz = Array.isArray(rDz?.data) ? rDz.data[0] : null;
+      const topSv = Array.isArray(rSv) ? rSv[0] : null;
+      const svMeta = topSv ? extractSaavnTrackMetadata(topSv) : null;
+      if (topDz || svMeta) {
+        const resTitle = decodeHtmlEntities(topDz?.title || svMeta?.title || topPick.title);
+        const resArtist = dedupeArtistString(topDz?.artist?.name || svMeta?.artist || topPick.artist);
+        const resAlbum = decodeHtmlEntities(topDz?.album?.title || svMeta?.album || topPick.albumOrMovie || '');
+        if (!isEmojiOrStylizedSpamCandidate(resTitle, resArtist) && !isTributeOrImpostorArtist(resArtist, q)) {
+          return {
+            canonicalTitle: resTitle,
+            canonicalArtist: resArtist,
+            albumOrMovie: resAlbum || undefined,
+            releaseYear: topSv?.year ? String(topSv.year) : topPick.releaseYear,
+            language: topSv?.language,
+            genre: 'Original Master',
+            detectedFromMode: isClueStyle ? 'clue' : 'lyrics',
+            confidencePercent: Math.min(94, Math.round(rescueClue.confidence * 100)),
+            explanation: `${resTitle} by ${resArtist}${resAlbum ? ` (${resAlbum})` : ''}`,
+            searchKeywords: `${resTitle} ${resArtist}`.trim(),
+            similarRecommended: rescueClue.candidates.slice(1, 3).map((c) => ({ title: c.title, artist: c.artist })),
+          };
+        }
+      }
+    }
+  }
 
   if (winner) {
     const cleanArtist = dedupeArtistString(winner.artist);
@@ -5849,7 +5660,9 @@ async function verifyAndRankDetectedTracks(aiDetection: AiDetectedMusic, rawQuer
     }
   }
 
-  const wantsOriginalVersion = /\b(?:original(?:\s+(?:song|track|version|hindi|old))?|og\s+version)\b/i.test(rawQuery);
+  const eraIntentRank = detectEraIntent(rawQuery);
+  const wantsOriginalVersion = eraIntentRank.wantsOriginalVersion;
+  const wantsClassicEraRank = eraIntentRank.wantsClassicEra;
   const explicitCrossoverOrEdit = isExplicitCrossoverOrEditQuery(rawQuery) || isExplicitCrossoverOrEditQuery(aiDetection.canonicalTitle);
   const crossoverOps = extractCrossoverOperands(rawQuery) || extractCrossoverOperands(aiDetection.canonicalTitle);
   const candTargetNorm = normalizeForComparison(stripFeaturedCredits(aiDetection.canonicalTitle));
@@ -5866,7 +5679,8 @@ async function verifyAndRankDetectedTracks(aiDetection: AiDetectedMusic, rawQuer
         const normA = normalizeForComparison(t.artist);
         const effRank = normalizeEffectiveDeezerRank(t.rank);
         const isCanonArt = matchesCanonicalOriginalArtist(t.title, t.artist, t.album);
-        const isClassicOrig = wantsOriginalVersion && matchesCanonicalClassicOriginal(t.title, t.artist, t.album);
+        const isClassicOrig = (wantsOriginalVersion || wantsClassicEraRank) && matchesCanonicalClassicOriginal(t.title, t.artist, t.album);
+        const isEraClassic = isEraAuthenticArtist(t.artist);
         const varTag = extractTrackVariantTag(t.title || '');
         const exactTitle =
           coreT === candTargetNorm ||
@@ -5894,7 +5708,7 @@ async function verifyAndRankDetectedTracks(aiDetection: AiDetectedMusic, rawQuer
           if (personMatch.isFirstNameSoundalikeMismatch) {
             s -= 4500;
           } else if (personMatch.matched || artCov >= 0.45 || revArtCov >= 0.45) {
-            if (!isCanonArt && REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE.test(`${t.artist || ''} ${t.album || ''}`)) {
+            if (!isCanonArt && !isEraClassic && REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE.test(`${t.artist || ''} ${t.album || ''}`)) {
               s += 400;
             } else {
               s += 1900 + Math.round(Math.max(artCov, revArtCov) * 400);
@@ -5908,7 +5722,7 @@ async function verifyAndRankDetectedTracks(aiDetection: AiDetectedMusic, rawQuer
               !userExplicitlyNamedTargetArtist &&
               exactTitle &&
               !varTag &&
-              (isCanonArt || isClassicOrig || effRank >= 180_000 || (t.playCount || 0) >= 400_000);
+              (isCanonArt || isClassicOrig || isEraClassic || effRank >= 180_000 || (t.playCount || 0) >= 400_000);
             if (isCanonArt || isClassicOrig) {
               s += 1600;
             } else {
@@ -5922,6 +5736,7 @@ async function verifyAndRankDetectedTracks(aiDetection: AiDetectedMusic, rawQuer
         if (findRegistryVideoId(t.title, t.artist)) s += 800;
         if (isCanonArt) s += 1800;
         if (isClassicOrig) s += 2800;
+        if (isEraClassic && (wantsOriginalVersion || wantsClassicEraRank)) s += 1400;
 
         s += computeCatalogPopularityScore({
           playCount: t.playCount,
@@ -5932,7 +5747,7 @@ async function verifyAndRankDetectedTracks(aiDetection: AiDetectedMusic, rawQuer
           isClassicOrig,
         });
 
-        if ((t.playCount || 0) > 0 && (t.playCount || 0) < 5_000 && !isCanonArt && !findRegistryVideoId(t.title, t.artist)) {
+        if ((t.playCount || 0) > 0 && (t.playCount || 0) < 5_000 && !isCanonArt && !isEraClassic && !findRegistryVideoId(t.title, t.artist)) {
           s -= 1400;
         }
 
@@ -5974,6 +5789,7 @@ async function verifyAndRankDetectedTracks(aiDetection: AiDetectedMusic, rawQuer
         }
         if (
           !isCanonArt &&
+          !isEraClassic &&
           (REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE.test(`${t.artist || ''} ${t.album || ''}`) ||
             /\b(?:dil\s+vil\s+pyar\s+vyar|t[\s-]*series\s+acoustics|the\s+unwind\s+mix|covers?\s+at\s+work|(?:bollywood|classic|retro|old)\s+revisited|revisited\s+vol|sanam|revolutionary\s+singer|jalraj|shirley\s+setia)\b/i.test(
               `${t.title || ''} ${t.artist || ''} ${t.album || ''}`
@@ -5984,16 +5800,16 @@ async function verifyAndRankDetectedTracks(aiDetection: AiDetectedMusic, rawQuer
         }
         const trYear = parseInt(String(t.releaseDate || '').slice(0, 4), 10) || 0;
         const detYear = parseInt(String(aiDetection.releaseYear || '').slice(0, 4), 10) || 0;
-        if (detYear > 0 && detYear < 1995 && trYear >= 2005 && !isCanonArt) {
+        if (detYear > 0 && detYear < 1998 && trYear >= 2005 && !isCanonArt && !isEraClassic) {
           s -= 1600;
-        } else if (detYear > 0 && trYear > 0 && (Math.abs(detYear - trYear) <= 2 || (detYear < 1995 && trYear < 1995))) {
+        } else if (detYear > 0 && trYear > 0 && (Math.abs(detYear - trYear) <= 2 || (detYear < 1998 && trYear < 1998))) {
           s += 900;
         }
 
-        if (wantsOriginalVersion) {
+        if (wantsOriginalVersion || wantsClassicEraRank) {
           if (trYear > 1940 && trYear <= 2006) s += 1600;
-          else if (trYear >= 2015 && !isClassicOrig) s -= isCanonArt ? 200 : 1800;
-          if ((CANONICAL_CLASSIC_ORIGINALS[lookupT] || CANONICAL_CLASSIC_ORIGINALS[canonicalTrackKey]) && !isClassicOrig) s -= 2400;
+          else if (trYear >= 2015 && !isClassicOrig && !isEraClassic) s -= isCanonArt ? 200 : 1800;
+          if ((CANONICAL_CLASSIC_ORIGINALS[lookupT] || CANONICAL_CLASSIC_ORIGINALS[canonicalTrackKey]) && !isClassicOrig && !isEraClassic) s -= 2400;
         }
 
         return { track: t, score: s };
@@ -7183,8 +6999,38 @@ app.get('/api/search/comprehensive', async (req: Request, res: Response) => {
       }
 
       if (
-        categoryPhrase('(?:90s|retro|old\\s+hindi|evergreen|classic\\s+hindi|golden\\s+era)', true).test(q) ||
-        /^(?:90s|retro|old\s+hindi|evergreen)\s+(?:songs?|hits?|tracks?|music|bollywood|playlist)$/i.test(q)
+        /\b(?:90s|80s|70s|retro|old)\b/i.test(q) &&
+        /\b(?:english|pop|rock|hollywood|western|american)\b/i.test(q) &&
+        !/\b(?:hindi|bollywood|punjabi|desi)\b/i.test(q)
+      ) {
+        return {
+          genreTag: '90s English',
+          saavnQueries: [
+            'Backstreet Boys I Want It That Way',
+            'Celine Dion My Heart Will Go On',
+            'Nirvana Smells Like Teen Spirit',
+            'Michael Jackson Billie Jean',
+            'Oasis Wonderwall',
+            'Whitney Houston I Will Always Love You',
+          ],
+          deezerQueries: [
+            'Backstreet Boys I Want It That Way',
+            'Nirvana Smells Like Teen Spirit',
+            'Oasis Wonderwall',
+            'George Michael Careless Whisper',
+            'Queen Bohemian Rhapsody',
+            'R.E.M. Losing My Religion',
+          ],
+          itunesQueries: [
+            '90s classic pop rock hits',
+            '80s pop classics',
+          ],
+        };
+      }
+
+      if (
+        categoryPhrase('(?:70s|80s|90s|2000s|retro|old\\s+hindi|evergreen|classic\\s+hindi|golden\\s+era|purane?)', true).test(q) ||
+        /^(?:70s|80s|90s|retro|old\s+hindi|evergreen|classic)\s+(?:songs?|hits?|tracks?|music|bollywood|playlist|melodies)$/i.test(q)
       ) {
         return {
           genreTag: '90s Bollywood',
@@ -7192,9 +7038,11 @@ app.get('/api/search/comprehensive', async (req: Request, res: Response) => {
             'Pehla Nasha Udit Narayan',
             'Tujhe Dekha To Kumar Sanu',
             'Tip Tip Barsa Paani Alka Yagnik',
+            'Chaiyya Chaiyya Sukhwinder Singh',
             'Mere Sapno Ki Rani Kishore Kumar',
             'Kal Ho Naa Ho Sonu Nigam',
-            'Chaiyya Chaiyya Sukhwinder Singh',
+            'Tu Hi Re Hariharan Bombay',
+            'Abhijeet Zara Sa Jhoom Loon Main',
           ],
         };
       }
@@ -7343,10 +7191,11 @@ app.get('/api/search/comprehensive', async (req: Request, res: Response) => {
     const categorySpec = resolveSearchCategorySpec(rawQuery);
     const isCategorySearch = Boolean(categorySpec);
 
-    const wantsOriginalVersion = /\b(?:original(?:\s+(?:song|track|version|hindi|old))?|og\s+(?:song|version))\b/i.test(rawQuery);
+    const eraIntentComp = detectEraIntent(rawQuery);
+    const wantsOriginalVersion = eraIntentComp.wantsOriginalVersion || eraIntentComp.wantsClassicEra;
     const cleanedOriginalRaw = wantsOriginalVersion
       ? rawQuery
-          .replace(/\b(?:original(?:\s+(?:song|track|version|hindi|old))?|og\s+(?:song|version))\b/gi, ' ')
+          .replace(/\b(?:original(?:\s+(?:song|track|version|hindi|old))?|og\s+(?:song|version)|(?:70s|80s|90s)\s+(?:song|track|version|hindi|classic)?|purana\s+(?:gaana|song)|old\s+(?:hindi\s+)?(?:version|song))\b/gi, ' ')
           .replace(/\s+/g, ' ')
           .trim()
       : rawQuery;
@@ -7357,7 +7206,7 @@ app.get('/api/search/comprehensive', async (req: Request, res: Response) => {
       ? { suggestions: [] as string[], corrected: null as string | null }
       : await getYouTubeSuggestions(baseQueryForLookup);
     const classicExpansionQuery = wantsOriginalVersion
-      ? CANONICAL_ORIGINAL_SEARCH_HINTS[cleanTitleForLookup(baseQueryForLookup)] || ''
+      ? CANONICAL_ORIGINAL_SEARCH_HINTS[canonicalClassicTitleKey(baseQueryForLookup)] || ''
       : '';
     const activeQuery = classicExpansionQuery || corrected || baseQueryForLookup;
     const rawDiffersFromActive = normalizeForComparison(baseQueryForLookup) !== normalizeForComparison(activeQuery);
@@ -8561,16 +8410,21 @@ app.get('/api/search/comprehensive', async (req: Request, res: Response) => {
       if (track.youtubeVideoId) score += 180;
       if (track.primarySource === 'saavn' && (track.playCount || 0) >= 150_000) score += 250;
 
-      const isClassicOrigHit = wantsOriginalVersion && matchesCanonicalClassicOriginal(track.title, track.artist, track.album);
+      const isEraClassicComp = isEraAuthenticArtist(track.artist || '');
+      const eraIntentComp = detectEraIntent(rawQuery);
+      const isClassicOrigHit = (eraIntentComp.wantsOriginalVersion || eraIntentComp.wantsClassicEra) && matchesCanonicalClassicOriginal(track.title, track.artist, track.album);
       if (hasReg) {
         score += 1500;
       }
       if (isCanonArtist) {
         score += 2100;
       }
+      if (isEraClassicComp && (eraIntentComp.wantsOriginalVersion || eraIntentComp.wantsClassicEra || /\b(?:90s|80s|70s|retro|old|classic)\b/i.test(rawQuery))) {
+        score += 1650;
+      }
       if (isClassicOrigHit) {
         score += 2900;
-      } else if (wantsOriginalVersion) {
+      } else if ((wantsOriginalVersion || eraIntentComp.wantsClassicEra) && !isEraClassicComp) {
         const canonicalLookupK = canonicalClassicTitleKey(track.title || '');
         if (CANONICAL_CLASSIC_ORIGINALS[aLookup] || CANONICAL_CLASSIC_ORIGINALS[canonicalLookupK]) {
           score -= 2400;
@@ -9650,22 +9504,72 @@ app.get('/api/recommendations/user-interest', async (req: Request, res: Response
       }
 
       if (
-        /kishore|lata mangeshkar|\brafi\b|asha bhosle|kumar sanu|udit narayan|alka yagnik|jagjit singh|ghazal|90s|old hindi|retro bollywood|mukesh/.test(
+        /jagjit singh|pankaj udhas|mehdi hassan|ghulam ali|nusrat fateh ali|rahat fateh ali|kailash kher|wadali brothers|abida parveen|ghazal|qawwali|\bsufi\b/i.test(
           ctx
         )
+      ) {
+        return {
+          clusterName: 'Sufi, Ghazal & timeless Soul',
+          genreTag: 'Sufi',
+          defaultLang: 'hindi',
+          useDeezer: false,
+          strictVibe: true,
+          pool: [
+            'Jagjit Singh Tum Itna Jo Muskura',
+            'Nusrat Fateh Ali Khan Tumhe Dillagi',
+            'Rahat Fateh Ali Khan Afreen Afreen',
+            'Kailash Kher Teri Deewani',
+            'Pankaj Udhas Chitthi Aayi Hai',
+            'A R Rahman Kun Faya Kun',
+          ],
+        };
+      }
+
+      if (
+        /backstreet boys|nirvana\b|oasis\b|celine dion|whitney houston|george michael|michael jackson|mariah carey|\*nsync|nsync|spice girls|bryan adams|bon jovi|metallica|guns n roses|red hot chili peppers|r\.e\.m\.|aerosmith|roxette|phil collins|elton john|madonna|britney spears|rick astley|kate bush|cranberries|ace of base|90s english|80s english|70s english|80s pop|90s pop|80s rock|90s rock|classic rock|retro english/i.test(
+          ctx
+        )
+      ) {
+        return {
+          clusterName: '80s & 90s Classic English Hits',
+          genreTag: '90s English',
+          defaultLang: 'english',
+          useDeezer: true,
+          useItunes: true,
+          strictVibe: true,
+          pool: [
+            'Backstreet Boys I Want It That Way',
+            'Celine Dion My Heart Will Go On',
+            'Nirvana Smells Like Teen Spirit',
+            'Oasis Wonderwall',
+            'George Michael Careless Whisper',
+            'Whitney Houston I Will Always Love You',
+            'Bryan Adams Summer Of 69',
+          ],
+        };
+      }
+
+      if (
+        /kishore|lata mangeshkar|\brafi\b|mohammed rafi|asha bhosle|kumar sanu|udit narayan|alka yagnik|abhijeet|kavita krishnamurthy|sadhana sargam|anuradha paudwal|nadeem[\s-]*shravan|jatin[\s-]*lalit|anu malik|viju shah|r\s*d\s*burman|lucky ali|hariharan|mukesh|manna dey|hemant kumar|geeta dutt|90s|80s|70s|old hindi|retro bollywood|classic hindi|evergreen|purana/i.test(
+          ctx
+        ) ||
+        isEraAuthenticArtist(ctx)
       ) {
         return {
           clusterName: '90s & Evergreen Bollywood',
           genreTag: '90s Bollywood',
           defaultLang: 'hindi',
           useDeezer: false,
+          strictVibe: true,
           pool: [
-            'Kishore Kumar Mere Sapno Ki Rani',
             'Kumar Sanu Tujhe Dekha To',
             'Udit Narayan Pehla Nasha',
-            'Alka Yagnik Agar Tum Saath Ho',
+            'Alka Yagnik Tip Tip Barsa Paani',
+            'Abhijeet Zara Sa Jhoom Loon Main',
+            'Kavita Krishnamurthy Tu Cheez Badi Hai Mast',
+            'Kishore Kumar Mere Sapno Ki Rani',
             'Lata Mangeshkar Lag Ja Gale',
-            'Mohammed Rafi Baharo Phool Barsao',
+            'A R Rahman Tu Hi Re Bombay',
           ],
         };
       }
@@ -9927,8 +9831,12 @@ app.get('/api/recommendations/user-interest', async (req: Request, res: Response
       return null;
     };
 
+    const seedIsClassic =
+      isEraAuthenticArtist(seedArtist) ||
+      detectEraIntent(`${seedContext} ${rawSeedLang}`).wantsClassicEra;
+
     // Run Seed Lookup + AI Song Curator in parallel so we always know true language, vibe, and curated peer hits
-    const aiCacheKey = `${normalizeForComparison(cleanSeedTitle)}|${normalizeForComparison(primarySeedArtist)}`;
+    const aiCacheKey = `${normalizeForComparison(cleanSeedTitle)}|${normalizeForComparison(primarySeedArtist)}|${normalizeForComparison(seedGenre)}|${seedIsClassic ? 'classic' : 'std'}`;
     const cachedAi = aiQueueRadioCache.get(aiCacheKey);
 
     const seedSaavnLookupPromise = cleanSeedTitle
@@ -9953,14 +9861,20 @@ app.get('/api/recommendations/user-interest', async (req: Request, res: Response
       try {
         const tasteNoteParts: string[] = [];
         if (tasteArtists.length > 0) {
-          tasteNoteParts.push(`Listener regularly enjoys artists like: ${tasteArtists.slice(0, 5).join(', ')}.`);
+          tasteNoteParts.push(`Listener regularly enjoys peer artists like: ${tasteArtists.slice(0, 5).join(', ')}.`);
         }
         if (tasteTracks.length > 0) {
-          tasteNoteParts.push(`Recent favorite/replayed tracks: ${tasteTracks.slice(0, 5).join(', ')}.`);
+          tasteNoteParts.push(`Compatible recent favorite tracks: ${tasteTracks.slice(0, 4).join(', ')}.`);
         }
         if (tasteGenres.length > 0) {
           tasteNoteParts.push(`Preferred moods/genres: ${tasteGenres.join(', ')}.`);
         }
+        if (avoidArtistKeys.size > 0) {
+          tasteNoteParts.push(`NEVER pick artists from this skipped/avoid list: ${rawAvoidArtists}.`);
+        }
+        const eraRule = seedIsClassic
+          ? 'CRITICAL ERA LOCK: The seed song is a 1970s/1980s/1990s/early-2000s classic. ALL 12 recommendations MUST be authentic original classics from the 70s/80s/90s/early-2000s in that exact language. ZERO 2016+ remakes (no Tanishk Bagchi, Neha Kakkar, Badshah recreations) and NO modern Punjabi/Haryanvi/Phonk tracks.'
+          : '';
         const tasteNote = tasteNoteParts.length > 0 ? ` ${tasteNoteParts.join(' ')}` : '';
         const aiCall = ai.models.generateContent({
           model: 'gemini-4-hydrogen',
@@ -9969,14 +9883,14 @@ Seed song: "${cleanSeedTitle}" by "${seedArtist || 'Unknown Artist'}"${seedGenre
 
 Return 12 authentic, iconic, officially-released songs that flow seamlessly after this seed track in Play Queue.
 Rules:
-1. Match the EXACT language, musical scene, tempo/energy, and era of the seed song (e.g. Hindi Bollywood gets real Bollywood hits, Haryanvi gets Haryanvi hits, Punjabi gets Punjabi hits, English Pop/Rock gets real chart hits, South Indian gets Tamil/Telugu hits, Phonk gets Phonk).
-2. Weave in fitting tracks aligned with the listener's liked artists/tracks when they match the vibe, plus a healthy variety of iconic peer artists (zero duplicates of "${cleanSeedTitle}").
-3. NEVER pick karaoke, slowed+reverb edits, 8D audio, ringtones, DJ mashups, cover bands, or obscure B-sides.
+1. Match the EXACT language, musical scene, tempo/energy, and decade/era of the seed song (e.g. 90s Bollywood -> authentic 90s Bollywood; 90s English -> authentic 80s/90s English hits; Haryanvi -> Haryanvi; Punjabi -> Punjabi; Ghazal/Sufi -> Ghazal/Sufi; South Indian -> Tamil/Telugu; Phonk -> Phonk).
+2. ${eraRule || 'Weave in fitting tracks aligned with the listener’s compatible tastes plus a rich variety of iconic peer artists (zero duplicates of "' + cleanSeedTitle + '").'}
+3. NEVER pick karaoke, slowed+reverb edits, 8D audio, ringtones, DJ mashups, cover bands, modern remakes of classics, or obscure B-sides.
 4. Provide a concise 3-4 word radio mix title (clusterName) and the primary language word in lowercase (e.g. "hindi", "punjabi", "haryanvi", "english", "tamil", "telugu", "japanese", "korean").`,
           config: {
             thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
             systemInstruction:
-              'Curate cohesive, high-quality official studio songs matching the seed track language, scene, and mood. Strictly no slowed/reverb, karaoke, covers, or genre mismatches.',
+              'Curate cohesive, high-quality official studio songs matching the seed track language, decade/era, scene, and mood. Strictly no slowed/reverb, karaoke, covers, modern remakes of classics, or genre mismatches.',
             responseMimeType: 'application/json',
             responseSchema: {
               type: Type.OBJECT,
@@ -10041,9 +9955,28 @@ Rules:
     );
     const matchedSeedItem = cleanSeedMatches[0] || null;
     const saavnSeedLanguage = String(matchedSeedItem?.language || '').trim().toLowerCase();
+    const matchedSeedYear = Number(matchedSeedItem?.year || 0);
+    const inferredClassicFromYear = matchedSeedYear > 1945 && matchedSeedYear <= 2005;
     const seedLanguage = (aiPlan?.detectedLanguage || saavnSeedLanguage || rawSeedLang || '').toLowerCase();
 
-    const matchedVibe = resolveVibeSpec(`${seedContext} ${seedLanguage}`);
+    let matchedVibe = resolveVibeSpec(`${seedContext} ${seedLanguage}`);
+    if (!matchedVibe && (seedIsClassic || inferredClassicFromYear)) {
+      matchedVibe = resolveVibeSpec(seedLanguage === 'english' ? '90s english' : '90s hindi');
+    } else if (
+      matchedVibe &&
+      (seedIsClassic || inferredClassicFromYear) &&
+      (matchedVibe.genreTag === 'Bollywood' || matchedVibe.genreTag === 'Romantic' || matchedVibe.genreTag === 'Sad') &&
+      seedLanguage !== 'english'
+    ) {
+      matchedVibe = resolveVibeSpec('90s hindi');
+    } else if (
+      matchedVibe &&
+      (seedIsClassic || inferredClassicFromYear) &&
+      (matchedVibe.genreTag === 'Pop' || matchedVibe.genreTag === 'Rock') &&
+      seedLanguage === 'english'
+    ) {
+      matchedVibe = resolveVibeSpec('90s english');
+    }
 
     const getLanguageDefaultSpec = (lang: string): VibeSpec => {
       switch (lang) {
@@ -10176,6 +10109,30 @@ Rules:
 
       if (!vibeSpec.strictVibe) return true;
       switch (vibeSpec.genreTag) {
+        case '90s Bollywood': {
+          if (REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE.test(hay)) return false;
+          if (/\b(sumit goswami|masoom sharma|renuka panwar|dhanda nyoliwala|khasa aala|gulzaar|mc stan|ap dhillon|karan aujla|shubh|sidhu moose|kordhell|dvrst|bts|blackpink|radwimps|yoasobi)\b/i.test(hay)) {
+            return false;
+          }
+          if (candLang && /\b(english|spanish|korean|japanese|tamil|telugu|malayalam|kannada|haryanvi)\b/i.test(candLang)) {
+            return false;
+          }
+          return true;
+        }
+        case '90s English': {
+          if (REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE.test(hay)) return false;
+          if (/\b(arijit singh|neha kakkar|badshah|honey singh|diljit|sumit goswami|masoom sharma|bhojpuri|haryanvi)\b/i.test(hay)) {
+            return false;
+          }
+          if (candLang && /\b(hindi|punjabi|haryanvi|bhojpuri|tamil|telugu|korean|japanese)\b/i.test(candLang)) {
+            return false;
+          }
+          return true;
+        }
+        case 'Sufi':
+          return /sufi|qawwali|ghazal|jagjit|pankaj udhas|mehdi hassan|ghulam ali|nusrat|rahat fateh|kailash kher|wadali|abida|kun faya|afreen|maula|khwaja|tajdar|piya/i.test(
+            hay
+          );
         case 'Devotional':
           return isStrictlyDevotionalCandidate(title, artist, album);
         case 'Phonk':
@@ -10310,6 +10267,10 @@ Rules:
         tasteArtists.map((ta) => normalizePrimaryArtistKey(ta)).filter(Boolean)
       );
       const primaryCandArtistKey = normalizePrimaryArtistKey(artist);
+      if (primaryCandArtistKey && avoidArtistKeys.has(primaryCandArtistKey)) return;
+
+      const candYear = Number(item.year || item.more_info?.year || 0);
+      const isClassicCandArtist = isEraAuthenticArtist(artist);
 
       let score = 0;
       if (isAiExactPick) {
@@ -10322,11 +10283,14 @@ Rules:
         }
       }
 
+      if (vibeSpec.genreTag === '90s Bollywood') {
+        if (isClassicCandArtist) score += 55;
+        if (candYear > 1945 && candYear <= 2006) score += 35;
+        else if (candYear >= 2016 && !isClassicCandArtist) score -= 50;
+      }
+
       if (primaryCandArtistKey && tasteArtistKeys.has(primaryCandArtistKey)) {
         score += 32;
-      }
-      if (primaryCandArtistKey && avoidArtistKeys.has(primaryCandArtistKey)) {
-        score -= 180;
       }
 
       if (playCount >= 20_000_000) score += 95;
@@ -10552,6 +10516,7 @@ Rules:
 
           const dzRank = Number(dt.rank || 0);
           const aKey = normalizePrimaryArtistKey(artist);
+          if (aKey && avoidArtistKeys.has(aKey)) continue;
           let dzScore = 0;
           if (spec.isAi) {
             dzScore += 115;
@@ -10562,8 +10527,10 @@ Rules:
               dzScore += 30;
             }
           }
+          if (vibeSpec.genreTag === '90s English' && isEraAuthenticArtist(artist)) {
+            dzScore += 45;
+          }
           if (aKey && tasteArtistKeySet.has(aKey)) dzScore += 32;
-          if (aKey && avoidArtistKeys.has(aKey)) dzScore -= 180;
 
           if (dzRank >= 500_000) dzScore += 85;
           else if (dzRank >= 250_000) dzScore += 60;

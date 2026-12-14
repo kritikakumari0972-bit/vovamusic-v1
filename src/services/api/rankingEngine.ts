@@ -5,12 +5,17 @@ import {
   areSpacelessEqual,
   areTitleEquivalent,
   computeCatalogPopularityScore,
+  detectEraIntent,
   extractCrossoverOperands,
   extractTrackVariantTag,
   hasUnrequestedFeatVariant,
+  isEraAuthenticArtist,
   isExplicitCrossoverOrEditQuery,
   isTributeOrImpostorArtist,
+  matchesCanonicalClassicOriginal,
+  matchesCanonicalOriginalArtist,
   normalizeEffectiveDeezerRank,
+  REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE,
 } from '../ai/songDetectorGuardrails';
 
 export class RankingEngine {
@@ -329,30 +334,39 @@ export class RankingEngine {
       }
     }
 
+    const explicitVariantWanted =
+      prefs.userWantsRemix ||
+      prefs.userWantsSlowed ||
+      prefs.userWantsCover ||
+      prefs.userWantsInstrumental ||
+      Boolean(prefs.explicitEditOrCrossover);
+
     // 4. Version preference & authenticity
     if (version === 'original') {
-      score += intent.isCategorySearch ? 300 : 220;
+      if (!explicitVariantWanted) {
+        score += intent.isCategorySearch ? 300 : 220;
+      }
     } else if (version === 'remix') {
       if (prefs.userWantsRemix) {
-        score += 200;
+        score += 1800;
       } else {
         score -= 450;
       }
     } else if (version === 'slowed') {
       if (prefs.userWantsSlowed) {
-        score += 200;
+        score += 1800;
       } else {
         score -= 450;
       }
     } else if (version === 'cover') {
       if (prefs.userWantsCover) {
-        score += 200;
+        score += 1800;
       } else {
         score -= 550;
       }
     } else if (version === 'instrumental') {
       if (prefs.userWantsInstrumental) {
-        score += 200;
+        score += 1800;
       } else {
         score -= 550;
       }
@@ -416,11 +430,38 @@ export class RankingEngine {
       score -= 3200;
     }
 
+    const eraIntent = detectEraIntent(rawNormalized);
+    const applyOriginalBoost = !explicitVariantWanted;
+    const isCanonOrig = matchesCanonicalOriginalArtist(track.title || '', track.artist || '', track.album || '');
+    const isEraClassic = isEraAuthenticArtist(track.artist || '');
+    const isClassicOrig =
+      applyOriginalBoost &&
+      (eraIntent.wantsOriginalVersion || eraIntent.wantsClassicEra) &&
+      matchesCanonicalClassicOriginal(track.title || '', track.artist || '', track.album || '');
+    const isUnrequestedRemake =
+      !isCanonOrig &&
+      !isEraClassic &&
+      REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE.test(`${track.artist || ''} ${track.album || ''}`) &&
+      !REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE.test(rawNormalized);
+
+    if (isCanonOrig && applyOriginalBoost) score += 850;
+    if (isEraClassic && applyOriginalBoost && (eraIntent.wantsOriginalVersion || eraIntent.wantsClassicEra)) score += 950;
+    if (isClassicOrig) score += 1600;
+    if (isUnrequestedRemake && applyOriginalBoost) {
+      score -= eraIntent.wantsOriginalVersion || eraIntent.wantsClassicEra ? 2200 : 950;
+    }
+    const trYear = parseInt(String(track.releaseDate || '').slice(0, 4), 10) || 0;
+    if (applyOriginalBoost && (eraIntent.wantsOriginalVersion || eraIntent.wantsClassicEra) && trYear > 1940 && trYear <= 2006 && !isUnrequestedRemake) {
+      score += 750;
+    }
+
     score += computeCatalogPopularityScore({
       playCount: track.playCount,
       deezerRank: effRank,
       sourceCount: uniqueProviders,
       hasRegistry: Boolean(track.youtubeVideoId),
+      isCanonicalArtist: isCanonOrig && applyOriginalBoost,
+      isClassicOrig,
     });
 
     // 8. Official Video views bonus (e.g. 500M+ views)

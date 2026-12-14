@@ -1,4 +1,8 @@
 import { Track } from '../types/music';
+import {
+  REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE,
+  isEraAuthenticArtist,
+} from '../services/ai/classicCatalogRegistry';
 
 export type TrackVibeCategory =
   | 'Devotional'
@@ -10,6 +14,8 @@ export type TrackVibeCategory =
   | 'Party'
   | 'Punjabi'
   | '90s Bollywood'
+  | '90s English'
+  | 'Sufi'
   | 'Bollywood'
   | 'Romantic'
   | 'Sad'
@@ -27,6 +33,9 @@ export const STRICT_ISOLATED_VIBES = new Set<TrackVibeCategory>([
   'Anime',
   'K-Pop',
   'South Indian',
+  '90s Bollywood',
+  '90s English',
+  'Sufi',
 ]);
 
 const DEVOTIONAL_CORE_REGEX =
@@ -35,6 +44,57 @@ const DEVOTIONAL_CORE_REGEX =
 const EXCLUSIVE_DEVOTIONAL_ARTIST_REGEX =
   /\b(lakhbir\s+singh|lakkha|anup\s+jalota|jaya\s+kishori|hansraj\s+raghuwanshi|narendra\s+chanchal|rasraj|indresh\s+upadhyay|devkinandan|bageshwar|prem\s+bhushan|tripti\s+shakya|sanjo\s+baghel|swasti\s+mehul|trilok\s+chand|babita\s+sharma|pujya|brahma\s+kumaris|iskcon|narci)\b/i;
 
+const SUFI_GHAZAL_REGEX =
+  /\b(sufi|qawwali|qawali|ghazal|kalam|nusrat\s+fateh|rahat\s+fateh|abida\s+parveen|jagjit\s+singh|pankaj\s+udhas|ghulam\s+ali|mehdi\s+hassan|sabri\s+brothers|wadali\s+brothers|kailash\s+kher|rabbi\s+shergill|kavita\s+seth|rekha\s+bhardwaj|harshdeep\s+kaur|kun\s+faya\s+kun|tajdar|afreen|dama\s+dam|chaap\s+tilak|bhar\s+do\s+jholi|tere\s+bin\s+nahi\s+lagda|chithhi\s+na\s+koi\s+sandesh|hothon\s+se\s+chhu\s+lo|tum\s+itna\s+jo\s+muskura)\b/i;
+
+const NINETIES_ENGLISH_REGEX =
+  /\b(backstreet\s+boys|nsync|\*nsync|spice\s+girls|britney\s+spears|whitney\s+houston|celine\s+dion|mariah\s+carey|george\s+michael|bryan\s+adams|roxette|savage\s+garden|westlife|boyzone|blue\b|a1\b|vengaboys|aqua\b|ace\s+of\s+base|nirvana|pearl\s+jam|soundgarden|red\s+hot\s+chili|oasis\b|blur\b|r\.?e\.?m\.?|goo\s+goo\s+dolls|matchbox\s+twenty|counting\s+crows|the\s+cranberries|tlc\b|destiny'?s\s+child|boys\s+ii\s+men|boyz\s+ii\s+men|richard\s+marx|phil\s+collins|modern\s+talking|michael\s+learns|mltr|rick\s+astley|a-ha|eurythmics|enigma\b|ace\s+of\s+base|corrs|natalie\s+imbruglia|shania\s+twain|alisha\s+chinai\s+made\s+in\s+india|careless\s+whisper|my\s+heart\s+will\s+go\s+on|i\s+want\s+it\s+that\s+way|everybody\s+wants\s+to\s+rule|take\s+on\s+me|summer\s+of\s+'?69|hotel\s+california|november\s+rain|wonderwall|zombie\b|iris\b)\b/i;
+
+export function parseReleaseYear(releaseDate?: string | null): number {
+  const m = String(releaseDate || '').match(/\b(19\d{2}|20\d{2})\b/);
+  return m ? Number(m[1]) : 0;
+}
+
+export type InferredTrackLanguage =
+  | 'hindi'
+  | 'english'
+  | 'punjabi'
+  | 'haryanvi'
+  | 'south'
+  | 'korean'
+  | 'japanese'
+  | null;
+
+export function inferTrackLanguage(track?: Track | null): InferredTrackLanguage {
+  if (!track) return null;
+  const langRaw = String(track.language || '').trim().toLowerCase();
+  if (langRaw) {
+    if (langRaw.includes('haryanvi')) return 'haryanvi';
+    if (langRaw.includes('punjabi')) return 'punjabi';
+    if (langRaw.includes('hindi') || langRaw.includes('urdu') || langRaw.includes('bollywood')) return 'hindi';
+    if (langRaw.includes('english')) return 'english';
+    if (/tamil|telugu|malayalam|kannada/.test(langRaw)) return 'south';
+    if (langRaw.includes('korean')) return 'korean';
+    if (langRaw.includes('japanese')) return 'japanese';
+  }
+
+  const vibe = classifyTrackVibe(track);
+  if (vibe === 'Haryanvi') return 'haryanvi';
+  if (vibe === 'Punjabi') return 'punjabi';
+  if (vibe === 'South Indian') return 'south';
+  if (vibe === 'K-Pop') return 'korean';
+  if (vibe === 'Anime') return 'japanese';
+  if (vibe === '90s English') return 'english';
+  if (vibe === '90s Bollywood' || vibe === 'Bollywood' || vibe === 'Sufi') return 'hindi';
+
+  const text = `${track.title || ''} ${track.artist || ''} ${track.album || ''}`.toLowerCase();
+  if (/\b(tum|tera|tere|teri|dil|pyar|pyaar|ishq|mohabbat|zindagi|sanam|hum|aaj|kal|mere|mera|meri|kya|kaise|kyun|jaan|khuda|rabba|yaar|sapna|chand|raat|subah|barsaat|saawan|dupatta|mehboob|dhadkan|ashiq|aashiqui)\b/.test(text)) {
+    return 'hindi';
+  }
+  if (vibe === 'Pop' || vibe === 'Rock' || vibe === 'Electronic') return 'english';
+  return null;
+}
+
 export function classifyTrackVibe(track?: Track | null): TrackVibeCategory | null {
   if (!track) return null;
 
@@ -42,6 +102,8 @@ export function classifyTrackVibe(track?: Track | null): TrackVibeCategory | nul
   const genreLower = genreRaw.toLowerCase();
   const titleAlbum = `${track.title || ''} ${track.album || ''}`;
   const full = `${titleAlbum} ${track.artist || ''} ${genreRaw}`;
+  const releaseYear = parseReleaseYear(track.releaseDate);
+  const langLower = String(track.language || '').trim().toLowerCase();
 
   // 1. Check strict Devotional/Bhakti FIRST using genre or devotional title/exclusive artists
   if (
@@ -52,7 +114,12 @@ export function classifyTrackVibe(track?: Track | null): TrackVibeCategory | nul
     return 'Devotional';
   }
 
-  // 2. Respect explicit normalized category genres stamped by backend
+  // 2. Check Sufi / Ghazal / Qawwali before generic Bollywood/90s
+  if (/sufi|ghazal|qawwali/i.test(genreLower) || SUFI_GHAZAL_REGEX.test(full)) {
+    return 'Sufi';
+  }
+
+  // 3. Respect explicit normalized category genres stamped by backend
   if (/phonk/i.test(genreLower)) return 'Phonk';
   if (/haryanvi/i.test(genreLower)) return 'Haryanvi';
   if (/anime|j-?pop/i.test(genreLower)) return 'Anime';
@@ -60,9 +127,33 @@ export function classifyTrackVibe(track?: Track | null): TrackVibeCategory | nul
   if (/south\s*indian|tamil|telugu|malayalam|kannada|kollywood|tollywood/i.test(genreLower)) {
     return 'South Indian';
   }
+  if (/90s\s*english|80s\s*english|retro\s*english|classic\s*english|classic\s*hits/i.test(genreLower)) {
+    return '90s English';
+  }
+  if (/90s|80s|70s|retro|old\s*(?:hindi|bollywood|classic)/i.test(genreLower)) {
+    return langLower === 'english' ? '90s English' : '90s Bollywood';
+  }
+
+  // 4. Era-authentic detection using classic catalog registry + release year (before generic modern genres!)
+  const isEraArtist = isEraAuthenticArtist(track.artist || '');
+  if (NINETIES_ENGLISH_REGEX.test(full) || (isEraArtist && langLower === 'english')) {
+    return '90s English';
+  }
+  if (releaseYear >= 1950 && releaseYear <= 2005 && langLower === 'english' && !/phonk|anime|k-?pop/i.test(genreLower)) {
+    return '90s English';
+  }
+  if (
+    (isEraArtist && langLower !== 'english') ||
+    (releaseYear >= 1950 &&
+      releaseYear <= 2005 &&
+      (langLower === 'hindi' || langLower === 'urdu' || /bollywood|hindi|retro|soundtrack/i.test(genreLower)) &&
+      !REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE.test(full))
+  ) {
+    return '90s Bollywood';
+  }
+
   if (/party|dance|club/i.test(genreLower)) return 'Party';
   if (/punjabi/i.test(genreLower)) return 'Punjabi';
-  if (/90s|retro/i.test(genreLower)) return '90s Bollywood';
   if (/romantic/i.test(genreLower)) return 'Romantic';
   if (/sad/i.test(genreLower)) return 'Sad';
   if (/motivational|gym|workout/i.test(genreLower)) return 'Motivational';
@@ -73,7 +164,7 @@ export function classifyTrackVibe(track?: Track | null): TrackVibeCategory | nul
   if (/pop/i.test(genreLower)) return 'Pop';
   if (/bollywood/i.test(genreLower)) return 'Bollywood';
 
-  // 3. Infer from title + artist markers
+  // 5. Infer from title + artist markers
   if (/phonk|drift|kordhell|dvrst|hensonn|interworld|sxmpra|moondeity|playaphonk|ghostface playa|pharmacist/i.test(full)) {
     return 'Phonk';
   }
@@ -92,7 +183,7 @@ export function classifyTrackVibe(track?: Track | null): TrackVibeCategory | nul
   if (/imran khan|bilal saeed|prophec|jass manak|garry sandhu|mankirt aulakh|babbu maan|diljit|karan aujla|ap dhillon|shubh|sidhu moose|guru randhawa|ammy virk|harrdy sandhu|parmish verma|talwiinder|punjabi/i.test(full)) {
     return 'Punjabi';
   }
-  if (/kishore|lata mangeshkar|\brafi\b|asha bhosle|kumar sanu|udit narayan|alka yagnik|jagjit singh|ghazal|90s|retro/i.test(full)) {
+  if (/kishore|lata mangeshkar|\brafi\b|asha bhosle|kumar sanu|udit narayan|alka yagnik|abhijeet|kavita krishnamurthy|sadhana sargam|anuradha paudwal|nadeem-shravan|jatin-lalit|anu malik|viju shah|lucky ali|bappi lahiri|s\.?\s*p\.?\s*balasubrahmanyam|retro|90s/i.test(full)) {
     return '90s Bollywood';
   }
   if (/kala chashma|kar gayi chull|badtameez dil|abhi toh party|saturday saturday|london thumakda|ghungroo|nashe si chadh|dj waley babu|bom diggy|aankh marey|morni banke|saki saki|garmi|bijlee bijlee|lamberghini|gallan goodiyaan|tamma tamma/i.test(full)) {
@@ -139,7 +230,11 @@ export function getVibeClusterDisplayName(vibe: TrackVibeCategory | null): strin
     case 'Punjabi':
       return 'Punjabi Club & Anthems';
     case '90s Bollywood':
-      return '90s & Evergreen Bollywood';
+      return '70s–90s Evergreen Bollywood';
+    case '90s English':
+      return '80s–90s Classic English Hits';
+    case 'Sufi':
+      return 'Sufi, Qawwali & Ghazal Soul';
     case 'Bollywood':
       return 'Bollywood Melodies & Soul';
     case 'Romantic':
@@ -164,6 +259,82 @@ export function getVibeClusterDisplayName(vibe: TrackVibeCategory | null): strin
 }
 
 /**
+ * Checks whether a candidate track belongs in the user's interest/taste profile for the active seed track.
+ * Enforces strict era, language, and genre boundaries even when classifyTrackVibe returns null.
+ */
+export function areTracksTasteCompatible(
+  seed?: Track | null,
+  candidate?: Track | null
+): boolean {
+  if (!seed || !candidate) return true;
+  if (candidate.id === seed.id) return true;
+
+  const sv = classifyTrackVibe(seed);
+  const cv = classifyTrackVibe(candidate);
+  const candMeta = `${candidate.title || ''} ${candidate.artist || ''} ${candidate.album || ''}`;
+  const candYear = parseReleaseYear(candidate.releaseDate);
+  const seedLang = inferTrackLanguage(seed);
+  const candLang = inferTrackLanguage(candidate);
+
+  if (sv && STRICT_ISOLATED_VIBES.has(sv)) {
+    if (sv === '90s Bollywood') {
+      if (REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE.test(candMeta)) return false;
+      if (candYear >= 2016 && !isEraAuthenticArtist(candidate.artist || '')) return false;
+      if (cv === '90s Bollywood') return true;
+      if (cv === 'Sufi' && (candYear === 0 || candYear <= 2006)) return true;
+      return false;
+    }
+    if (sv === '90s English') {
+      if (REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE.test(candMeta)) return false;
+      if (candYear >= 2015 && !isEraAuthenticArtist(candidate.artist || '')) return false;
+      if (cv === '90s English') return true;
+      if (cv === 'Rock' && candYear > 0 && candYear <= 2004) return true;
+      return false;
+    }
+    if (sv === 'Sufi') {
+      return cv === 'Sufi' || (cv === '90s Bollywood' && SUFI_GHAZAL_REGEX.test(candMeta));
+    }
+    return cv === sv;
+  }
+
+  // Non-strict seed vibes must never pull in isolated vibes unless same vibe
+  if (cv && STRICT_ISOLATED_VIBES.has(cv) && cv !== sv) {
+    // Allow 90s Bollywood / Sufi inside Romantic/Sad Hindi seeds unless era-locked,
+    // but NEVER mix Devotional, Phonk, Haryanvi, Anime, K-Pop, South Indian, or 90s English into mismatched streams.
+    if (
+      cv === 'Devotional' ||
+      cv === 'Phonk' ||
+      cv === 'Haryanvi' ||
+      cv === 'Anime' ||
+      cv === 'K-Pop' ||
+      cv === 'South Indian'
+    ) {
+      return false;
+    }
+    if (cv === '90s English' && seedLang !== 'english') return false;
+    if ((cv === '90s Bollywood' || cv === 'Sufi') && seedLang === 'english') return false;
+  }
+
+  // Mood conflict prevention
+  if (sv === 'Party' && (cv === 'Sad' || cv === 'Chill' || cv === 'Sufi')) return false;
+  if ((sv === 'Sad' || sv === 'Chill') && cv === 'Party') return false;
+  if (sv === 'Motivational' && (cv === 'Sad' || cv === 'Chill')) return false;
+
+  // Strict language fence when seed language is clear and candidate contradicts it
+  if (seedLang && candLang && seedLang !== candLang) {
+    if (seedLang === 'english') return false;
+    if (seedLang === 'hindi' && (candLang === 'english' || candLang === 'haryanvi' || candLang === 'south' || candLang === 'korean' || candLang === 'japanese')) {
+      return false;
+    }
+    if (seedLang === 'punjabi' && (candLang === 'english' || candLang === 'south' || candLang === 'korean' || candLang === 'japanese')) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/**
  * Ensures clicking a track inside a mixed feed (or playing a Devotional/strict-vibe track)
  * never carries unrelated genres along in the queue.
  */
@@ -172,9 +343,14 @@ export function filterQueueForTrackVibe(track: Track, candidateQueue: Track[]): 
   const seedVibe = classifyTrackVibe(track);
   if (!seedVibe) return candidateQueue;
 
+  const seedAlbumLow = String(track.album || '').trim().toLowerCase();
+
   if (STRICT_ISOLATED_VIBES.has(seedVibe)) {
     const sameVibe = candidateQueue.filter(
-      (item) => item.id === track.id || classifyTrackVibe(item) === seedVibe
+      (item) =>
+        item.id === track.id ||
+        (seedAlbumLow && item.album && item.album.trim().toLowerCase() === seedAlbumLow) ||
+        areTracksTasteCompatible(track, item)
     );
     return sameVibe.length > 0 ? sameVibe : [track];
   }
@@ -182,6 +358,7 @@ export function filterQueueForTrackVibe(track: Track, candidateQueue: Track[]): 
   // For broad categories (e.g. Party, Bollywood, Punjabi, Romantic, Sad), remove conflicting strict genres
   const conflictingStrict = candidateQueue.filter((item) => {
     if (item.id === track.id) return true;
+    if (seedAlbumLow && item.album && item.album.trim().toLowerCase() === seedAlbumLow) return true;
     const itemVibe = classifyTrackVibe(item);
     if (!itemVibe) return true;
     if (itemVibe === 'Devotional' || itemVibe === 'Phonk') return false;
@@ -193,3 +370,4 @@ export function filterQueueForTrackVibe(track: Track, candidateQueue: Track[]): 
 
   return conflictingStrict.length > 0 ? conflictingStrict : [track];
 }
+
