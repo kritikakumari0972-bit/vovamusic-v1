@@ -14,7 +14,7 @@ function normalizeVercelRequestUrl(req: IncomingMessage): void {
       return;
     }
 
-    if (parsed.pathname === '/api/index') {
+    if (parsed.pathname === '/api/index' || parsed.pathname === '/api/index.ts') {
       const qs = parsed.searchParams.toString();
       req.url = `/api${qs ? `?${qs}` : ''}`;
     }

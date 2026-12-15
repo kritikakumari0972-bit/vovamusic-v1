@@ -55,7 +55,8 @@ import {
 
 dotenv.config();
 
-const __filename = typeof import.meta?.url === 'string' ? fileURLToPath(import.meta.url) : path.join(process.cwd(), 'server.ts');
+const currentFileUrl = typeof import.meta !== 'undefined' && typeof import.meta.url === 'string' ? import.meta.url : '';
+const __filename = currentFileUrl ? fileURLToPath(currentFileUrl) : path.join(process.cwd(), 'server.ts');
 const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = fs.existsSync(path.join(__dirname, 'public')) ? __dirname : process.cwd();
 
@@ -66,12 +67,16 @@ const isVercelRuntime = Boolean(
     process.env.AWS_LAMBDA_FUNCTION_NAME
 );
 
-const require = createRequire(import.meta.url);
 let bundledFfmpegPath = '';
 if (!isVercelRuntime) {
   try {
+    const runtimeRequire = currentFileUrl.startsWith('file:')
+      ? createRequire(currentFileUrl)
+      : typeof require === 'function'
+        ? require
+        : null;
     const ffmpegPkg = 'ffmpeg-' + 'static';
-    const fp = require(ffmpegPkg);
+    const fp = runtimeRequire ? runtimeRequire(ffmpegPkg) : '';
     if (typeof fp === 'string' && fs.existsSync(fp)) {
       bundledFfmpegPath = fp;
     }
@@ -12869,10 +12874,69 @@ function transcodeAndStream(sourceUrl: string, cacheFile: string, req: Request, 
 // Memory cache of recently resolved full-length stream URLs for instant replay & scrubbing
 const resolvedAudioUrlCache = new Map<string, { url: string; ts: number }>();
 
+async function canDirectRedirectAudio(sourceUrl: string, req: Request): Promise<boolean> {
+  if (!sourceUrl || !sourceUrl.startsWith('https://')) return false;
+  if (sourceUrl.includes('.m3u8') || sourceUrl.includes('/playlist')) return false;
+  const wantsCors =
+    String(req.headers['sec-fetch-mode'] || '').toLowerCase() === 'cors' ||
+    Boolean(req.headers.origin);
+  try {
+    let probe = await fetch(sourceUrl, {
+      method: 'HEAD',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
+      },
+      signal: AbortSignal.timeout(2500),
+    }).catch(() => null);
+
+    if (!probe || !probe.ok) {
+      probe = await fetch(sourceUrl, {
+        method: 'GET',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
+          Range: 'bytes=0-1023',
+        },
+        signal: AbortSignal.timeout(2500),
+      }).catch(() => null);
+      try {
+        await probe?.body?.cancel();
+      } catch {}
+    }
+
+    if (!probe || !probe.ok) return false;
+    const rawCt = String(probe.headers.get('content-type') || '').toLowerCase();
+    if (rawCt.includes('text/html') || rawCt.includes('application/json') || rawCt.includes('mpegurl') || rawCt.includes('text/plain')) {
+      return false;
+    }
+    const cl = parseInt(probe.headers.get('content-length') || '0', 10);
+    const cr = probe.headers.get('content-range');
+    if (!cr && cl > 0 && cl < 16000) return false;
+
+    const acao = String(probe.headers.get('access-control-allow-origin') || '').trim();
+    const reqOrigin = String(req.headers.origin || '').trim();
+    if (wantsCors && acao !== '*' && (!reqOrigin || acao !== reqOrigin)) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function deliverAudioStream(sourceUrl: string, cacheFile: string, req: Request, res: Response): Promise<boolean> {
   if (!sourceUrl || !sourceUrl.startsWith('http')) return false;
   const isHls = sourceUrl.includes('.m3u8') || sourceUrl.includes('/playlist');
   if (!isHls) {
+    if (isVercelRuntime && req.query.proxy !== '1') {
+      const canRedirect = await canDirectRedirectAudio(sourceUrl, req);
+      if (canRedirect) {
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.redirect(302, sourceUrl);
+        return true;
+      }
+    }
     const proxied = await proxyProgressiveAudio(sourceUrl, req, res);
     if (proxied) return true;
   }

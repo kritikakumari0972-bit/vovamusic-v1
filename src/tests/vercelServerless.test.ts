@@ -57,6 +57,11 @@ describe('Vercel deployment configuration & serverless handler', () => {
       const manifestJson = await manifestRes.json();
       expect(manifestJson.name).toBe('NovaMusic');
 
+      const indexTsRes = await fetch(`${base}/api/index.ts?__vercel_path=health`);
+      expect(indexTsRes.status).toBe(200);
+      const indexTsJson = await indexTsRes.json();
+      expect(indexTsJson.ok).toBe(true);
+
       // Simulate Vercel @vercel/node pre-parsed req.body on POST routes (must not hang express.json())
       let postStatus = 0;
       let postBody = '';
@@ -130,6 +135,48 @@ describe('Vercel deployment configuration & serverless handler', () => {
       }
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('bundles api/index.ts cleanly to CommonJS without crashing on empty import.meta.url', async () => {
+    const esbuild = await import('esbuild');
+    const os = await import('os');
+    const { createRequire } = await import('module');
+    const outPath = path.join(os.tmpdir(), `novamusic_vercel_cjs_${Date.now()}.cjs`);
+
+    try {
+      await esbuild.build({
+        entryPoints: [path.join(rootDir, 'api/index.ts')],
+        bundle: true,
+        platform: 'node',
+        format: 'cjs',
+        outfile: outPath,
+        logLevel: 'silent',
+      });
+
+      process.env.VERCEL = '1';
+      process.env.SKIP_SERVER_LISTEN = 'true';
+      const localRequire = createRequire(import.meta.url);
+      const bundled = localRequire(outPath);
+      const cjsHandler = bundled?.default || bundled;
+      expect(typeof cjsHandler).toBe('function');
+
+      const server = http.createServer((req, res) => cjsHandler(req, res));
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+      const port = (server.address() as any).port;
+      try {
+        const res = await fetch(`http://127.0.0.1:${port}/api/index?__vercel_path=health`);
+        expect(res.status).toBe(200);
+        const json = await res.json();
+        expect(json.ok).toBe(true);
+        expect(json.isVercel).toBe(true);
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    } finally {
+      try {
+        if (fs.existsSync(outPath)) fs.unlinkSync(outPath);
+      } catch {}
     }
   });
 });
