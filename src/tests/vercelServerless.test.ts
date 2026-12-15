@@ -18,6 +18,10 @@ describe('Vercel deployment configuration & serverless handler', () => {
     expect(cfg.buildCommand).toBe('npm run build');
     expect(cfg.outputDirectory).toBe('dist');
     expect(cfg.functions?.['api/index.ts']?.maxDuration).toBeGreaterThanOrEqual(30);
+    const excludeFiles = cfg.functions?.['api/index.ts']?.excludeFiles;
+    if (typeof excludeFiles === 'string') {
+      expect(excludeFiles.length).toBeLessThanOrEqual(256);
+    }
     expect(Array.isArray(cfg.rewrites)).toBe(true);
 
     const apiRewriteIdx = cfg.rewrites.findIndex((r: any) =>
