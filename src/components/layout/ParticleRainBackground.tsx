@@ -154,9 +154,16 @@ export const ParticleRainBackground: React.FC = () => {
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     let reducedMotion = motionQuery.matches;
 
+    const isLowPowerDevice =
+      (typeof navigator !== 'undefined' &&
+        typeof navigator.hardwareConcurrency === 'number' &&
+        navigator.hardwareConcurrency > 0 &&
+        navigator.hardwareConcurrency <= 4) ||
+      window.innerWidth < 768;
+
     let width = window.innerWidth;
     let height = window.innerHeight;
-    let dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+    let dpr = Math.min(window.devicePixelRatio || 1, isLowPowerDevice ? 1 : 1.25);
     let particles: RomanticParticle[] = [];
     let rafId = 0;
     let lastDrawTime = 0;
@@ -165,12 +172,14 @@ export const ParticleRainBackground: React.FC = () => {
     const syncDimensions = () => {
       width = window.innerWidth;
       height = window.innerHeight;
-      dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+      dpr = Math.min(window.devicePixelRatio || 1, isLowPowerDevice || width < 768 ? 1 : 1.25);
       canvas.width = Math.max(1, Math.floor(width * dpr));
       canvas.height = Math.max(1, Math.floor(height * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const targetCount = Math.min(42, Math.max(20, Math.floor((width * height) / 42000)));
+      const maxCount = isLowPowerDevice || width < 768 ? 22 : 40;
+      const minCount = isLowPowerDevice || width < 768 ? 14 : 20;
+      const targetCount = Math.min(maxCount, Math.max(minCount, Math.floor((width * height) / 44000)));
       if (particles.length === 0) {
         particles = Array.from({ length: targetCount }, () =>
           createParticle(width, height, true)
@@ -272,12 +281,13 @@ export const ParticleRainBackground: React.FC = () => {
       ctx.globalAlpha = 1;
     };
 
+    const frameIntervalMs = isLowPowerDevice ? 42 : 32;
     const tick = (now: number) => {
       if (reducedMotion || document.visibilityState === 'hidden') {
         rafId = 0;
         return;
       }
-      if (now - lastDrawTime >= 32) {
+      if (now - lastDrawTime >= frameIntervalMs) {
         lastDrawTime = now;
         drawFrame(now, true);
       }
@@ -327,7 +337,7 @@ export const ParticleRainBackground: React.FC = () => {
     syncDimensions();
     startLoop();
 
-    window.addEventListener('resize', syncDimensions);
+    window.addEventListener('resize', syncDimensions, { passive: true });
     window.addEventListener(COLOR_PLATE_EVENT, handlePlateChange);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     motionQuery.addEventListener('change', handleMotionChange);

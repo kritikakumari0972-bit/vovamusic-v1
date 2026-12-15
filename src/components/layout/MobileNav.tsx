@@ -7,7 +7,6 @@ import {
   Menu,
   FolderKanban,
   DownloadCloud,
-  Bot,
   BarChart3,
   Settings,
   Library,
@@ -47,7 +46,6 @@ export const MobileNav: React.FC<MobileNavProps> = ({
     { id: 'library', label: 'Smart Library', icon: FolderKanban },
     { id: 'discover', label: 'Discover', icon: Library },
     { id: 'downloads', label: 'Downloads', icon: DownloadCloud },
-    { id: 'assistant', label: 'Mix Studio', icon: Bot },
     { id: 'analytics', label: 'Analytics', icon: BarChart3 },
     { id: 'history', label: 'History', icon: History },
     { id: 'settings', label: 'Settings', icon: Settings },
@@ -64,10 +62,10 @@ export const MobileNav: React.FC<MobileNavProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full rounded-t-3xl bg-[var(--nm-surface-modal)] border-t border-[var(--nm-border-strong)] p-5 pb-20 space-y-4 shadow-2xl"
+            className="w-full max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-3xl bg-[var(--nm-surface-modal)] border-t border-[var(--nm-border-strong)] p-5 pb-[calc(5rem+env(safe-area-inset-bottom))] space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white">Tools &amp; Studio</h3>
+              <h3 className="text-sm font-bold text-white">Library &amp; Tools</h3>
               <button
                 type="button"
                 onClick={() => setShowMoreHub(false)}
@@ -105,7 +103,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
         </div>
       )}
 
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--nm-surface-mobile-nav)] border-t border-[var(--nm-border)] px-1 py-1.5 flex items-center justify-around transition-colors duration-200">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--nm-surface-mobile-nav)] border-t border-[var(--nm-border)] px-1 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] flex items-center justify-around transition-colors duration-200">
         {primaryTabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;

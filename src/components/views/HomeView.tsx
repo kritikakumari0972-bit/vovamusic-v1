@@ -192,6 +192,7 @@ const HomeTrackCard: React.FC<HomeTrackCardProps> = React.memo(({
           alt={track.title}
           referrerPolicy="no-referrer"
           loading="lazy"
+          decoding="async"
           onError={() => setImgError(true)}
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
         />
@@ -318,7 +319,7 @@ const CategorySection: React.FC<CategorySectionProps> = ({
   if (!tracks || tracks.length === 0) return null;
 
   return (
-    <section id={sectionId} className="space-y-2.5 sm:space-y-3.5 scroll-mt-6">
+    <section id={sectionId} className="nm-cv-section space-y-2.5 sm:space-y-3.5 scroll-mt-6">
       <div className="flex items-center justify-between gap-2 sm:gap-4">
         <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
           <div className="shrink-0">{icon}</div>
@@ -782,9 +783,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             type="button"
             onClick={() => {
               setActiveFilter(tab.id);
-              window.dispatchEvent(
-                new CustomEvent('novamusic:user-choice', { detail: { choice: tab.id } })
-              );
             }}
             className={`px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-semibold transition whitespace-nowrap shrink-0 border cursor-pointer ${
               activeFilter === tab.id
@@ -875,6 +873,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       alt={artist.name}
                       referrerPolicy="no-referrer"
                       loading="lazy"
+                      decoding="async"
                       onError={(e) => {
                         const fb = getArtistAvatarUrl(artist.name);
                         if ((e.target as HTMLImageElement).src !== fb) {

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import {
   audioEqualizerEngine,
   BeatAnalysisSnapshot,
@@ -9,7 +9,10 @@ import {
   loadVisualizerConfig,
 } from '../../services/player/visualizerConfig';
 import { ArtworkNeonPalette, DEFAULT_NEON_PALETTE } from '../../utils/artworkPalette';
-import { ThreeVisualizerStage } from './ThreeVisualizerStage';
+
+const ThreeVisualizerStage = React.lazy(() =>
+  import('./ThreeVisualizerStage').then((m) => ({ default: m.ThreeVisualizerStage }))
+);
 
 interface VisualizerEngineProps {
   isPlaying: boolean;
@@ -535,12 +538,14 @@ export const VisualizerEngine: React.FC<VisualizerEngineProps> = ({
       className={`relative w-full ${heightClass} rounded-2xl overflow-hidden bg-black/30 border border-white/10 ${className}`}
     >
       {isThreeMode ? (
-        <ThreeVisualizerStage
-          isPlaying={isPlaying && !isVideoMode}
-          palette={palette}
-          config={effectiveConfig}
-          className="w-full h-full"
-        />
+        <Suspense fallback={<div className="w-full h-full bg-black/20" />}>
+          <ThreeVisualizerStage
+            isPlaying={isPlaying && !isVideoMode}
+            palette={palette}
+            config={effectiveConfig}
+            className="w-full h-full"
+          />
+        </Suspense>
       ) : (
         <canvas ref={canvasRef} className="w-full h-full block" />
       )}

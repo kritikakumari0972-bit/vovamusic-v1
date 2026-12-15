@@ -1569,6 +1569,41 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const previousTrackRef = useRef<() => void>(() => {});
   const togglePlayPauseRef = useRef<() => void>(() => {});
   const seekToRef = useRef<(seconds: number) => void>(() => {});
+  const seekByRef = useRef<(deltaSeconds: number) => void>(() => {});
+  const lastMediaSessionPosUpdateRef = useRef<number>(0);
+
+  // Unlock suspended WebAudio AudioContext on first user gesture (required by iOS Safari / WebKit / Android Chrome)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const unlockOnce = () => {
+      audioEqualizerEngine.resumeIfNeeded();
+    };
+    window.addEventListener('pointerdown', unlockOnce, { once: true, passive: true });
+    window.addEventListener('keydown', unlockOnce, { once: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
+  }, []);
+
+  // Flush playback position reliably on background, tab switch, or native app pause
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleFlush = () => flushPlaybackSessionNow();
+    const handleVis = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPlaybackSessionNow();
+      }
+    };
+    window.addEventListener('novamusic:flush-session', handleFlush);
+    window.addEventListener('pagehide', handleFlush);
+    document.addEventListener('visibilitychange', handleVis);
+    return () => {
+      window.removeEventListener('novamusic:flush-session', handleFlush);
+      window.removeEventListener('pagehide', handleFlush);
+      document.removeEventListener('visibilitychange', handleVis);
+    };
+  }, [flushPlaybackSessionNow]);
 
   // Initialize Native Audio Element & lazily connect Web Audio Equalizer only when non-flat DSP is active
   useEffect(() => {
@@ -1583,6 +1618,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const audio = new Audio();
       audio.crossOrigin = null;
       audio.preload = 'auto';
+      audio.setAttribute('playsinline', '');
+      audio.setAttribute('webkit-playsinline', '');
+      audio.setAttribute('x-webkit-airplay', 'allow');
       audio.playbackRate = playbackSpeedRef.current;
       audio.defaultPlaybackRate = playbackSpeedRef.current;
       audio.volume = isMutedRef.current ? 0 : volumeRef.current;
@@ -1685,6 +1723,25 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const nowPerf = performance.now();
         if (currentTrackRef.current && nowPerf - lastSessionSaveTsRef.current > 2400) {
           flushPlaybackSessionNow(curPos);
+        }
+
+        if (
+          nowPerf - lastMediaSessionPosUpdateRef.current > 950 &&
+          typeof navigator !== 'undefined' &&
+          'mediaSession' in navigator &&
+          typeof navigator.mediaSession.setPositionState === 'function' &&
+          audio.duration &&
+          isFinite(audio.duration) &&
+          audio.duration > 0
+        ) {
+          lastMediaSessionPosUpdateRef.current = nowPerf;
+          try {
+            navigator.mediaSession.setPositionState({
+              duration: audio.duration,
+              playbackRate: audio.playbackRate || 1,
+              position: Math.min(audio.duration, Math.max(0, curPos)),
+            });
+          } catch {}
         }
 
         // Pre-warm the next song stream once 72% (or <= 26s left) of current track has played for gapless automatic flow
@@ -2138,6 +2195,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     options?: { crossfadeMs?: number; fromAutoAdvance?: boolean }
   ) => {
     if (!audioElementRef.current) return;
+    // Resume/unlock AudioContext synchronously during user gesture before any async stream resolution (critical for iOS/macOS WebKit & Android)
+    if (source !== 'autoplay' && !options?.fromAutoAdvance) {
+      audioEqualizerEngine.resumeIfNeeded();
+    }
     if (
       !options?.fromAutoAdvance &&
       source !== 'autoplay' &&
@@ -2901,7 +2962,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return;
     }
 
-    // 3. Randomized AI-Curated Autoplay: Pick an unseen, artist-diverse track matching the user's vibe
+    // 3. Auto Radio Autoplay: Pick an unseen, artist-diverse track matching the user's vibe
       if (userInterestUpcomingRef.current.length > 0) {
         const { nextSong, remaining } = pickRandomizedInterestTrack(
           userInterestUpcomingRef.current,
@@ -2920,7 +2981,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
-      // 4. Dynamically fetch fresh personalized AI discovery when upcoming buffer is exhausted
+      // 4. Dynamically fetch fresh Auto Radio recommendations when upcoming buffer is exhausted
       const cur = currentTrackRef.current;
       if (cur) {
         try {
@@ -3002,6 +3063,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   previousTrackRef.current = previousTrack;
   togglePlayPauseRef.current = togglePlayPause;
   seekToRef.current = seekTo;
+  seekByRef.current = seekBy;
 
   const setGaplessPlayback = (enabled: boolean) => {
     gaplessPlaybackRef.current = enabled;
@@ -3826,7 +3888,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     await dbService.deleteDownload(downloadId);
   };
 
-  // Sync MediaSession API & OS hardware media keys
+  // Sync MediaSession API & OS hardware media keys (iOS Lock Screen, macOS Control Center, Android Notification, Windows Media Overlay)
   useEffect(() => {
     if (!currentTrack || typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     try {
@@ -3842,9 +3904,28 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       navigator.mediaSession.setActionHandler('pause', () => togglePlayPauseRef.current());
       navigator.mediaSession.setActionHandler('previoustrack', () => previousTrackRef.current());
       navigator.mediaSession.setActionHandler('nexttrack', () => nextTrackRef.current());
+      navigator.mediaSession.setActionHandler('seekbackward', (details) => {
+        seekByRef.current(-(details.seekOffset || 10));
+      });
+      navigator.mediaSession.setActionHandler('seekforward', (details) => {
+        seekByRef.current(details.seekOffset || 10);
+      });
       navigator.mediaSession.setActionHandler('seekto', (details) => {
         if (typeof details.seekTime === 'number') seekToRef.current(details.seekTime);
       });
+      if (typeof navigator.mediaSession.setPositionState === 'function') {
+        const dur =
+          durationRef.current > 0 && isFinite(durationRef.current)
+            ? durationRef.current
+            : currentTrack.durationSeconds || 0;
+        if (dur > 0) {
+          navigator.mediaSession.setPositionState({
+            duration: dur,
+            playbackRate: playbackSpeedRef.current || 1,
+            position: Math.min(dur, Math.max(0, currentTimeRef.current || 0)),
+          });
+        }
+      }
     } catch {}
   }, [currentTrack?.id, isPlaying]);
 
@@ -3858,20 +3939,24 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, [isPlaying, currentTrack?.id]);
 
-  // Global keyboard shortcuts when not typing in form fields
+  // Global OS-safe desktop keyboard shortcuts (Windows, macOS, Linux, iPadOS hardware keyboard)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement)?.isContentEditable) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
       if (!currentTrack) return;
 
+      const lowerKey = e.key.toLowerCase();
       if (e.code === 'Space') {
+        if (tag === 'BUTTON' || tag === 'A' || target?.getAttribute('role') === 'button') return;
         e.preventDefault();
         togglePlayPause();
-      } else if (e.code === 'ArrowRight' && e.shiftKey) {
+      } else if ((e.code === 'ArrowRight' && e.shiftKey) || lowerKey === 'n') {
         e.preventDefault();
         nextTrack();
-      } else if (e.code === 'ArrowLeft' && e.shiftKey) {
+      } else if ((e.code === 'ArrowLeft' && e.shiftKey) || lowerKey === 'p') {
         e.preventDefault();
         previousTrack();
       } else if (e.code === 'ArrowRight') {
@@ -3880,9 +3965,24 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } else if (e.code === 'ArrowLeft') {
         e.preventDefault();
         seekBy(-5);
-      } else if (e.key.toLowerCase() === 'm') {
+      } else if (e.code === 'ArrowUp' && e.shiftKey) {
+        e.preventDefault();
+        setVolumeLevel(Math.min(1, volumeRef.current + 0.1));
+      } else if (e.code === 'ArrowDown' && e.shiftKey) {
+        e.preventDefault();
+        setVolumeLevel(Math.max(0, volumeRef.current - 0.1));
+      } else if (lowerKey === 'm') {
         e.preventDefault();
         toggleMute();
+      } else if (lowerKey === 'f') {
+        e.preventDefault();
+        setShowFullPlayer((v) => !v);
+      } else if (lowerKey === 'l') {
+        e.preventDefault();
+        setShowLyricsModal((v) => !v);
+      } else if (lowerKey === 'q') {
+        e.preventDefault();
+        setShowQueueDrawer((v) => !v);
       } else if (e.code === 'Escape' && showFullPlayer) {
         setShowFullPlayer(false);
       }

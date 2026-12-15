@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, lazy, Suspense } from 'react';
 import { PlayerProvider, usePlayer } from './services/player/playerContext';
 import { initCapacitorNativeBridge } from './utils/capacitorBridge';
 import { Sidebar, ActiveNavTab } from './components/layout/Sidebar';
@@ -7,34 +7,75 @@ import { Header } from './components/layout/Header';
 import { OfflineBanner } from './components/layout/OfflineBanner';
 import { MiniPlayer } from './components/player/MiniPlayer';
 import { FullPlayerModal } from './components/player/FullPlayerModal';
-import { LyricsModal } from './components/player/LyricsModal';
-import { QueueDrawer } from './components/player/QueueDrawer';
-import { EqualizerModal } from './components/player/EqualizerModal';
 import { LoadingScreen } from './components/layout/LoadingScreen';
 import { ParticleRainBackground } from './components/layout/ParticleRainBackground';
-import { RomanticCornerAccent } from './components/layout/RomanticCornerAccent';
-
-// Views
 import { HomeView } from './components/views/HomeView';
-import { SearchView } from './components/views/SearchView';
-import { DiscoverView } from './components/views/DiscoverView';
-import { SmartLibraryView } from './components/views/SmartLibraryView';
-import { PlaylistsView } from './components/views/PlaylistsView';
-import { PlaylistDetailView } from './components/views/PlaylistDetailView';
-import { AlbumDetailView } from './components/views/AlbumDetailView';
-import { DownloadsView } from './components/views/DownloadsView';
-import { FavoritesView } from './components/views/FavoritesView';
-import { HistoryView } from './components/views/HistoryView';
-import { ArtistDetailView } from './components/views/ArtistDetailView';
-import { AiAssistantView } from './components/views/AiAssistantView';
-import { AnalyticsView } from './components/views/AnalyticsView';
-import { SettingsView } from './components/views/SettingsView';
 import { RightSidebar } from './components/layout/RightSidebar';
 import { Playlist, Album } from './types/music';
 import {
   applyCustomizationToDom,
   loadPlayerCustomization,
 } from './services/player/playerCustomization';
+
+// Code-split secondary views and heavy modals for fast startup on mobile & desktop
+const SearchView = lazy(() =>
+  import('./components/views/SearchView').then((m) => ({ default: m.SearchView }))
+);
+const DiscoverView = lazy(() =>
+  import('./components/views/DiscoverView').then((m) => ({ default: m.DiscoverView }))
+);
+const SmartLibraryView = lazy(() =>
+  import('./components/views/SmartLibraryView').then((m) => ({ default: m.SmartLibraryView }))
+);
+const PlaylistsView = lazy(() =>
+  import('./components/views/PlaylistsView').then((m) => ({ default: m.PlaylistsView }))
+);
+const PlaylistDetailView = lazy(() =>
+  import('./components/views/PlaylistDetailView').then((m) => ({ default: m.PlaylistDetailView }))
+);
+const AlbumDetailView = lazy(() =>
+  import('./components/views/AlbumDetailView').then((m) => ({ default: m.AlbumDetailView }))
+);
+const DownloadsView = lazy(() =>
+  import('./components/views/DownloadsView').then((m) => ({ default: m.DownloadsView }))
+);
+const FavoritesView = lazy(() =>
+  import('./components/views/FavoritesView').then((m) => ({ default: m.FavoritesView }))
+);
+const HistoryView = lazy(() =>
+  import('./components/views/HistoryView').then((m) => ({ default: m.HistoryView }))
+);
+const ArtistDetailView = lazy(() =>
+  import('./components/views/ArtistDetailView').then((m) => ({ default: m.ArtistDetailView }))
+);
+const AnalyticsView = lazy(() =>
+  import('./components/views/AnalyticsView').then((m) => ({ default: m.AnalyticsView }))
+);
+const SettingsView = lazy(() =>
+  import('./components/views/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const LyricsModal = lazy(() =>
+  import('./components/player/LyricsModal').then((m) => ({ default: m.LyricsModal }))
+);
+const EqualizerModal = lazy(() =>
+  import('./components/player/EqualizerModal').then((m) => ({ default: m.EqualizerModal }))
+);
+const QueueDrawer = lazy(() =>
+  import('./components/player/QueueDrawer').then((m) => ({ default: m.QueueDrawer }))
+);
+
+function ViewRouteFallback() {
+  return (
+    <div className="space-y-4 animate-pulse py-4" aria-hidden="true">
+      <div className="h-8 w-48 rounded-xl bg-white/[0.06]" />
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        {Array.from({ length: 10 }).map((_, idx) => (
+          <div key={idx} className="aspect-square rounded-2xl bg-white/[0.04]" />
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function AppContent() {
   const [activeTab, setActiveTab] = useState<ActiveNavTab>('home');
@@ -130,9 +171,6 @@ function AppContent() {
     setSelectedAlbum(null);
     setActiveTab(tab);
     scrollMainTop();
-    window.dispatchEvent(
-      new CustomEvent('novamusic:user-choice', { detail: { choice: tab } })
-    );
   };
 
   const handleOpenSearchWithQuery = (query: string) => {
@@ -143,9 +181,6 @@ function AppContent() {
     setActiveTab('search');
     setSearchTrigger((prev) => ({ query, mode: 'standard', nonce: (prev?.nonce ?? 0) + 1 }));
     scrollMainTop();
-    window.dispatchEvent(
-      new CustomEvent('novamusic:user-choice', { detail: { choice: `search:${query}` } })
-    );
   };
 
   const handleAiSearchWithQuery = (query: string) => {
@@ -156,9 +191,6 @@ function AppContent() {
     setActiveTab('search');
     setSearchTrigger((prev) => ({ query, mode: 'ai', nonce: (prev?.nonce ?? 0) + 1 }));
     scrollMainTop();
-    window.dispatchEvent(
-      new CustomEvent('novamusic:user-choice', { detail: { choice: `ai-search:${query}` } })
-    );
   };
 
   const handleOpenArtist = (artistName: string) => {
@@ -183,12 +215,9 @@ function AppContent() {
   };
 
   return (
-    <div className="relative flex h-screen w-screen overflow-hidden bg-[var(--nm-bg-base)] text-[var(--nm-text-primary)] font-['Plus_Jakarta_Sans'] select-none transition-colors duration-200">
+    <div className="nm-app-shell relative flex h-screen h-[100dvh] w-full overflow-hidden bg-[var(--nm-bg-base)] text-[var(--nm-text-primary)] font-['Plus_Jakarta_Sans'] select-none transition-colors duration-200 pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
       {/* Ambient Animated Background */}
       <ParticleRainBackground />
-
-      {/* Animated Romantic Bottom-Right Vinyl & Floating Notes Accent */}
-      <RomanticCornerAccent />
 
       {/* Animated Futuristic Intro Loading Screen */}
       <LoadingScreen />
@@ -203,7 +232,7 @@ function AppContent() {
       </div>
 
       {/* Main Viewport Container */}
-      <div className="relative z-10 flex-1 flex flex-col h-full overflow-hidden">
+      <div className="relative z-10 flex-1 flex flex-col h-full min-w-0 overflow-hidden">
         <OfflineBanner />
 
         <Header
@@ -221,94 +250,95 @@ function AppContent() {
         />
 
         {/* Center Main Content & Right Panel Layout */}
-        <div className="flex-1 flex overflow-hidden">
+        <div className="flex-1 flex min-h-0 overflow-hidden">
           {/* Scrollable Page Body */}
-          <main ref={mainRef} className="flex-1 overflow-y-auto px-4 md:px-8 pt-5 pb-36 md:pb-28">
-            {selectedArtist ? (
-              <ArtistDetailView
-                artistName={selectedArtist}
-                onBack={() => setSelectedArtist(null)}
-                onOpenAlbum={handleOpenAlbum}
-              />
-            ) : selectedAlbum ? (
-              <AlbumDetailView
-                album={selectedAlbum}
-                onBack={() => setSelectedAlbum(null)}
-                onOpenArtist={handleOpenArtist}
-              />
-            ) : selectedPlaylist ? (
-              <PlaylistDetailView
-                playlist={selectedPlaylist}
-                onBack={() => setSelectedPlaylist(null)}
-                onOpenArtist={handleOpenArtist}
-              />
-            ) : (
-              <>
-                {activeTab === 'home' && (
-                  <HomeView
-                    onNavigate={handleNavigate}
-                    onOpenArtist={handleOpenArtist}
-                    onOpenAlbum={(albumTitle) => handleOpenSearchWithQuery(albumTitle)}
-                    onOpenPlaylist={handleOpenPlaylist}
-                  />
-                )}
+          <main
+            ref={mainRef}
+            className="nm-scroll-region flex-1 min-w-0 overflow-y-auto px-4 md:px-8 pt-5 pb-[calc(9.5rem+env(safe-area-inset-bottom))] md:pb-28"
+          >
+            <Suspense fallback={<ViewRouteFallback />}>
+              {selectedArtist ? (
+                <ArtistDetailView
+                  artistName={selectedArtist}
+                  onBack={() => setSelectedArtist(null)}
+                  onOpenAlbum={handleOpenAlbum}
+                />
+              ) : selectedAlbum ? (
+                <AlbumDetailView
+                  album={selectedAlbum}
+                  onBack={() => setSelectedAlbum(null)}
+                  onOpenArtist={handleOpenArtist}
+                />
+              ) : selectedPlaylist ? (
+                <PlaylistDetailView
+                  playlist={selectedPlaylist}
+                  onBack={() => setSelectedPlaylist(null)}
+                  onOpenArtist={handleOpenArtist}
+                />
+              ) : (
+                <>
+                  {activeTab === 'home' && (
+                    <HomeView
+                      onNavigate={handleNavigate}
+                      onOpenArtist={handleOpenArtist}
+                      onOpenAlbum={(albumTitle) => handleOpenSearchWithQuery(albumTitle)}
+                      onOpenPlaylist={handleOpenPlaylist}
+                    />
+                  )}
 
-                {activeTab === 'search' && (
-                  <SearchView
-                    initialQuery={searchQuery}
-                    searchTrigger={searchTrigger}
-                    onAiSearchingChange={setIsAiSearching}
-                    onOpenArtist={handleOpenArtist}
-                    onOpenAlbum={handleOpenAlbum}
-                    onQueryChange={(q) => setSearchQuery(q)}
-                  />
-                )}
+                  {activeTab === 'search' && (
+                    <SearchView
+                      initialQuery={searchQuery}
+                      searchTrigger={searchTrigger}
+                      onAiSearchingChange={setIsAiSearching}
+                      onOpenArtist={handleOpenArtist}
+                      onOpenAlbum={handleOpenAlbum}
+                      onQueryChange={(q) => setSearchQuery(q)}
+                    />
+                  )}
 
-                {activeTab === 'discover' && (
-                  <DiscoverView
-                    onSelectCategory={(query) => handleOpenSearchWithQuery(query)}
-                  />
-                )}
+                  {activeTab === 'discover' && (
+                    <DiscoverView
+                      onSelectCategory={(query) => handleOpenSearchWithQuery(query)}
+                    />
+                  )}
 
-                {activeTab === 'library' && (
-                  <SmartLibraryView />
-                )}
+                  {activeTab === 'library' && (
+                    <SmartLibraryView />
+                  )}
 
-                {activeTab === 'playlists' && (
-                  <PlaylistsView
-                    onOpenPlaylist={handleOpenPlaylist}
-                  />
-                )}
+                  {activeTab === 'playlists' && (
+                    <PlaylistsView
+                      onOpenPlaylist={handleOpenPlaylist}
+                    />
+                  )}
 
-                {activeTab === 'downloads' && (
-                  <DownloadsView />
-                )}
+                  {activeTab === 'downloads' && (
+                    <DownloadsView />
+                  )}
 
-                {activeTab === 'favorites' && (
-                  <FavoritesView
-                    onOpenArtist={handleOpenArtist}
-                  />
-                )}
+                  {activeTab === 'favorites' && (
+                    <FavoritesView
+                      onOpenArtist={handleOpenArtist}
+                    />
+                  )}
 
-                {activeTab === 'history' && (
-                  <HistoryView
-                    onOpenArtist={handleOpenArtist}
-                  />
-                )}
+                  {activeTab === 'history' && (
+                    <HistoryView
+                      onOpenArtist={handleOpenArtist}
+                    />
+                  )}
 
-                {activeTab === 'assistant' && (
-                  <AiAssistantView />
-                )}
+                  {activeTab === 'analytics' && (
+                    <AnalyticsView />
+                  )}
 
-                {activeTab === 'analytics' && (
-                  <AnalyticsView />
-                )}
-
-                {activeTab === 'settings' && (
-                  <SettingsView onNavigate={handleNavigate} />
-                )}
-              </>
-            )}
+                  {activeTab === 'settings' && (
+                    <SettingsView onNavigate={handleNavigate} />
+                  )}
+                </>
+              )}
+            </Suspense>
           </main>
 
           {/* Desktop Right Sidebar (Now Playing & Top Charts) */}
@@ -328,9 +358,21 @@ function AppContent() {
 
         {/* Global Modals: Full Player, Lyrics, Equalizer, and Queue */}
         <FullPlayerModal />
-        <LyricsModal />
-        <EqualizerModal />
-        <QueueDrawer />
+        {showLyricsModal && (
+          <Suspense fallback={null}>
+            <LyricsModal />
+          </Suspense>
+        )}
+        {showEqualizerModal && (
+          <Suspense fallback={null}>
+            <EqualizerModal />
+          </Suspense>
+        )}
+        {showQueueDrawer && (
+          <Suspense fallback={null}>
+            <QueueDrawer />
+          </Suspense>
+        )}
       </div>
     </div>
   );

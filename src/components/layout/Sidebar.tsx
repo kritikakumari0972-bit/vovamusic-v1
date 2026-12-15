@@ -14,7 +14,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   FolderKanban,
-  Bot,
   BarChart3,
 } from 'lucide-react';
 import { Playlist } from '../../types/music';
@@ -31,7 +30,6 @@ export type ActiveNavTab =
   | 'downloads'
   | 'favorites'
   | 'history'
-  | 'assistant'
   | 'analytics'
   | 'settings';
 
@@ -140,7 +138,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'favorites', label: 'Liked Songs', icon: Heart, count: favoritesCount },
     { id: 'playlists', label: 'Playlists', icon: ListMusic, count: playlists.length },
     { id: 'downloads', label: 'Downloads', icon: Download },
-    { id: 'assistant', label: 'Mix Studio', icon: Bot },
     { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   ];
 

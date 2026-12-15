@@ -25,11 +25,19 @@ const RAY_BASE_LENGTHS = Array.from({ length: RAY_COUNT }, (_, i) => {
 
 export const LoadingScreen: React.FC<LoadingScreenProps> = ({
   onComplete,
-  minDurationMs = 2800,
+  minDurationMs = 1150,
 }) => {
-  const skipSplash =
-    typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('autostart') === '1';
+  const skipSplash = (() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      if (new URLSearchParams(window.location.search).get('autostart') === '1') return true;
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return true;
+      if (window.sessionStorage?.getItem('novamusic_boot_seen') === '1') return true;
+    } catch {
+      return false;
+    }
+    return false;
+  })();
   const [fadingOut, setFadingOut] = useState(skipSplash);
   const [visible, setVisible] = useState(!skipSplash);
 
@@ -41,7 +49,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
 
   const stars = useMemo(
     () =>
-      Array.from({ length: 50 }, (_, i) => {
+      Array.from({ length: 36 }, (_, i) => {
         const s1 = Math.sin(i * 12.9898 + 78.233) * 43758.5453;
         const s2 = Math.sin(i * 93.9898 + 67.345) * 24634.6345;
         const s3 = Math.sin(i * 45.164 + 12.989) * 19283.4712;
@@ -62,7 +70,10 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
       onComplete?.();
       return;
     }
-    const durationSec = Math.max(1.2, minDurationMs / 1000);
+    try {
+      window.sessionStorage?.setItem('novamusic_boot_seen', '1');
+    } catch {}
+    const durationSec = Math.max(0.7, minDurationMs / 1000);
     const t0 = performance.now();
     let rafId = 0;
     let hideTimer: ReturnType<typeof setTimeout> | null = null;
@@ -75,7 +86,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
       hideTimer = setTimeout(() => {
         setVisible(false);
         if (onComplete) onComplete();
-      }, 450);
+      }, 320);
     };
 
     const frame = (now: number) => {
@@ -84,7 +95,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
       const progress = clamp(t / durationSec);
 
       if (stageRef.current) {
-        const fadeIn = clamp(t / 0.35);
+        const fadeIn = clamp(t / 0.28);
         stageRef.current.style.opacity = fadeIn.toFixed(3);
       }
 
@@ -118,7 +129,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
 
       if (sparkRef.current) {
         const s =
-          easeOutBack(clamp((t - 0.12) / (durationSec * 0.25))) *
+          easeOutBack(clamp((t - 0.08) / (durationSec * 0.25))) *
           (1 + 0.06 * beat * live);
         sparkRef.current.setAttribute(
           'transform',
@@ -142,14 +153,14 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
     };
 
     rafId = requestAnimationFrame(frame);
-    const safetyTimer = setTimeout(triggerFinish, Math.max(1200, minDurationMs) + 250);
+    const safetyTimer = setTimeout(triggerFinish, Math.max(750, minDurationMs) + 220);
 
     return () => {
       cancelAnimationFrame(rafId);
       clearTimeout(safetyTimer);
       if (hideTimer) clearTimeout(hideTimer);
     };
-  }, [minDurationMs, onComplete]);
+  }, [minDurationMs, onComplete, skipSplash]);
 
   if (!visible) return null;
 

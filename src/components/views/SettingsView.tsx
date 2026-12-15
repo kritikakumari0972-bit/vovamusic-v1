@@ -5,7 +5,6 @@ import {
   Trash2,
   Music2,
   Sparkles,
-  Bot,
   SlidersHorizontal,
   Waves,
   Palette,
@@ -93,12 +92,11 @@ const SETTINGS_SECTIONS = [
   { id: 'sec-metadata', label: '10. Metadata' },
   { id: 'sec-library', label: '11. Library' },
   { id: 'sec-smart-playlists', label: '12. Smart Playlists' },
-  { id: 'sec-ai-assistant', label: '13. Mix Studio' },
-  { id: 'sec-notifications', label: '14. Media Session' },
-  { id: 'sec-offline', label: '15. Offline & Storage' },
-  { id: 'sec-downloads', label: '16. Downloads' },
-  { id: 'sec-privacy', label: '17. Privacy & Export' },
-  { id: 'sec-performance', label: '18. Performance' },
+  { id: 'sec-notifications', label: '13. Media Session' },
+  { id: 'sec-offline', label: '14. Offline & Storage' },
+  { id: 'sec-downloads', label: '15. Downloads' },
+  { id: 'sec-privacy', label: '16. Privacy & Export' },
+  { id: 'sec-performance', label: '17. Performance' },
 ];
 
 export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
@@ -154,17 +152,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
       return saved === '160' ? '160' : '320';
     } catch {
       return '320';
-    }
-  });
-  const [companionEnabled, setCompanionEnabled] = useState<boolean>(() => {
-    try {
-      const saved =
-        typeof window !== 'undefined'
-          ? window.localStorage?.getItem('novamusic_companion_enabled')
-          : null;
-      return saved === 'true';
-    } catch {
-      return false;
     }
   });
   const [confirmReset, setConfirmReset] = useState(false);
@@ -309,15 +296,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
     } catch {}
   };
 
-  const handleToggleCompanion = () => {
-    const next = !companionEnabled;
-    setCompanionEnabled(next);
-    try {
-      window.localStorage?.setItem('novamusic_companion_enabled', String(next));
-    } catch {}
-    window.dispatchEvent(new CustomEvent('novamusic:companion-toggle', { detail: { enabled: next } }));
-  };
-
   const handleClearAllStorage = async () => {
     if (!confirmReset) {
       setConfirmReset(true);
@@ -398,7 +376,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
       <div className="space-y-1">
         <div className="flex items-center gap-2">
           <Settings className="w-6 h-6 text-violet-400" />
-          <h2 className="text-2xl font-extrabold text-white tracking-tight">Settings Center (18 Categories)</h2>
+          <h2 className="text-2xl font-extrabold text-white tracking-tight">Settings Center (17 Categories)</h2>
         </div>
         <p className="text-xs text-neutral-400">
           Complete configuration for appearance, audio engine, gestures, visualizers, intelligence, library &amp; privacy
@@ -427,16 +405,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
             <span>1. General &amp; PWA App Installation</span>
           </h3>
           <PWAInstallButton />
-        </div>
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <div className="text-xs font-semibold text-white flex items-center gap-1.5">
-              <Bot className="w-3.5 h-3.5 text-pink-400" />
-              <span>3D Corner Companion Character</span>
-            </div>
-            <p className="text-[11px] text-neutral-400">Animated bottom-right 3D cyber-idol character and speech bubbles</p>
-          </div>
-          <SwitchButton checked={companionEnabled} label="Toggle 3D Companion" onToggle={handleToggleCompanion} />
         </div>
         {isNativeMobile && (
           <div className="pt-2 border-t border-white/10 space-y-2">
@@ -1163,25 +1131,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
           )}
         </section>
 
-        <section id="sec-ai-assistant" className="p-5 rounded-3xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-2">
-          <h3 className="font-bold text-sm text-white flex items-center gap-2">
-            <Bot className="w-4 h-4 text-cyan-400" />
-            <span>13. Mix Studio</span>
-          </h3>
-          <p className="text-xs text-neutral-400">
-            Mood discovery, energy-curve playlists, and flow balancing across playable catalog tracks.
-          </p>
-          {onNavigate && (
-            <button type="button" onClick={() => onNavigate('assistant')} className="nm-btn-glass px-3 py-1.5 rounded-lg border border-white/10 text-xs font-bold text-cyan-300 cursor-pointer">
-              Open Mix Studio →
-            </button>
-          )}
-        </section>
-
         <section id="sec-notifications" className="p-5 rounded-3xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-2">
           <h3 className="font-bold text-sm text-white flex items-center gap-2">
             <Bell className="w-4 h-4 text-amber-400" />
-            <span>14. Notifications &amp; Hardware Media Session</span>
+            <span>13. Notifications &amp; Hardware Media Session</span>
           </h3>
           <p className="text-xs text-neutral-400">
             Navigator MediaSession lock-screen metadata, headset &amp; Bluetooth play/pause/next controls are active when audio plays.
@@ -1189,12 +1142,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
         </section>
       </div>
 
-      {/* 15 & 16 Offline & Downloads */}
+      {/* 14 & 15 Offline & Downloads */}
       <section id="sec-offline" className="p-5 rounded-3xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-bold text-sm text-white flex items-center gap-2">
             <HardDrive className="w-4 h-4 text-emerald-400" />
-            <span>15 &amp; 16. Offline Storage &amp; Smart Downloads</span>
+            <span>14 &amp; 15. Offline Storage &amp; Smart Downloads</span>
           </h3>
           <div className="flex items-center gap-2">
             {onNavigate && (
@@ -1237,13 +1190,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
         </div>
       </section>
 
-      {/* 17. Privacy & Export */}
+      {/* 16. Privacy & Export */}
       <section id="sec-privacy" className="p-5 rounded-3xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-bold text-sm text-white flex items-center gap-2">
               <Shield className="w-4 h-4 text-emerald-400" />
-              <span>17. Privacy &amp; Complete Data Export</span>
+              <span>16. Privacy &amp; Complete Data Export</span>
             </h3>
             <p className="text-xs text-neutral-400">
               All playlists, favorites, history, analytics &amp; customization live privately in your browser.
@@ -1270,11 +1223,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
         </div>
       </section>
 
-      {/* 18. Performance Profile */}
+      {/* 17. Performance Profile */}
       <section id="sec-performance" className="p-5 rounded-3xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-3">
         <h3 className="font-bold text-sm text-white flex items-center gap-2">
           <Gauge className="w-4 h-4 text-cyan-400" />
-          <span>18. Performance &amp; Battery Mode</span>
+          <span>17. Performance &amp; Battery Mode</span>
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           {(Object.keys(PERFORMANCE_PROFILES) as Array<Exclude<PerformanceProfileId, 'custom'>>).map(

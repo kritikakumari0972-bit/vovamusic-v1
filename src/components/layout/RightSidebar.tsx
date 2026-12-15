@@ -250,7 +250,7 @@ export const RightSidebar: React.FC = () => {
     : undefined;
 
   return (
-    <aside className="hidden xl:flex flex-col w-[340px] shrink-0 h-full bg-[var(--nm-surface-right-sidebar)] border-l border-[var(--nm-border)] p-4 xl:pb-24 space-y-4 select-none overflow-y-auto transition-colors duration-200">
+    <aside className="nm-scroll-region hidden xl:flex flex-col w-[340px] shrink-0 h-full bg-[var(--nm-surface-right-sidebar)] border-l border-[var(--nm-border)] p-4 xl:pb-24 space-y-4 select-none overflow-y-auto transition-colors duration-200">
       {/* 1. Now Playing Card */}
       <div
         data-testid="sidebar-now-playing-card"
@@ -317,6 +317,7 @@ export const RightSidebar: React.FC = () => {
               src={nowPlayingCover}
               alt={currentTrack?.title || 'Now Playing'}
               referrerPolicy="no-referrer"
+              decoding="async"
               onError={() => setNowPlayingImgError(true)}
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
             />
@@ -482,7 +483,7 @@ export const RightSidebar: React.FC = () => {
         </div>
 
         {/* Ranked List */}
-        <div className="space-y-1.5 overflow-y-auto flex-1 pr-1">
+        <div className="nm-scroll-region space-y-1.5 overflow-y-auto flex-1 pr-1">
           {chartsLoading && visibleChartList.length === 0 ? (
             <div className="space-y-2 py-2">
               {Array.from({ length: 6 }).map((_, idx) => (
@@ -552,6 +553,8 @@ export const RightSidebar: React.FC = () => {
                         src={artworkSrc}
                         alt={primaryLabel}
                         referrerPolicy="no-referrer"
+                        loading="lazy"
+                        decoding="async"
                         className={`w-10 h-10 object-cover border border-white/10 ${
                           activeTab === 'artists' ? 'rounded-full' : 'rounded-lg'
                         }`}

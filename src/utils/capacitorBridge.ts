@@ -49,7 +49,7 @@ export function initCapacitorNativeBridge(onAndroidBack: () => boolean): () => v
   };
   window.addEventListener(COLOR_PLATE_EVENT, handlePlateChange);
 
-  const listenerPromise = CapApp.addListener('backButton', ({ canGoBack }) => {
+  const backListenerPromise = CapApp.addListener('backButton', ({ canGoBack }) => {
     const handled = onAndroidBack();
     if (handled) return;
     if (canGoBack) {
@@ -61,8 +61,15 @@ export function initCapacitorNativeBridge(onAndroidBack: () => boolean): () => v
     }
   });
 
+  const stateListenerPromise = CapApp.addListener('appStateChange', ({ isActive }) => {
+    if (!isActive) {
+      window.dispatchEvent(new CustomEvent('novamusic:flush-session'));
+    }
+  });
+
   return () => {
     window.removeEventListener(COLOR_PLATE_EVENT, handlePlateChange);
-    listenerPromise.then((handle) => handle.remove()).catch(() => {});
+    backListenerPromise.then((handle) => handle.remove()).catch(() => {});
+    stateListenerPromise.then((handle) => handle.remove()).catch(() => {});
   };
 }

@@ -416,8 +416,12 @@ export const Header: React.FC<HeaderProps> = ({
     executeOneClickFinder(searchValue);
   };
 
+  const isApplePlatform =
+    typeof navigator !== 'undefined' &&
+    /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent || '');
+
   return (
-    <header className="sticky top-0 z-30 h-16 bg-[var(--nm-surface-header)] border-b border-[var(--nm-border)] px-3 sm:px-6 md:px-8 flex items-center justify-center select-none transition-colors duration-200">
+    <header className="sticky top-0 z-30 min-h-[4rem] h-[calc(4rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] bg-[var(--nm-surface-header)] border-b border-[var(--nm-border)] px-3 sm:px-6 md:px-8 flex items-center justify-center select-none transition-colors duration-200">
       {/* Normal One-Click Song Finder Bar */}
       <div ref={containerRef} className="w-full max-w-2xl relative">
         <form
@@ -505,7 +509,7 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
 
           <div className="hidden lg:flex items-center gap-1 mr-1.5 px-2 py-0.5 rounded-md bg-white/5 border border-white/10 text-[10px] text-neutral-400 font-mono shrink-0">
-            <span>Ctrl</span>
+            <span>{isApplePlatform ? '⌘' : 'Ctrl'}</span>
             <span>K</span>
           </div>
 

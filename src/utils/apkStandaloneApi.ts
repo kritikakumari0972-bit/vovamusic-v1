@@ -1839,45 +1839,6 @@ export async function handleApkStandaloneApi(
     });
   }
 
-  if (pathname === '/api/ai/playlist-generate') {
-    const body = await parseJsonBody(init);
-    const prompt = String(body?.prompt || 'chill hits').trim();
-    const targetCount = Math.min(30, Math.max(6, Number(body?.targetCount || 15)));
-    const searchRes = await handleComprehensiveSearch(prompt);
-    const tracks: Track[] = (searchRes.tracks || []).slice(0, targetCount);
-    return jsonResponse({
-      success: true,
-      title: `${prompt} Mix`,
-      description: `Curated mix tailored for "${prompt}"`,
-      provider: 'Catalog Flow Engine',
-      tracks,
-    });
-  }
-
-  if (pathname === '/api/ai/assistant') {
-    const body = await parseJsonBody(init);
-    const prompt = String(body?.prompt || '').trim();
-    if (!prompt) return jsonResponse({ success: false, error: 'Prompt required' }, 400);
-    const searchRes = await handleComprehensiveSearch(prompt);
-    return jsonResponse({
-      success: true,
-      summary:
-        searchRes.tracks?.length > 0
-          ? `Found ${searchRes.tracks.length} tracks matching "${prompt}".`
-          : `No direct catalog matches for "${prompt}".`,
-      provider: 'NovaMusic Standalone Engine',
-      tracks: (searchRes.tracks || []).slice(0, 12),
-    });
-  }
-
-  if (pathname === '/api/ai/companion-react') {
-    return jsonResponse({
-      success: true,
-      line: 'Vibing with the rhythm.',
-      mood: 'chill',
-    });
-  }
-
   if (pathname === '/api/artwork/proxy') {
     const targetUrl = params.get('url') || '';
     if (!/^https?:\/\//i.test(targetUrl)) {

@@ -535,7 +535,7 @@ export const FullPlayerModal: React.FC = () => {
       )}
 
       {/* Interactive Scrollable Foreground Content */}
-      <div className="relative z-10 flex flex-col justify-between w-full h-full p-4 sm:p-6 md:p-8 overflow-y-auto">
+      <div className="nm-scroll-region relative z-10 flex flex-col justify-between w-full h-full pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1.25rem+env(safe-area-inset-bottom))] pl-[calc(1rem+env(safe-area-inset-left))] pr-[calc(1rem+env(safe-area-inset-right))] sm:p-6 md:p-8 overflow-y-auto overscroll-contain">
       {/* Balanced Top Header */}
       <div className="grid grid-cols-[auto_1fr_auto] sm:grid-cols-[1fr_auto_1fr] items-center gap-2 w-full max-w-6xl mx-auto">
         <div className="flex items-center justify-self-start">
