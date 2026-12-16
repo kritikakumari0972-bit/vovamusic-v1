@@ -465,19 +465,30 @@ export const HomeView: React.FC<HomeViewProps> = ({
   }, [applyFeedPayload]);
 
   const mergeUniqueAppend = (existing: Track[], incoming: Track[]): Track[] => {
+    const normalizeArtKey = (tr: Track): string => {
+      const u = String(tr.highResArtworkUrl || tr.artworkUrl || '').trim();
+      if (!u) return '';
+      const dz = u.match(/\/images\/cover\/([a-z0-9]+)\//i);
+      if (dz?.[1]) return `dzcover:${dz[1].toLowerCase()}`;
+      return u.split('?')[0].replace(/-\d+x\d+\./, '.').replace(/\/\d+x\d+bb/, '/artwork').toLowerCase();
+    };
+    const coreKey = (tr: Track): string =>
+      MatchingEngine.extractCoreTitle(tr.title)
+        .replace(/\b(?:piano|special|arabic|punjabi|bengali|bhojpuri|tamil|telugu|ambient|chipmunks?|hardstyle|hypertechno|version)\b/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+
     const seenIds = new Set(existing.map((t) => t.id));
-    const seenKeys = new Set(
-      existing.map(
-        (t) =>
-          `${MatchingEngine.extractCoreTitle(t.title)}:::${MatchingEngine.extractPrimaryArtist(t.artist)}`
-      )
-    );
+    const seenKeys = new Set(existing.map((t) => coreKey(t)).filter(Boolean));
+    const seenArt = new Set(existing.map((t) => normalizeArtKey(t)).filter(Boolean));
     const additions: Track[] = [];
     for (const item of incoming) {
-      const tk = `${MatchingEngine.extractCoreTitle(item.title)}:::${MatchingEngine.extractPrimaryArtist(item.artist)}`;
-      if (seenIds.has(item.id) || (tk !== ':::' && seenKeys.has(tk))) continue;
+      const tk = coreKey(item);
+      const ak = normalizeArtKey(item);
+      if (seenIds.has(item.id) || (tk && seenKeys.has(tk)) || (ak && seenArt.has(ak))) continue;
       seenIds.add(item.id);
-      seenKeys.add(tk);
+      if (tk) seenKeys.add(tk);
+      if (ak) seenArt.add(ak);
       additions.push(item);
     }
     return [...existing, ...additions];

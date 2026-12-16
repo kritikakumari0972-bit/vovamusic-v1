@@ -77,6 +77,8 @@ function filterCleanSaavnItems(items: any[], queryContext = ''): Track[] {
   const junkWords = [
     'nightcore',
     'techno',
+    'hypertechno',
+    'hardstyle',
     'sped up',
     'speed up',
     'karaoke',
@@ -88,14 +90,33 @@ function filterCleanSaavnItems(items: any[], queryContext = ''): Track[] {
     'lo-fi',
     '8d',
     'cover',
+    'chipmunk',
+    'piano special',
+    'piano house',
+    'chill house',
+    'ambient version',
+    'on vacation version',
+    'low fidelity',
+    'dnb flip',
+    'a cappella',
+    'a capella',
+    'reggae version',
+    'unreleased',
+    'unrealesed',
+    'zzang',
+    'ameritz',
+    'pianoflood',
+    'emeraldwave',
+    'glowave',
+    'hardaf',
   ];
   return items
     .filter((item) => {
       if (!item || !item.id || !item.title) return false;
       const dur = parseInt(item.more_info?.duration || item.duration || '210', 10);
       if (Number.isFinite(dur) && dur > 0 && dur < 65) return false;
-      const tLower = String(item.title).toLowerCase();
-      return !junkWords.some((j) => !qLower.includes(j) && tLower.includes(j));
+      const metaCombined = `${item.title || ''} ${item.subtitle || ''} ${item.more_info?.album || ''} ${item.more_info?.label || ''}`.toLowerCase();
+      return !junkWords.some((j) => !qLower.includes(j) && metaCombined.includes(j));
     })
     .map((item) => SaavnAdapter.mapSaavnItem(item));
 }
@@ -307,6 +328,52 @@ export function extractDirectCdnFromStreamPath(rawStreamUrl?: string): string {
   return '';
 }
 
+const STANDALONE_ARTIST_STOP_WORDS = new Set([
+  'the', 'and', 'with', 'feat', 'for', 'new', 'old', 'big', 'lil',
+  'mr', 'ms', 'mrs', 'dr', 'dj', 'mc', 'sir', 'king', 'queen',
+  'official', 'music', 'records', 'artist', 'unknown', 'ft',
+]);
+
+function significantArtistWords(normArtist: string): string[] {
+  const raw = normArtist.split(/\s+/).filter((w) => w.length >= 2);
+  const filtered = raw.filter((w) => !STANDALONE_ARTIST_STOP_WORDS.has(w));
+  return filtered.length > 0 ? filtered : raw;
+}
+
+function isStandaloneMatchedTrack(cand: Track, reqTitle: string, reqArtist: string): boolean {
+  const isOriginal = !/\b(cover|remix|slowed|reverb|lofi|lo-fi|nightcore|sped up|karaoke|instrumental|chipmunk|hardstyle|live|acoustic)\b/i.test(reqTitle);
+  const metaLower = `${cand.title} ${cand.artist} ${cand.album || ''}`.toLowerCase();
+  if (MatchingEngine.isFakeCompilationOrBootleg(cand.title, cand.artist, cand.album, reqTitle)) {
+    return false;
+  }
+  if (
+    isOriginal &&
+    /\b(cover|remix|remake|karaoke|instrumental|tribute|slowed|reverb|nightcore|sped up|lofi|lo-fi|low fidelity|dnb flip|mashup|chipmunks?|hardstyle|hypertechno|piano special|piano house|chill house|ambient version|on vacation version|a\s*capp?ella|acapp?ella|reggae|reggaeton|bossa|salsa|unreale?a?sed|leaked?|demo|version\s+by|1 hour|loop)\b/i.test(
+      metaLower
+    )
+  ) {
+    return false;
+  }
+  const reqNormT = MatchingEngine.extractCoreTitle(reqTitle);
+  const candNormT = MatchingEngine.extractCoreTitle(cand.title);
+  if (!reqNormT || !candNormT) return false;
+  const reqWords = reqNormT.split(/\s+/).filter((w) => w.length >= 2);
+  if (reqWords.length === 1) {
+    if (candNormT !== reqNormT) return false;
+  } else if (!reqWords.every((w) => candNormT.includes(w))) {
+    return false;
+  }
+  const reqNormA = MatchingEngine.normalize(MatchingEngine.extractPrimaryArtist(reqArtist));
+  const candNormA = MatchingEngine.normalize(`${cand.artist} ${cand.title}`);
+  if (reqNormA && !/unknown|various|artist/i.test(reqNormA)) {
+    const aWords = significantArtistWords(reqNormA);
+    if (aWords.length > 0 && !aWords.some((w) => new RegExp(`(?:^|\\s)${w}(?:\\s|$)`).test(candNormA))) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Resolves a playable full-length HTTPS CDN audio URL directly from JioSaavn or Audius
  * inside the Android APK without needing any remote proxy server.
@@ -320,7 +387,9 @@ export async function resolveDirectAudioUrlStandalone(params: {
   const embedded = extractDirectCdnFromStreamPath(params.directUrl);
   if (embedded) return embedded;
 
-  const saavnId = String(params.saavnId || '').replace(/^saavn-/, '').trim();
+  const title = cleanQueryText(params.title || '');
+  const artist = cleanQueryText(params.artist || '');
+  const saavnId = String(params.saavnId || '').replace(/^saavn-(?:home-|more-)?/, '').trim();
   if (saavnId) {
     try {
       const detailUrl = `${SAAVN_BASE}?__call=song.getDetails&pids=${encodeURIComponent(
@@ -332,61 +401,76 @@ export async function resolveDirectAudioUrlStandalone(params: {
         : detail?.[saavnId] || detail?.songs?.[saavnId];
       if (songObj) {
         const mapped = SaavnAdapter.mapSaavnItem(songObj);
-        const direct = extractDirectCdnFromStreamPath(mapped.availableSources?.[0]?.streamUrl);
-        if (direct) return direct;
+        if (!title || isStandaloneMatchedTrack(mapped, title, artist)) {
+          const direct = extractDirectCdnFromStreamPath(mapped.availableSources?.[0]?.streamUrl);
+          if (direct) return direct;
+        }
       }
     } catch {}
   }
 
-  const title = cleanQueryText(params.title || '');
-  const artist = cleanQueryText(params.artist || '');
   const searchQuery = [title, artist].filter(Boolean).join(' ').trim();
   if (!searchQuery) return '';
 
-  // 1. Search JioSaavn (320kbps full master AAC/MP4)
+  // 1. Search JioSaavn (320kbps full master AAC/MP4) with strict title + artist verification
   try {
-    const candidates = await querySaavnSongs(searchQuery, 10, 1);
+    const candidates = await querySaavnSongs(searchQuery, 12, 1);
     if (candidates.length === 0 && title) {
-      const byTitle = await querySaavnSongs(title, 10, 1);
+      const byTitle = await querySaavnSongs(title, 12, 1);
       candidates.push(...byTitle);
     }
     const normTitle = MatchingEngine.extractCoreTitle(title || searchQuery);
-    const normArtist = MatchingEngine.normalize(artist);
+    const normArtist = MatchingEngine.normalize(MatchingEngine.extractPrimaryArtist(artist));
+    const sigArtistWords = significantArtistWords(normArtist);
 
-    const ranked = [...candidates].sort((a, b) => {
-      const score = (t: Track) => {
+    const ranked = candidates
+      .filter((c) => isStandaloneMatchedTrack(c, title || searchQuery, artist))
+      .map((t) => {
         let s = 0;
         const ct = MatchingEngine.extractCoreTitle(t.title);
         const na = MatchingEngine.normalize(t.artist);
-        if (normTitle && ct === normTitle) s += 80;
-        else if (normTitle && (ct.includes(normTitle) || normTitle.includes(ct))) s += 45;
-        if (normArtist && na && (na.includes(normArtist) || normArtist.includes(na))) s += 40;
+        if (normTitle && ct === normTitle) s += 90;
+        else if (normTitle && (ct.includes(normTitle) || normTitle.includes(ct))) s += 55;
+        if (sigArtistWords.length > 0 && sigArtistWords.some((w) => new RegExp(`(?:^|\\s)${w}(?:\\s|$)`).test(na))) {
+          s += 60;
+        } else if (!normArtist) {
+          s += 40;
+        }
+        if ((t.playCount || 0) >= 5000) s += 20;
+        else if ((t.playCount || 0) > 0 && (t.playCount || 0) < 500) s -= 80;
         if (extractDirectCdnFromStreamPath(t.availableSources?.[0]?.streamUrl)) s += 20;
-        return s;
-      };
-      return score(b) - score(a);
-    });
+        return { t, s };
+      })
+      .filter((x) => x.s >= 110)
+      .sort((a, b) => b.s - a.s);
 
     for (const c of ranked) {
-      const direct = extractDirectCdnFromStreamPath(c.availableSources?.[0]?.streamUrl);
+      const direct = extractDirectCdnFromStreamPath(c.t.availableSources?.[0]?.streamUrl);
       if (direct) return direct;
     }
   } catch {}
 
-  // 2. Fallback to Audius full open stream
+  // 2. Fallback to Audius full open stream (strictly matched, never blind tracks[0])
   try {
-    const audiusTracks = await queryAudiusSongs(searchQuery, 6);
-    if (audiusTracks[0]?.availableSources?.[0]?.streamUrl) {
-      return audiusTracks[0].availableSources[0].streamUrl;
+    const audiusTracks = await queryAudiusSongs(searchQuery, 8);
+    const matchedAudius = audiusTracks.find(
+      (t) =>
+        isStandaloneMatchedTrack(t, title || searchQuery, artist) &&
+        (!t.durationSeconds || t.durationSeconds <= 420) &&
+        t.availableSources?.[0]?.streamUrl
+    );
+    if (matchedAudius?.availableSources?.[0]?.streamUrl) {
+      return matchedAudius.availableSources[0].streamUrl;
     }
   } catch {}
 
-  // 3. Fallback to iTunes/Deezer preview if full catalog unavailable
+  // 3. Fallback to iTunes/Deezer preview ONLY if strictly verified against title + artist
   try {
-    const dzTracks = await queryDeezerSongs(searchQuery, 5);
-    const preview = dzTracks
-      .flatMap((t) => t.availableSources)
-      .find((s) => /^https?:\/\//i.test(s.streamUrl || '') && !s.streamUrl?.includes('/api/'));
+    const dzTracks = await queryDeezerSongs(searchQuery, 8);
+    const matchedDz = dzTracks.find((t) => isStandaloneMatchedTrack(t, title || searchQuery, artist));
+    const preview = matchedDz?.availableSources?.find(
+      (s) => /^https?:\/\//i.test(s.streamUrl || '') && !s.streamUrl?.includes('/api/')
+    );
     if (preview?.streamUrl) return preview.streamUrl;
   } catch {}
 
@@ -394,40 +478,86 @@ export async function resolveDirectAudioUrlStandalone(params: {
 }
 
 const CATEGORY_QUERY_MAP: Record<string, string[]> = {
-  trending: ['hindi top hits 2025', 'top global pop hits', 'arijit singh'],
-  bollywood: ['bollywood hits', 'arijit singh shreya ghoshal', 'hindi romantic'],
+  trending: ['arijit singh', 'the weeknd', 'diljit dosanjh', 'sabrina carpenter'],
+  bollywood: ['arijit singh', 'pritam', 'vishal mishra', 'jubin nautiyal', 'sachin jigar'],
   '90s_bollywood': ['kumar sanu alka yagnik 90s hits', 'udit narayan 90s bollywood', 'kishore kumar lata mangeshkar evergreen'],
   '90s_english': ['backstreet boys westlife 90s', 'bryan adams roxette classic', 'whitney houston celine dion'],
   sufi: ['nusrat fateh ali khan sufi', 'rahat fateh ali khan', 'jagjit singh ghazals'],
-  punjabi: ['punjabi hits', 'diljit dosanjh karan aujla', 'ap dhillon'],
-  haryanvi: ['haryanvi songs', 'sumit goswami gulzaar chhaniwala', 'renuka panwar'],
-  devotional: ['hanuman chalisa bhajan', 'krishna bhajan arijit', 'shiva tandav stotram'],
-  regional: ['tamil telugu hit songs', 'anirudh ravichander', 'south indian hits'],
-  global: ['the weeknd taylor swift', 'billie eilish dua lipa', 'sabrina carpenter bruno mars'],
-  pop: ['sabrina carpenter espresso', 'dua lipa pop hits', 'ed sheeran perfect'],
-  phonk: ['phonk drift', 'brazilian phonk', 'metamorphosis phonk'],
-  romantic: ['tum hi ho kesariya', 'romantic love songs hindi', 'perfect ed sheeran'],
-  relax: ['lofi chill acoustic', 'anuv jain', 'prateek kuhad'],
-  sad: ['sad hindi songs arijit singh', 'someone you loved', 'channa mereya'],
-  motivational: ['kar har maidaan fateh', 'believer imagine dragons', 'zinda bhaag milkha'],
-  rock: ['imagine dragons rock', 'linkin park', 'coldplay'],
-  electronic: ['alan walker marshmello', 'david guetta calvin harris', 'martin garrix'],
+  punjabi: ['diljit dosanjh', 'karan aujla', 'ap dhillon', 'shubh'],
+  haryanvi: ['dhanda nyoliwala', 'masoom sharma', 'sumit goswami', 'renuka panwar'],
+  devotional: ['hanuman chalisa gulshan kumar', 'krishna bhajan jaya kishori', 'hansraj raghuwanshi', 'anuradha paudwal aarti'],
+  regional: ['anirudh ravichander', 'a r rahman tamil', 'sid sriram telugu', 'devi sri prasad telugu'],
+  global: ['the weeknd', 'taylor swift', 'billie eilish', 'dua lipa'],
+  pop: ['sabrina carpenter', 'dua lipa', 'ed sheeran', 'bruno mars'],
+  phonk: ['dvrst', 'kordhell', 'hensonn', 'interworld'],
+  romantic: ['arijit singh love', 'ed sheeran', 'darshan raval', 'charlie puth'],
+  relax: ['prateek kuhad', 'anuv jain', 'lauv', 'khalid'],
+  sad: ['arijit singh', 'b praak', 'lewis capaldi', 'adele'],
+  motivational: ['kar har maidaan fateh', 'imagine dragons', 'eminem', 'zinda bhaag milkha'],
+  rock: ['imagine dragons', 'linkin park', 'coldplay', 'onerepublic'],
+  electronic: ['alan walker', 'marshmello', 'martin garrix', 'david guetta'],
 };
 
 async function fetchCategoryTracks(categoryKey: string, limit = 12, page = 1): Promise<Track[]> {
-  const queries = CATEGORY_QUERY_MAP[categoryKey] || [categoryKey || 'top hits'];
-  const q = queries[(page - 1) % queries.length];
-  const [saavnRes, deezerRes] = await Promise.allSettled([
-    querySaavnSongs(q, limit, page),
-    categoryKey === 'global' || categoryKey === 'pop' || categoryKey === 'rock' || categoryKey === 'electronic' || categoryKey === 'phonk'
-      ? queryDeezerSongs(q, Math.min(limit, 10))
-      : Promise.resolve([]),
-  ]);
+  const pool = CATEGORY_QUERY_MAP[categoryKey] || [categoryKey || 'top hits'];
+  const selectedQueries: string[] = [];
+  for (let i = 0; i < Math.min(3, pool.length); i++) {
+    selectedQueries.push(pool[(page - 1 + i) % pool.length]);
+  }
+  const useDeezer =
+    categoryKey === 'global' ||
+    categoryKey === 'pop' ||
+    categoryKey === 'rock' ||
+    categoryKey === 'electronic' ||
+    categoryKey === 'phonk';
+
+  const batches = await Promise.allSettled(
+    selectedQueries.flatMap((q) => [
+      querySaavnSongs(q, Math.max(8, Math.ceil(limit / 2)), 1),
+      useDeezer ? queryDeezerSongs(q, 8) : Promise.resolve([]),
+    ])
+  );
 
   const combined: Track[] = [];
-  if (saavnRes.status === 'fulfilled') combined.push(...saavnRes.value);
-  if (deezerRes.status === 'fulfilled') combined.push(...deezerRes.value);
-  return MatchingEngine.deduplicateAndMerge(combined).slice(0, limit);
+  for (const b of batches) {
+    if (b.status === 'fulfilled' && Array.isArray(b.value)) {
+      combined.push(...b.value);
+    }
+  }
+
+  const deduped = MatchingEngine.deduplicateAndMerge(combined);
+  const selected: Track[] = [];
+  const seenArtworks = new Set<string>();
+  const seenTitles = new Set<string>();
+  const artistCounts = new Map<string, number>();
+
+  for (const t of deduped) {
+    if (selected.length >= limit) break;
+    if (
+      MatchingEngine.isJunkTrack(t.title, t.artist, categoryKey, t.album) ||
+      MatchingEngine.isFakeCompilationOrBootleg(t.title, t.artist, t.album, categoryKey) ||
+      isPlaylistOrCompilationAlbum(t.album, t.artist, t.title, categoryKey)
+    ) {
+      continue;
+    }
+    const rawArt = String(t.highResArtworkUrl || t.artworkUrl || '').trim();
+    if (!rawArt) continue;
+    const dzMatch = rawArt.match(/\/images\/cover\/([a-z0-9]+)\//i);
+    const artKey = dzMatch?.[1]
+      ? `dzcover:${dzMatch[1].toLowerCase()}`
+      : rawArt.split('?')[0].replace(/-\d+x\d+\./, '.').replace(/\/\d+x\d+bb/, '/artwork').toLowerCase();
+    const titleKey = MatchingEngine.extractCoreTitle(t.title)
+      .replace(/\b(?:piano|special|arabic|punjabi|bengali|bhojpuri|tamil|telugu|ambient|chipmunks?|hardstyle|hypertechno|version)\b/gi, '')
+      .trim();
+    const artistKey = MatchingEngine.extractPrimaryArtist(t.artist);
+    if ((titleKey && seenTitles.has(titleKey)) || seenArtworks.has(artKey)) continue;
+    if (artistKey && (artistCounts.get(artistKey) || 0) >= 2) continue;
+    if (titleKey) seenTitles.add(titleKey);
+    seenArtworks.add(artKey);
+    if (artistKey) artistCounts.set(artistKey, (artistCounts.get(artistKey) || 0) + 1);
+    selected.push(t);
+  }
+  return selected;
 }
 
 async function resolveArtistPortrait(name: string): Promise<{ imageUrl: string; fanCount?: number }> {

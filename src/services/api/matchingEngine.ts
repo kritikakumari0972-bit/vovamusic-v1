@@ -264,7 +264,7 @@ export class MatchingEngine {
     }
 
     if (
-      /\b(vocals only|vocal only|acapella|a capella|inspired by|reimagined|recreated|synthwave|chiptune|8[- ]?bit|music box|rock am ring|live from apple music|apple\s+music\s+live:?|t[\s-]*series\s+acoustics|the\s+unwind\s+mix|unwind\s+mix|covers?\s+at\s+work|soft\s+bollywood\s+covers?|melodies\s+of\b|moments\s+with\b|bollywood\s+revisited|revisited\s+vol|unplugged cover|nu rock city|unofficial music video|unofficial video|unofficial audio|sound-?alike|phonk)\b/i.test(
+      /\b(vocals only|vocal only|acapp?ella|a\s*capp?ella|inspired by|reimagined|recreated|synthwave|chiptune|8[- ]?bit|music box|rock am ring|live from apple music|apple\s+music\s+live:?|t[\s-]*series\s+acoustics|the\s+unwind\s+mix|unwind\s+mix|covers?\s+at\s+work|soft\s+bollywood\s+covers?|melodies\s+of\b|moments\s+with\b|bollywood\s+revisited|revisited\s+vol|unplugged cover|nu rock city|unofficial music video|unofficial video|unofficial audio|sound-?alike|phonk|piano\s+(?:special|version|cover)|piano\s+house|chill\s+house|hypertechno|hardstyle|ambient\s+version|on\s+vacation\s+version|arabic\s+version|reggae\s+version|reggaeton\s+version|unreale?a?sed|version\s+by|chipmunks?|low\s+fidelity|dnb\s+flip)\b|\(\s*[^)]*\bflip\b[^)]*\)/i.test(
         combined
       ) &&
       !isExplicitCrossoverOrEditQuery(q)
@@ -273,7 +273,7 @@ export class MatchingEngine {
     }
 
     if (
-      /\b(hits\s*-\s*hindi|pop\s*hits\s*20\d{2}|top\s*hits\s*20\d{2}|non[\s-]?stop\s*(?:hits|party|jukebox)|best\s*of\s*bollywood\s*20\d{2}|all\s*time\s*hits\s*collection|wedding\s*sangeet\s*hits\s*20\d{2}|grand theft auto\s*(?:vi|6)|gtavi|young manhood|donatable organs|sad hours|game\s+day\s+rap|pura\s+poes[ií]a|rediscovered\s+gems|talented\s+[a-z]+|star\s+studded|dinner\s+with\s+the\s+parents|javeda\s+sufiaana|i[\s-]?popstar\s*:?\s*vol)\b/i.test(
+      /\b(hits\s*-\s*hindi|pop\s*hits\s*20\d{2}|top\s*hits\s*20\d{2}|non[\s-]?stop\s*(?:hits|party|jukebox)|best\s*of\s*bollywood\s*20\d{2}|all\s*time\s*hits\s*collection|wedding\s*sangeet\s*hits\s*20\d{2}|grand theft auto\s*(?:vi|6)|gtavi|young manhood|donatable organs|sad hours|game\s+day\s+rap|pura\s+poes[ií]a|rediscovered\s+gems|talented\s+[a-z]+|star\s+studded|dinner\s+with\s+the\s+parents|javeda\s+sufiaana|i[\s-]*popstar\s*:?\s*vol|(?:winter|summer|autumn|spring)\s+diaries|ninetys\s+love|love\s+ballads\s+collection|one\s+love\s+one\s+life|the\s+ultimate\s*[-–]\s*[a-z]+|pyaar\s+ka\s+jaadu|happy\s+vibes|battle\s+of\s+bands|low\s+fidelity|dnb\s+flip)\b/i.test(
         al
       ) ||
       /\b(grand theft auto\s*(?:vi|6)|gtavi)\b/i.test(combined)
@@ -281,7 +281,7 @@ export class MatchingEngine {
       return true;
     }
 
-    if (/\b(jenny clifford|ragged insomnia|midnight til morning|northern lights quintet|your anxiety buddy|dark vibes|sad vibes|lofi vibes|melody fall|revolutionary singer|goldplay)\b/i.test(combined)) {
+    if (/\b(jenny clifford|ragged insomnia|midnight til morning|northern lights quintet|your anxiety buddy|dark vibes|sad vibes|lofi vibes|melody fall|revolutionary singer|goldplay|zzang|ameritz|pianoflood|emeraldwave|glowave|melodyz\s+town|atlantic\s+notes|instrutalica|whoss\s+records|allude\s+collective|chartwave|vynx\s+dance|hardaf|lumina\s+lux|deep\s+wave|dhruv\s+gandhi)\b/i.test(combined)) {
       return true;
     }
 
@@ -349,24 +349,35 @@ export class MatchingEngine {
       return sameAlbum || durationClose || crossMention;
     }
 
+    const normAlbForMerge = (rawAlb?: string) =>
+      this.normalize(rawAlb || '')
+        .replace(/\b(?:original\s+motion\s+picture\s+soundtrack|motion\s+picture\s+soundtrack|soundtrack|ost|remastered|deluxe(?:\s+edition)?|single|ep|from)\b/gi, '')
+        .replace(/\b(?:feat|ft)\b.*$/i, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const albA = isPlaylistOrCompilationAlbum(a.album, a.artist, a.title) ? '' : normAlbForMerge(a.album);
+    const albB = isPlaylistOrCompilationAlbum(b.album, b.artist, b.title) ? '' : normAlbForMerge(b.album);
+    const albumsConflict =
+      Boolean(albA && albB && albA.length >= 3 && albB.length >= 3) &&
+      albA !== albB &&
+      !albA.includes(albB) &&
+      !albB.includes(albA);
+    const sameNonCompAlbum = Boolean(
+      albA && albB && albA.length >= 3 && albB.length >= 3 && (albA === albB || albA.includes(albB) || albB.includes(albA))
+    );
+
     const hasArtistOverlap = aTokens.some((tok) => bTokens.includes(tok));
     if (hasArtistOverlap) {
       const yrA = parseInt(String(a.releaseDate || '').slice(0, 4), 10) || 0;
       const yrB = parseInt(String(b.releaseDate || '').slice(0, 4), 10) || 0;
-      const albA = isPlaylistOrCompilationAlbum(a.album, a.artist, a.title)
-        ? ''
-        : this.normalize(a.album || '').replace(/\b(?:feat|ft)\b.*$/i, '').trim();
-      const albB = isPlaylistOrCompilationAlbum(b.album, b.artist, b.title)
-        ? ''
-        : this.normalize(b.album || '').replace(/\b(?:feat|ft)\b.*$/i, '').trim();
-      const albumsConflict =
-        Boolean(albA && albB && albA.length >= 3 && albB.length >= 3) &&
-        albA !== albB &&
-        !albA.includes(albB) &&
-        !albB.includes(albA);
       const firstArtA = this.extractPrimaryArtist(a.artist || '');
       const firstArtB = this.extractPrimaryArtist(b.artist || '');
       const samePrimaryArtist = Boolean(firstArtA && firstArtB && firstArtA === firstArtB);
+      const artistSubsetMatch =
+        aTokens.length > 0 &&
+        bTokens.length > 0 &&
+        (aTokens.every((tok) => bTokens.includes(tok)) || bTokens.every((tok) => aTokens.includes(tok)));
       const durDiff =
         a.durationSeconds && b.durationSeconds
           ? Math.abs((a.durationSeconds || 0) - (b.durationSeconds || 0))
@@ -377,7 +388,9 @@ export class MatchingEngine {
       const nearIdenticalHitPlays =
         maxPlays >= 500_000 && minPlays > 0 && Math.abs(maxPlays - minPlays) / maxPlays <= 0.05;
       const isRepackageOfSameMaster =
-        titleExact && samePrimaryArtist && (sameMasterDuration || nearIdenticalHitPlays || !albA || !albB);
+        titleExact &&
+        (samePrimaryArtist || (artistSubsetMatch && sameMasterDuration)) &&
+        (sameMasterDuration || nearIdenticalHitPlays || !albA || !albB);
 
       if (!isRepackageOfSameMaster && yrA > 1940 && yrB > 1940 && Math.abs(yrA - yrB) >= 2 && albumsConflict) {
         return false;
@@ -392,6 +405,25 @@ export class MatchingEngine {
       ) {
         return false;
       }
+      return true;
+    }
+
+    // Merge Indian/global composer-vs-singer credit splits when title & album or artwork match
+    const normArtUrl = (raw?: string) =>
+      String(raw || '')
+        .split('?')[0]
+        .replace(/-\d+x\d+\./, '.')
+        .replace(/\/\d+x\d+bb/, '/artwork')
+        .toLowerCase()
+        .trim();
+    const artA = normArtUrl(a.highResArtworkUrl || a.artworkUrl);
+    const artB = normArtUrl(b.highResArtworkUrl || b.artworkUrl);
+    const sameArtwork = Boolean(artA && artB && artA === artB);
+    const durDiffSplit =
+      a.durationSeconds && b.durationSeconds
+        ? Math.abs((a.durationSeconds || 0) - (b.durationSeconds || 0))
+        : 999;
+    if (titleExact && !albumsConflict && (sameNonCompAlbum || sameArtwork) && durDiffSplit <= 12) {
       return true;
     }
 

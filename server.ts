@@ -903,13 +903,13 @@ function streamMediaFile(filePath: string, req: Request, res: Response, contentT
 }
 
 const SERVER_COMPILATION_URL_SLUG_RE =
-  /(?:old[-_ ]?(?:is[-_ ]?)?gold|popular[-_ ]?hits?|most[-_ ]?(?:popular|liked|played)|top[-_ ]?(?:hits?|\d+|songs?|charts?|bollywood|punjabi|hindi|haryanvi)|best[-_ ]?(?:of|song)[-_ ]|greatest[-_ ]?hits?|all[-_ ]?time[-_ ]?(?:hits?|best|fav|classics?)|golden[-_ ]?(?:collection|hits?|era)|evergreen[-_ ]?(?:hits?|songs?|classics?)|super[-_ ]?hits?|chartbusters?|hits[-_ ]?of[-_ ]|hits[-_ ]?collection|(?:diamond|platinum|gold|silver|tour)[-_ ]?collection|the[-_ ][a-z]+[-_ ](?:[a-z]+[-_ ])?collection|collection[-_ ]?vol|rediscovered[-_ ]?gems|talented[-_ ][a-z]+|star[-_ ]?studded|game[-_ ]?day[-_ ]?rap|pura[-_ ]?poes|rap[-_ ]?anglo|dinner[-_ ]?with[-_ ]?the[-_ ]?parents|javeda[-_ ]?sufiaana|i[-_ ]?popstar|friendship[-_ ]?day[-_ ]?special|through[-_ ]?the[-_ ]?years|until[-_ ]?the[-_ ]?morning|chase[-_ ]?da[-_ ]?passion|pyaar[-_ ]?ki[-_ ]?kashti|soft[-_ ]?life|voice[-_ ]of[-_ ]|soulful[-_ ]?voice|shape[-_ ]of[-_ ]pop|lovestruck[-_ ]hindi[-_ ]20\d\d|artist[-_ ]spotlight|couple[-_ ]dance[-_ ]bollywood|hidden[-_ ]?gems|mehfil[-_ ]?e[-_ ]?sangeet|heartbeat[-_ ]?diaries|yaadon[-_ ]?ka[-_ ]?safar|endless[-_ ]?love[-_ ]?tracks?|konjam[-_ ]?paatu|gujju[-_ ]?dance|ram[-_ ]?aagman[-_ ]?special|bhajan[-_ ]?sangrah|bhajan[-_ ]?amrit|mangalwar[-_ ]?special|janmotsav[-_ ]?bhajans?|krishna[-_ ]?bhajan[-_ ]?by[-_ ]?legends|shree[-_ ]?krishna[-_ ]?bhajan|aashiqui[-_ ]?2[-_ ]?(?:bhojpuri|bengali|gujarati|marathi|odia|assamese)|fiesta[-_ ]?de[-_ ]?la[-_ ]?nieve|\d{1,2}[-_ ]?(?:am|pm)[-_ ]?mix|at[-_ ]?\d{1,2}[-_ ]?(?:am|pm)|soft[-_ ]?romance|jhoom[-_ ]?with|vibes[-_ ]?with|yaaron[-_ ]?ki[-_ ]?yaariyan|mijaaz[-_ ]?e[-_ ]?|horoscope[-_ ]?tunes|karwa[-_ ]?chauth[-_ ]?20\d\d|[-_ ]remixes[-_ ]|the[-_ ]?highlights|kids?[-_ ]?club|ritorno[-_ ]?al[-_ ]?futuro|in[-_ ]?the[-_ ]?words[-_ ]?of|my[-_ ]?serenity[-_ ]?song|monsoon[-_ ]?mood|cozy[-_ ]?fall[-_ ]?feels|rupture[-_ ]?amoureuse|hashtag[-_ ]?trending|hits[-_ ]?en[-_ ]?ingl|driving[-_ ]?on[-_ ]?a[-_ ]?sunny|vibes[-_ ]?for[-_ ]?late[-_ ]?night|pov[-_ ]?it'?s[-_ ]?20\d\d|with[-_ ]?love[-_ ]?[-_]|love[-_ ]?on[-_ ]?repeat|love[-_ ]?mode[-_ ]?on|heartbeats[-_ ]?bollywood|dil[-_ ]?se[-_ ]?dance|(?:ram[-_ ]?navami|janmashtami|shivratri|navratri|jayanti)[-_ ]?special[-_ ]?bhajans?|peaceful[-_ ]?mantras?|calm[-_ ]?devotional|playlist|jukebox|non[-_ ]?stop|nonstop|mixtape|anthology|various[-_ ]?artists?|essential[-_ ]|ultimate[-_ ]?(?:hits?|collection)|midnight[-_ ]?romance|mumbai[-_ ]?monsoon|monsoon[-_ ]?drive|romantic[-_ ]?(?:classics|hits|songs|khans?)|valentine[-_ ]?(?:special|spical)|melodies[-_ ]?of|moments[-_ ]?with|(?:many[-_ ]?)?moods[-_ ]?of|birthday[-_ ]?special|king[-_ ]?of[-_ ]?romance|revival[-_ ]?vol|unwind[-_ ]?mix|t[-_ ]?series[-_ ]?acoustics|covers[-_ ]?at[-_ ]?work|soft[-_ ]?bollywood[-_ ]?covers|sufi[-_ ]?version|apple[-_ ]?music[-_ ]?live|disc[-_ ]?\d+[-_ ]?live|live[-_ ]?from[-_ ]?(?:mexico|london|paris|tokyo|los[-_ ]?angeles|new[-_ ]?york|sydney)|sad[-_ ]?songs[-_ ]?for|sad[-_ ]?love|love[-_ ]?(?:songs|hits)|party[-_ ]?mix|motivational[-_ ]?hits|bhajan[-_ ]?collection|bhajans?[-_ ]?(?:and|&)[-_ ]?aartis?|traditional[-_ ]?bhajan|diwali[-_ ]?traditional|bollywood[-_ ]?anthems|film[-_ ]?songs|nightout[-_ ]?sounds|yrf[-_ ]?top|hindi[-_ ]?hit|saregama[-_ ]?carvaan|rewind[-_ ]?\d{2,4}|back[-_ ]?to[-_ ]?the[-_ ]?\d{2}s|90s[-_ ]?(?:hits?|gold|love|romantic|evergreen)|80s[-_ ]?(?:hits?|gold|love|romantic|evergreen))/i;
+  /(?:old[-_ ]?(?:is[-_ ]?)?gold|popular[-_ ]?hits?|most[-_ ]?(?:popular|liked|played)|top[-_ ]?(?:hits?|\d+|songs?|charts?|bollywood|punjabi|hindi|haryanvi)|best[-_ ]?(?:of|song)[-_ ]|greatest[-_ ]?hits?|all[-_ ]?time[-_ ]?(?:hits?|best|fav|classics?)|golden[-_ ]?(?:collection|hits?|era)|evergreen[-_ ]?(?:hits?|songs?|classics?)|super[-_ ]?hits?|chartbusters?|hits[-_ ]?of[-_ ]|hits[-_ ]?collection|(?:diamond|platinum|gold|silver|tour)[-_ ]?collection|the[-_ ]?(?:ultimate|best)[-_ ]|the[-_ ]?[a-z]+[-_ ](?:[a-z]+[-_ ])?collection|collection[-_ ]?vol|rediscovered[-_ ]?gems|talented[-_ ][a-z]+|star[-_ ]?studded|game[-_ ]?day[-_ ]?rap|pura[-_ ]?poes|rap[-_ ]?anglo|dinner[-_ ]?with[-_ ]?the[-_ ]?parents|javeda[-_ ]?sufiaana|i[-_ ]?popstar|friendship[-_ ]?day[-_ ]?special|through[-_ ]?the[-_ ]?years|until[-_ ]?the[-_ ]?morning|chase[-_ ]?da[-_ ]?passion|pyaar[-_ ]?ki[-_ ]?kashti|pyaar[-_ ]?ka[-_ ]?jaadu|happy[-_ ]?vibes|battle[-_ ]?of[-_ ]?bands|winter[-_ ]?coffee[-_ ]?house|sukoon[-_ ]?(?:and|&)[-_ ]?chai|soft[-_ ]?life|voice[-_ ]of[-_ ]|soulful[-_ ]?voice|shape[-_ ]of[-_ ]pop|lovestruck[-_ ]hindi[-_ ]20\d\d|artist[-_ ]spotlight|couple[-_ ]dance[-_ ]bollywood|hidden[-_ ]?gems|mehfil[-_ ]?e[-_ ]?sangeet|heartbeat[-_ ]?diaries|winter[-_ ]?diaries|summer[-_ ]?diaries|autumn[-_ ]?diaries|spring[-_ ]?diaries|yaadon[-_ ]?ka[-_ ]?safar|endless[-_ ]?love[-_ ]?tracks?|love[-_ ]?ballads[-_ ]?collection|ninetys[-_ ]?love|one[-_ ]?love[-_ ]?one[-_ ]?life|konjam[-_ ]?paatu|gujju[-_ ]?dance|ram[-_ ]?aagman[-_ ]?special|bhajan[-_ ]?sangrah|bhajan[-_ ]?amrit|mangalwar[-_ ]?special|janmotsav[-_ ]?bhajans?|krishna[-_ ]?bhajan[-_ ]?by[-_ ]?legends|shree[-_ ]?krishna[-_ ]?bhajan|aashiqui[-_ ]?2[-_ ]?(?:bhojpuri|bengali|gujarati|marathi|odia|assamese)|fiesta[-_ ]?de[-_ ]?la[-_ ]?nieve|\d{1,2}[-_ ]?(?:am|pm)[-_ ]?mix|at[-_ ]?\d{1,2}[-_ ]?(?:am|pm)|soft[-_ ]?romance|jhoom[-_ ]?with|vibes[-_ ]?with|yaaron[-_ ]?ki[-_ ]?yaariyan|mijaaz[-_ ]?e[-_ ]?|horoscope[-_ ]?tunes|karwa[-_ ]?chauth[-_ ]?20\d\d|[-_ ]remixes[-_ ]|the[-_ ]?highlights|kids?[-_ ]?club|ritorno[-_ ]?al[-_ ]?futuro|in[-_ ]?the[-_ ]?words[-_ ]?of|my[-_ ]?serenity[-_ ]?song|monsoon[-_ ]?mood|cozy[-_ ]?fall[-_ ]?feels|rupture[-_ ]?amoureuse|hashtag[-_ ]?trending|hits[-_ ]?en[-_ ]?ingl|driving[-_ ]?on[-_ ]?a[-_ ]?sunny|vibes[-_ ]?for[-_ ]?late[-_ ]?night|pov[-_ ]?it'?s[-_ ]?20\d\d|with[-_ ]?love[-_ ]?[-_]|love[-_ ]?on[-_ ]?repeat|love[-_ ]?mode[-_ ]?on|heartbeats[-_ ]?bollywood|dil[-_ ]?se[-_ ]?dance|(?:ram[-_ ]?navami|janmashtami|shivratri|navratri|jayanti)[-_ ]?special[-_ ]?bhajans?|peaceful[-_ ]?mantras?|calm[-_ ]?devotional|playlist|jukebox|non[-_ ]?stop|nonstop|mixtape|anthology|various[-_ ]?artists?|essential[-_ ]|ultimate[-_ ]?(?:hits?|collection)|midnight[-_ ]?romance|mumbai[-_ ]?monsoon|monsoon[-_ ]?drive|romantic[-_ ]?(?:classics|hits|songs|khans?)|valentine[-_ ]?(?:special|spical)|melodies[-_ ]?of|moments[-_ ]?with|(?:many[-_ ]?)?moods[-_ ]?of|birthday[-_ ]?special|king[-_ ]?of[-_ ]?romance|revival[-_ ]?vol|unwind[-_ ]?mix|t[-_ ]?series[-_ ]?acoustics|covers[-_ ]?at[-_ ]?work|soft[-_ ]?bollywood[-_ ]?covers|sufi[-_ ]?version|apple[-_ ]?music[-_ ]?live|disc[-_ ]?\d+[-_ ]?live|live[-_ ]?from[-_ ]?(?:mexico|london|paris|tokyo|los[-_ ]?angeles|new[-_ ]?york|sydney)|sad[-_ ]?songs[-_ ]?for|sad[-_ ]?love|love[-_ ]?(?:songs|hits)|party[-_ ]?mix|motivational[-_ ]?hits|bhajan[-_ ]?collection|bhajans?[-_ ]?(?:and|&)[-_ ]?aartis?|traditional[-_ ]?bhajan|diwali[-_ ]?traditional|bollywood[-_ ]?anthems|film[-_ ]?songs|nightout[-_ ]?sounds|yrf[-_ ]?top|hindi[-_ ]?hit|saregama[-_ ]?carvaan|rewind[-_ ]?\d{2,4}|back[-_ ]?to[-_ ]?the[-_ ]?\d{2}s|90s[-_ ]?(?:hits?|gold|love|romantic|evergreen)|80s[-_ ]?(?:hits?|gold|love|romantic|evergreen))/i;
 
 const SERVER_COMPILATION_ALBUM_RE =
-  /\b(?:popular\s+hits?|most\s+popular|top\s+hits?|top\s+songs?|top\s*\d+|hot\s+hits?|chart\s*toppers?|top\s+of\s+the\s+pops|old\s+(?:is\s+)?gold|golden\s+(?:hits?|collection|era|classics?|oldies|melodies)|gold\s+(?:collection|hits?|classics?)|best\s+of\b|best\s+song\s*:|the\s+very\s+best|greatest\s+hits?|all[\s-]*time\s+(?:hits?|best|classics?|fav(?:ou)?rites?)|evergreen\s+(?:hits?|songs?|classics?|melodies|love)|super\s*hits?|chartbusters?|mega\s+(?:hits?|party\s+mix)|blockbuster\s+hits?|viral\s+hits?|trending\s+(?:now|hits?|songs?)|most\s+(?:played|liked|streamed)|ultimate\s+(?:hits?|collection|playlist)|(?:the\s+)?(?:diamond|platinum|gold|silver|ultimate|complete|definitive|essential|tour)\s+collection|the\s+(?:[a-z]+\s+){1,3}collection(?:\s+vol\.?\s*\d+)?|collection\s+vol\.?\s*\d+|rediscovered\s+gems(?::\s*[a-z.'-]+)?|talented\s+(?:[a-z]+\s*){1,3}|star\s+studded\s+[a-z]+|game\s+day\s+rap|pura\s+poes[ií]a\s+rap(?:\s+anglo)?|dinner\s+with\s+the\s+parents|javeda\s+sufiaana|i[\s-]?popstar\s*:?\s*vol\.?\s*\d+|episode\s*\d+|friendship\s+day\s+special|through\s+the\s+years|until\s+the\s+morning\s*\d*|chase\s+da\s+passion|pyaar\s+ki\s+kashti\s+mein|mehfil[\s-]+e[\s-]+sangeet|heartbeat\s+diaries|yaadon\s+ka\s+safar|endless\s+love\s+tracks?|konjam\s+paatu\s+konjam\s+kadhal|gujju\s+dance|fiesta\s+de\s+la\s+nieve|ram\s+aagman\s+special|bhajan\s+sangrah|bhajan\s+amrit|mangalwar\s+special|janmotsav\s+bhajans?|krishna\s+bhajan\s+by\s+legends|(?:ganga|shree\s+ram|shri\s+ram|shree\s+krishna|shri\s+krishna|mahalaxmi|hanuman\s+ji\s+ke)\s+bhajans?(?:\s*[-–]\s*vol\.?\s*\d+)?|zen\s+party\s+music(?:\s+hit)?|deezer\s+sessions|(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+20\d\d|voice\s+of\s+(?:[a-z.'-]+\s*){1,4}(?:,?\s*vol\.?\s*\d+)?|soulful\s+voice(?:\s*-\s*[a-z\s.'-]+)?|shape\s+of\s+pop|artist\s+spotlight(?:\s*-\s*[a-z]+)?|couple\s+dance(?:\s+bollywood)?|hidden\s+gems(?:\s+bollywood)?|\d{1,2}\s*(?:am|pm)\s+mix|at\s+\d{1,2}\s*(?:am|pm)|soft\s+romance(?:\s+bollywood)?|(?:vibes|jhoom|moments|evenings|nights)\s+with\b|yaaron\s+ki\s+yaariyan|mijaaz[\s-]+e[\s-]+|horoscope\s+tunes(?::\s*[a-z]+)?|karwa\s+chauth\s+20\d\d|(?:arijit|shreya|atif|sonu|kk|pritam|udit|kishore|rafi|lata)'?s\s+aura|the\s+hits(?:\s*[-–—]{1,2}\s*chapter|\b)|remixes|the\s+highlights|(?:the\s+)?essential\b|anthology|complete\s+collection|collection\s+of\b|playlist|jukebox|non[\s-]*stop|mixtape|various\s+artists?|medley|world\s+music\s+day|kids?\s+club|ritorno\s+al\s+futuro|20\d\d\s+[èe]\s+il\s+nuovo\s+20\d\d|in\s+the\s+words\s+of\b|my\s+serenity\s+song|a\s+musical\s+tribute\b|now\s+that'?s\s+what\s+i\s+call|ministry\s+of\s+sound|apple\s+music\s+live:?|carvaan|legends\s+of\b|melodies\s+of\b|moments\s+with\b|(?:many\s+)?moods\s+of\b|birthday\s+special\b|king\s+of\s+romance\b|revival\s+vol\.?\s*\d+|romantic\s+khan'?s?|valentine'?s?\s+special|t[\s-]*series\s+acoustics|the\s+unwind\s+mix|unwind\s+mix|covers?\s+at\s+work|soft\s+bollywood\s+covers?|sufi\s+version|unplugged\s+version|traditional\s+bhajans?|bhajans?\s*(?:&|and)\s*aartis?|hindi\s+film\s+songs?|hindi\s+hit\s+love|nightout\s+sounds?|monsoon\s+mood|cozy\s+fall\s+feels|rupture\s+amoureuse|hashtag\s+trending|hits\s+en\s+ingl[eé]s|driving\s+on\s+a\s+sunny|vibes\s+for\s+late\s+night(?:\s+drives)?|pov:\s*it'?s\s+20\d\d\s+again|with\s+love\s*-\s*[a-z]+|love\s+on\s+repeat|love\s+mode\s+on|heartbeats\s+bollywood|dil\s+se\s+dance|(?:ram\s+navami|shri\s+krishna\s+janmashtami|janmashtami|mahashivratri|shivratri|navratri|hanuman\s+jayanti|ganesh\s+chaturthi)\s+special\s+bhajans?|peaceful\s+mantras?|calm\s+devotional\s+chants?|rewind\s*\d{2,4}|back\s+to\s+the\s+\d{2}s|\d{2}s\s+(?:gold|hits?|bollywood|love\s+songs?|romantic|evergreen|sadabahar|specials?|classics?)|hits\s+(?:of|from)\b|hits[\s,]+vol\.?\s*\d+|anthems[\s,(]+vol\.?\s*\d+|sings\s+for\b.*hits?)\b/i;
+  /\b(?:popular\s+hits?|most\s+popular|top\s+hits?|top\s+songs?|top\s*\d+|hot\s+hits?|chart\s*toppers?|top\s+of\s+the\s+pops|old\s+(?:is\s+)?gold|golden\s+(?:hits?|collection|era|classics?|oldies|melodies)|gold\s+(?:collection|hits?|classics?)|best\s+of\b|best\s+song\s*:|the\s+very\s+best|greatest\s+hits?|all[\s-]*time\s+(?:hits?|best|classics?|fav(?:ou)?rites?)|evergreen\s+(?:hits?|songs?|classics?|melodies|love)|super\s*hits?|chartbusters?|mega\s+(?:hits?|party\s+mix)|blockbuster\s+hits?|viral\s+hits?|trending\s+(?:now|hits?|songs?)|most\s+(?:played|liked|streamed)|ultimate\s+(?:hits?|collection|playlist)|the\s+ultimate\s*[-–]\s*[a-z]+|(?:the\s+)?(?:diamond|platinum|gold|silver|ultimate|complete|definitive|essential|tour|love\s+ballads?)\s+collection|(?:seventys|eightys|ninetys|70s|80s|90s)\s+(?:love\s+)?ballads?|one\s+love\s+one\s+life|the\s+(?:[a-z]+\s+){1,3}collection(?:\s+vol\.?\s*\d+)?|collection\s+vol\.?\s*\d+|rediscovered\s+gems(?::\s*[a-z.'-]+)?|talented\s+(?:[a-z]+\s*){1,3}|star\s+studded\s+[a-z]+|game\s+day\s+rap|pura\s+poes[ií]a\s+rap(?:\s+anglo)?|dinner\s+with\s+the\s+parents|javeda\s+sufiaana|i[\s-]?popstar\s*:?\s*vol\.?\s*\d+|episode\.?\s*\d+|battle\s+of\s+bands|pyaar\s+ka\s+jaadu|happy\s+vibes|thodi\s+dhoop\s+thoda\s+sukoon|winter\s+coffee\s+house|sukoon\s*(?:&|and)\s*chai|friendship\s+day\s+special|through\s+the\s+years|until\s+the\s+morning\s*\d*|chase\s+da\s+passion|pyaar\s+ki\s+kashti\s+mein|mehfil[\s-]+e[\s-]+sangeet|(?:heartbeat|winter|summer|autumn|spring|monsoon|rainy|midnight|heartbreak)\s+diaries|yaadon\s+ka\s+safar|endless\s+love\s+tracks?|konjam\s+paatu\s+konjam\s+kadhal|gujju\s+dance|fiesta\s+de\s+la\s+nieve|ram\s+aagman\s+special|bhajan\s+sangrah|bhajan\s+amrit|mangalwar\s+special|janmotsav\s+bhajans?|krishna\s+bhajan\s+by\s+legends|(?:ganga|shree\s+ram|shri\s+ram|shree\s+krishna|shri\s+krishna|mahalaxmi|hanuman\s+ji\s+ke)\s+bhajans?(?:\s*[-–]\s*vol\.?\s*\d+)?|zen\s+party\s+music(?:\s+hit)?|deezer\s+sessions|(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+20\d\d|voice\s+of\s+(?:[a-z.'-]+\s*){1,4}(?:,?\s*vol\.?\s*\d+)?|soulful\s+voice(?:\s*-\s*[a-z\s.'-]+)?|shape\s+of\s+pop|artist\s+spotlight(?:\s*-\s*[a-z]+)?|couple\s+dance(?:\s+bollywood)?|hidden\s+gems(?:\s+bollywood)?|\d{1,2}\s*(?:am|pm)\s+mix|at\s+\d{1,2}\s*(?:am|pm)|soft\s+romance(?:\s+bollywood)?|(?:vibes|jhoom|moments|evenings|nights)\s+with\b|yaaron\s+ki\s+yaariyan|mijaaz[\s-]+e[\s-]+|horoscope\s+tunes(?::\s*[a-z]+)?|karwa\s+chauth\s+20\d\d|(?:arijit|shreya|atif|sonu|kk|pritam|udit|kishore|rafi|lata)'?s\s+aura|the\s+hits(?:\s*[-–—]{1,2}\s*chapter|\b)|remixes|the\s+highlights|(?:the\s+)?essential\b|anthology|complete\s+collection|collection\s+of\b|playlist|jukebox|non[\s-]*stop|mixtape|various\s+artists?|medley|world\s+music\s+day|kids?\s+club|ritorno\s+al\s+futuro|20\d\d\s+[èe]\s+il\s+nuovo\s+20\d\d|in\s+the\s+words\s+of\b|my\s+serenity\s+song|a\s+musical\s+tribute\b|now\s+that'?s\s+what\s+i\s+call|ministry\s+of\s+sound|apple\s+music\s+live:?|carvaan|legends\s+of\b|melodies\s+of\b|moments\s+with\b|(?:many[-_ ]?)?moods\s+of\b|birthday\s+special\b|king\s+of\s+romance\b|revival\s+vol\.?\s*\d+|romantic\s+khan'?s?|valentine'?s?\s+special|t[\s-]*series\s+acoustics|the\s+unwind\s+mix|unwind\s+mix|covers?\s+at\s+work|soft\s+bollywood\s+covers?|sufi\s+version|unplugged\s+version|traditional\s+bhajans?|bhajans?\s*(?:&|and)\s*aartis?|hindi\s+film\s+songs?|hindi\s+hit\s+love|nightout\s+sounds?|monsoon\s+mood|cozy\s+fall\s+feels|rupture\s+amoureuse|hashtag\s+trending|hits\s+en\s+ingl[eé]s|driving\s+on\s+a\s+sunny|vibes\s+for\s+late\s+night(?:\s+drives)?|pov:\s*it'?s\s+20\d\d\s+again|with\s+love\s*-\s*[a-z]+|love\s+on\s+repeat|love\s+mode\s+on|heartbeats\s+bollywood|dil\s+se\s+dance|(?:ram\s+navami|shri\s+krishna\s+janmashtami|janmashtami|mahashivratri|shivratri|navratri|hanuman\s+jayanti|ganesh\s+chaturthi)\s+special\s+bhajans?|peaceful\s+mantras?|calm\s+devotional\s+chants?|rewind\s*\d{2,4}|back\s+to\s+the\s+\d{2}s|\d{2}s\s+(?:gold|hits?|bollywood|love\s+songs?|romantic|evergreen|sadabahar|specials?|classics?)|hits\s+(?:of|from)\b|hits[\s,]+vol\.?\s*\d+|anthems[\s,(]+vol\.?\s*\d+|sings\s+for\b.*hits?)\b/i;
 
 const SERVER_THEME_COMPILATION_RE =
-  /\b(?:romantic|sad|love|party|monsoon|midnight|morning|evening|night|rain|drive|road\s*trip|workout|gym|fitness|wedding|sangeet|diwali|navratri|holi|valentine'?s?|patriotic|bhakti|bhajan|classic|retro|bollywood|punjabi|haryanvi|hindi|bengali|telugu|tamil|english|pop|lofi|lo-fi|chill|sadabahar|indie|desi|motivational|soft\s+bollywood|soft|fall|sunny|late\s+night|peaceful|calm|devotional)\s+(?:classics?|hits?|mix|songs?|vibes?|special|spical|drive|drives|diaries|collection|fav(?:ou)?rites?|playlist|anthems?|gold|mood|feels|life|on\s+repeat|mode\s+on|bhajans?|mantras?|chants?|tributes?|love\s+hits?|tracks?|covers?(?:\s+at\s+work)?)\b/i;
+  /\b(?:romantic|sad|love|party|monsoon|midnight|morning|evening|night|rain|drive|road\s*trip|workout|gym|fitness|wedding|sangeet|diwali|navratri|holi|valentine'?s?|patriotic|bhakti|bhajan|classic|retro|bollywood|punjabi|haryanvi|hindi|bengali|telugu|tamil|english|pop|lofi|lo-fi|chill|sadabahar|indie|desi|motivational|soft\s+bollywood|soft|fall|sunny|late\s+night|peaceful|calm|devotional|winter|summer|autumn|spring)\s+(?:classics?|hits?|mix|songs?|vibes?|special|spical|drive|drives|diaries|collection|fav(?:ou)?rites?|playlist|anthems?|gold|mood|feels|life|on\s+repeat|mode\s+on|bhajans?|mantras?|chants?|tributes?|love\s+hits?|tracks?|covers?(?:\s+at\s+work)?)\b/i;
 
 const SERVER_LIVE_CONCERT_ALBUM_RE =
   /\b(?:apple\s+music\s+live:?|live\s+from\s+(?!the\s+moon\b)[a-z]|live\s+at\s+(?!my\s+own\b)[a-z]|disc\s+\d+\s+live|tour\s+collection|tiny\s+desk|stone\s+and\s+echo|queen\s+rock\s+montreal|t[\s-]*series\s+acoustics|unplugged|soft\s+bollywood\s+covers?|live\s+in\s+(?:concert|paris|london|tokyo|texas|las\s+vegas)|rock\s+am\s+ring|deezer\s+sessions)\b/i;
@@ -1474,7 +1474,8 @@ function isFakeCompilationOrBootleg(title?: string, artist?: string, album?: str
   // Reject copycat/tribute/vocals-only/synthwave/recreated/cover ensemble tracks unless explicitly requested
   const bootlegTerms: Array<[string, RegExp]> = [
     ['vocals only', /\bvocals?\s*only\b/i],
-    ['acapella', /\ba\s*capella\b|\bacapella\b/i],
+    ['acapella', /\ba\s*capp?ella\b|\bacapp?ella\b/i],
+    ['reggae version', /\breggae\s+version\b|\breggaeton\s+version\b|\bunreale?a?sed\b|\bversion\s+by\b/i],
     ['inspired by', /\binspired\s+by\b/i],
     ['reimagined', /\breimagined\b/i],
     ['recreated', /\brecreated\b/i],
@@ -1504,6 +1505,11 @@ function isFakeCompilationOrBootleg(title?: string, artist?: string, album?: str
     ['tribute', /\btribute\b|\boriginally\s+performed\s+by\b|\bmade\s+famous\s+by\b|\bin\s+the\s+style\s+of\b|\bsound[\s-]?alike\b/i],
     ['karaoke', /\bkaraoke\b|\bbacking\s+track\b/i],
     ['btunes', /\bbtunes\b/i],
+    ['piano special', /\bpiano\s+(?:special|version|cover)\b/i],
+    ['ambient version', /\bambient\s+version\b|\bpiano\s+house\b|\bchill\s+house\b|\bhypertechno\b|\bhardstyle\b/i],
+    ['low fidelity', /\blow\s+fidelity\b|\bdnb\s+flip\b|\b(?:lofi|lo-fi|trap|house|drill|phonk|bass)\s+flip\b|\(\s*[^)]*\bflip\b[^)]*\)/i],
+    ['chipmunks', /\bchipmunks?\b/i],
+    ['zzang', /\b(?:zzang|ameritz|pianoflood|emeraldwave|glowave|melodyz\s+town|atlantic\s+notes|instrutalica|whoss\s+records|allude\s+collective|chartwave|vynx\s+dance|hardaf|lumina\s+lux|deep\s+wave|dhruv\s+gandhi)\b/i],
   ];
 
   for (const [kw, re] of bootlegTerms) {
@@ -1517,7 +1523,7 @@ function isFakeCompilationOrBootleg(title?: string, artist?: string, album?: str
   if (
     !allowEditsForQuery &&
     !/\b(?:mix|remix|version|cover)\b/i.test(q) &&
-    /\(\s*[^)]*\b(?:mix|indian\s+version|hindi\s+version|punjabi\s+version|tamil\s+version|telugu\s+version|film\s+version)\b[^)]*\)/i.test(
+    /\(\s*[^)]*\b(?:mix|indian\s+version|hindi\s+version|punjabi\s+version|arabic\s+version|bengali\s+version|bhojpuri\s+version|tamil\s+version|telugu\s+version|film\s+version|on\s+vacation\s+version)\b[^)]*\)/i.test(
       title || ''
     ) &&
     !/\(\s*(?:album|original|single|radio)\s+(?:version|edit)\s*\)/i.test(title || '')
@@ -1586,6 +1592,8 @@ function isJunkMusicText(text: string, query?: string): boolean {
     'slowed reverb',
     'slowed + reverb',
     'lofi flip',
+    'dnb flip',
+    'low fidelity',
     '8d audio',
     '9d audio',
     '16d audio',
@@ -1626,6 +1634,11 @@ function isJunkMusicText(text: string, query?: string): boolean {
     'folk fusion',
     'vocals only',
     'a capella',
+    'a cappella',
+    'reggae version',
+    'unreleased',
+    'unrealesed',
+    'version by',
     'inspired by',
     'dj mix',
     'club mix',
@@ -1675,6 +1688,7 @@ function isJunkMusicText(text: string, query?: string): boolean {
     'tribute',
     'parody',
     'chipmunk',
+    'chipmunks',
     'nightcore',
     'daycore',
     'slowed',
@@ -1685,6 +1699,8 @@ function isJunkMusicText(text: string, query?: string): boolean {
     'workout',
     'fitness',
     'techno',
+    'hypertechno',
+    'hardstyle',
     'emulation',
     'asmr',
     'tabata',
@@ -1695,6 +1711,7 @@ function isJunkMusicText(text: string, query?: string): boolean {
     'mashup',
     'cover',
     'acapella',
+    'acappella',
     'synthwave',
     'chiptune',
     'reimagined',
@@ -1820,6 +1837,40 @@ function areSameSongRecording(trackA: any, trackB: any): boolean {
   const aTokens = artA.split(' ').filter((w: string) => w.length > 2);
   const bTokens = artB.split(' ').filter((w: string) => w.length > 2);
 
+  const normAlbForMerge = (tr: any): string => {
+    if (!tr?.album || isPlaylistOrCompilationAlbumServer(tr.album, tr.artist, tr.title)) return '';
+    return normalizeForComparison(
+      String(tr.album)
+        .replace(/\b(?:original\s*motion\s*picture\s*soundtrack|soundtrack\s*from\s*the\s*motion\s*picture|motion\s*picture\s*soundtrack|soundtrack|ost|remastered|deluxe(?:\s+edition)?|single|ep)\b/gi, '')
+        .replace(/\b(?:feat|ft)\b.*$/i, '')
+    ).trim();
+  };
+  const albNormA = normAlbForMerge(trackA);
+  const albNormB = normAlbForMerge(trackB);
+  const albumsConflict =
+    Boolean(albNormA && albNormB && albNormA.length >= 3 && albNormB.length >= 3) &&
+    albNormA !== albNormB &&
+    !albNormA.includes(albNormB) &&
+    !albNormB.includes(albNormA);
+  const sameNonCompAlbum =
+    Boolean(albNormA && albNormB && albNormA.length >= 3 && albNormB.length >= 3) &&
+    (albNormA === albNormB || albNormA.includes(albNormB) || albNormB.includes(albNormA));
+  const normArtUrlA = String(trackA.highResArtworkUrl || trackA.artworkUrl || '')
+    .split('?')[0]
+    .replace(/-\d+x\d+\./, '.')
+    .replace(/\/\d+x\d+bb/, '/artwork')
+    .toLowerCase();
+  const normArtUrlB = String(trackB.highResArtworkUrl || trackB.artworkUrl || '')
+    .split('?')[0]
+    .replace(/-\d+x\d+\./, '.')
+    .replace(/\/\d+x\d+bb/, '/artwork')
+    .toLowerCase();
+  const sameArtwork = Boolean(normArtUrlA && normArtUrlB && normArtUrlA === normArtUrlB);
+  const durA = Number(trackA.durationSeconds || 0);
+  const durB = Number(trackB.durationSeconds || 0);
+  const sameMasterDuration = durA > 0 && durB > 0 && Math.abs(durA - durB) <= 5;
+  const closeMasterDuration = durA > 0 && durB > 0 && Math.abs(durA - durB) <= 12;
+
   // Shared real artist token (never count generic stop words)
   const stopWords = new Set(['the', 'and', 'feat', 'with', 'official', 'music', 'records', 'artist', 'unknown']);
   const realATokens = aTokens.filter((tok: string) => !stopWords.has(tok));
@@ -1828,29 +1879,22 @@ function areSameSongRecording(trackA: any, trackB: any): boolean {
   if (hasSharedArtist) {
     const yrA = parseInt(String(trackA.releaseDate || '').slice(0, 4), 10) || 0;
     const yrB = parseInt(String(trackB.releaseDate || '').slice(0, 4), 10) || 0;
-    const albNormA = isPlaylistOrCompilationAlbumServer(trackA.album, trackA.artist, trackA.title)
-      ? ''
-      : normalizeForComparison(trackA.album || '').replace(/\b(?:feat|ft)\b.*$/i, '').trim();
-    const albNormB = isPlaylistOrCompilationAlbumServer(trackB.album, trackB.artist, trackB.title)
-      ? ''
-      : normalizeForComparison(trackB.album || '').replace(/\b(?:feat|ft)\b.*$/i, '').trim();
-    const albumsConflict =
-      Boolean(albNormA && albNormB && albNormA.length >= 3 && albNormB.length >= 3) &&
-      albNormA !== albNormB &&
-      !albNormA.includes(albNormB) &&
-      !albNormB.includes(albNormA);
     const firstArtA = normalizeForComparison(cleanArtistForMatch(trackA.artist || ''));
     const firstArtB = normalizeForComparison(cleanArtistForMatch(trackB.artist || ''));
     const samePrimaryArtist = Boolean(firstArtA && firstArtB && firstArtA === firstArtB);
-    const durA = Number(trackA.durationSeconds || 0);
-    const durB = Number(trackB.durationSeconds || 0);
-    const sameMasterDuration = durA > 0 && durB > 0 && Math.abs(durA - durB) <= 5;
+    const artistSubsetMatch =
+      realATokens.length > 0 &&
+      realBTokens.length > 0 &&
+      (realATokens.every((tok: string) => realBTokens.includes(tok)) ||
+        realBTokens.every((tok: string) => realATokens.includes(tok)));
     const maxPlays = Math.max(Number(trackA.playCount || 0), Number(trackB.playCount || 0));
     const minPlays = Math.min(Number(trackA.playCount || 0), Number(trackB.playCount || 0));
     const nearIdenticalHitPlays =
       maxPlays >= 500_000 && minPlays > 0 && Math.abs(maxPlays - minPlays) / maxPlays <= 0.05;
     const isRepackageOfSameMaster =
-      titleExact && samePrimaryArtist && (sameMasterDuration || nearIdenticalHitPlays || !albNormA || !albNormB);
+      titleExact &&
+      (samePrimaryArtist || (artistSubsetMatch && sameMasterDuration)) &&
+      (sameMasterDuration || nearIdenticalHitPlays || !albNormA || !albNormB);
 
     if (!isRepackageOfSameMaster && yrA > 1940 && yrB > 1940 && Math.abs(yrA - yrB) >= 2 && albumsConflict) {
       return false;
@@ -1865,6 +1909,17 @@ function areSameSongRecording(trackA: any, trackB: any): boolean {
     ) {
       return false;
     }
+    return true;
+  }
+
+  // Merge composer/lyricist vs singer credit splits of the exact same studio recording
+  // (e.g. "Pehla Nasha" by Udit Narayan vs Jatin-Lalit, or "Apna Bana Le" by Sachin-Jigar vs Amitabh Bhattacharya)
+  if (
+    titleExact &&
+    !albumsConflict &&
+    (sameNonCompAlbum || sameArtwork || ((!albNormA || !albNormB) && (sameMasterDuration || closeMasterDuration))) &&
+    (closeMasterDuration || durA === 0 || durB === 0)
+  ) {
     return true;
   }
 
@@ -1887,8 +1942,6 @@ function areSameSongRecording(trackA: any, trackB: any): boolean {
     if (realBTokens.some((tok: string) => rawCombinedA.includes(tok)) || realATokens.some((tok: string) => rawCombinedB.includes(tok))) {
       return true;
     }
-    const durA = Number(trackA.durationSeconds || 0);
-    const durB = Number(trackB.durationSeconds || 0);
     if (durA > 60 && durB > 60 && Math.abs(durA - durB) <= 18) {
       return true;
     }
@@ -8076,6 +8129,56 @@ app.get('/api/search/comprehensive', async (req: Request, res: Response) => {
     await resolveAuthenticArtworkForTracks(sortedTracks.slice(0, 28), 24, activeQuery);
     stripRemainingCompilationBanners(sortedTracks, activeQuery);
 
+    // Post-enrichment dedupe pass: once authentic OST albums replace compilation names, collapse any newly matching duplicates
+    if (sortedTracks.length > 1) {
+      const mergedPost: any[] = [];
+      for (const tr of sortedTracks) {
+        const dup = mergedPost.find((existing) => areSameSongRecording(existing, tr));
+        if (dup) {
+          for (const src of tr.availableSources || []) {
+            if (!dup.availableSources?.some((s: any) => s.provider === src.provider && s.providerTrackId === src.providerTrackId)) {
+              dup.availableSources = [...(dup.availableSources || []), src];
+            }
+          }
+          if (!dup.artworkUrl && (tr.highResArtworkUrl || tr.artworkUrl)) {
+            dup.artworkUrl = tr.artworkUrl;
+            dup.highResArtworkUrl = tr.highResArtworkUrl || tr.artworkUrl;
+          }
+          if (!dup.youtubeVideoId && tr.youtubeVideoId) {
+            dup.youtubeVideoId = tr.youtubeVideoId;
+            dup.hasOfficialVideo = true;
+          }
+          if ((tr.playCount || 0) > (dup.playCount || 0)) dup.playCount = tr.playCount;
+          if ((tr.rank || 0) > (dup.rank || 0)) dup.rank = tr.rank;
+        } else {
+          mergedPost.push(tr);
+        }
+      }
+      sortedTracks = mergedPost;
+    }
+
+    // For broad category searches (e.g. "90s bollywood", "old hindi songs"), enforce unique artwork per row so repeated movie covers don't flood results
+    if (isCategorySearch && sortedTracks.length > 0) {
+      const catUniqueArtTracks: any[] = [];
+      const seenCatArtworks = new Set<string>();
+      const seenCatTitles = new Set<string>();
+      for (const tr of sortedTracks) {
+        const ak = String(tr.highResArtworkUrl || tr.artworkUrl || '')
+          .split('?')[0]
+          .replace(/-\d+x\d+\./, '.')
+          .replace(/\/\d+x\d+bb/, '/artwork')
+          .toLowerCase();
+        const tk = extractCoreSongTitle(tr.title || '');
+        if ((tk && seenCatTitles.has(tk)) || (ak && seenCatArtworks.has(ak))) continue;
+        if (tk) seenCatTitles.add(tk);
+        if (ak) seenCatArtworks.add(ak);
+        catUniqueArtTracks.push(tr);
+      }
+      if (catUniqueArtTracks.length >= 6) {
+        sortedTracks = catUniqueArtTracks;
+      }
+    }
+
     // E. Smart Artist Extraction & Verified Portrait Resolution (NEVER use song artwork as artist portrait!)
     const topRankedTracks = sortedTracks.slice(0, 18);
     const qArtistNorm = normalizeForComparison(artistSubject || activeQuery);
@@ -10421,11 +10524,20 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
     const artworkKeyOf = (t: any): string => {
       const u = String(t?.highResArtworkUrl || t?.artworkUrl || '').trim();
       if (!u) return '';
+      const dzMatch = u.match(/\/images\/cover\/([a-z0-9]+)\//i);
+      if (dzMatch?.[1]) return `dzcover:${dzMatch[1].toLowerCase()}`;
       return u
         .split('?')[0]
         .replace(/-\d+x\d+\./, '.')
         .replace(/\/\d+x\d+bb/, '/artwork')
         .toLowerCase();
+    };
+
+    const extractHomeCoreTitleKey = (rawTitle: string): string => {
+      const cleaned = cleanTitleForMatch(rawTitle)
+        .replace(/\s*[-–—]\s*(?:piano|special|arabic|punjabi|bengali|bhojpuri|tamil|telugu|hindi|english|acoustic|unplugged|reprise|ambient|lofi|lo-fi|chipmunks?|hardstyle|hypertechno|a\s*capp?ella|version).*$/i, '')
+        .replace(/\b(?:piano\s+special|arabic\s+version|punjabi\s+version|bengali\s+version|bhojpuri\s+version|on\s+vacation\s+version|ambient\s+version|a\s*capp?ella|acapp?ella)\b/gi, '');
+      return normalizeForComparison(cleaned);
     };
 
     const mergeDiverseCategory = (
@@ -10471,7 +10583,7 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
         const art = upgradeArtwork(t.highResArtworkUrl || t.artworkUrl);
         if (!art) continue;
         const artKey = artworkKeyOf({ artworkUrl: art });
-        const titleKey = normalizeForComparison(cleanTitleForMatch(t.title));
+        const titleKey = extractHomeCoreTitleKey(t.title);
         const albumKey = normalizeForComparison(t.album || '');
         const artistKey = normalizePrimaryArtistKey(t.artist);
 
@@ -10502,7 +10614,7 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
           const art = upgradeArtwork(t.highResArtworkUrl || t.artworkUrl);
           if (!art) continue;
           const artKey = artworkKeyOf({ artworkUrl: art });
-          const titleKey = normalizeForComparison(cleanTitleForMatch(t.title));
+          const titleKey = extractHomeCoreTitleKey(t.title);
           const artistKey = normalizePrimaryArtistKey(t.artist);
 
           if (seenIds.has(t.id) || (titleKey && seenTitles.has(titleKey))) continue;
@@ -10523,20 +10635,28 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
         }
       }
 
-      // Pass 3: guarantee distinct titles up to maxCount if artwork/artist pool was tight
+      // Pass 3: STILL enforce unique artwork & core title so duplicate movie posters NEVER appear in a row
       if (selected.length < maxCount) {
+        const maxFallbackCap = maxPerArtist + 2;
         for (const t of candidates) {
           if (selected.length >= maxCount) break;
-          const titleKey = normalizeForComparison(cleanTitleForMatch(t.title));
-          if (seenIds.has(t.id) || (titleKey && seenTitles.has(titleKey))) continue;
           const art = upgradeArtwork(t.highResArtworkUrl || t.artworkUrl);
+          if (!art) continue;
+          const artKey = artworkKeyOf({ artworkUrl: art });
+          const titleKey = extractHomeCoreTitleKey(t.title);
+          const artistKey = normalizePrimaryArtistKey(t.artist);
+          if (seenIds.has(t.id) || (titleKey && seenTitles.has(titleKey))) continue;
+          if (artKey && seenArtworks.has(artKey)) continue;
+          if (artistKey && (artistCounts.get(artistKey) || 0) >= maxFallbackCap) continue;
           seenIds.add(t.id);
           if (titleKey) seenTitles.add(titleKey);
+          if (artKey) seenArtworks.add(artKey);
+          if (artistKey) artistCounts.set(artistKey, (artistCounts.get(artistKey) || 0) + 1);
           selected.push({
             ...t,
             genre: t.genre || genreTag,
-            artworkUrl: art || '',
-            highResArtworkUrl: art || '',
+            artworkUrl: art,
+            highResArtworkUrl: art,
           });
         }
       }
@@ -10545,13 +10665,13 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
     };
 
     const HOME_KNOCKOFF_FILTER =
-      /\b(nu rock city|cover up|jenny clifford|live from apple music|apple\s+music\s+live:?|t[\s-]*series\s+acoustics|the\s+unwind\s+mix|unwind\s+mix|covers?\s+at\s+work|soft\s+bollywood\s+covers?|melodies\s+of\b|moments\s+with\b|sufi\s+version|tribute to|made famous by|in the style of|karaoke|instrumental|8-bit|lullaby|rockabye|sped up|slowed|reverb|nightcore|northern lights quintet|your anxiety buddy|dark vibes|sound tower|melody fall|tuneit|jima|deezer\s+sessions?)\b/i;
+      /\b(nu rock city|cover up|jenny clifford|live from apple music|apple\s+music\s+live:?|t[\s-]*series\s+acoustics|the\s+unwind\s+mix|unwind\s+mix|covers?\s+at\s+work|soft\s+bollywood\s+covers?|melodies\s+of\b|moments\s+with\b|sufi\s+version|tribute to|made famous by|in the style of|karaoke|instrumental|8-bit|lullaby|rockabye|sped up|slowed|reverb|nightcore|northern lights quintet|your anxiety buddy|dark vibes|sound tower|melody fall|tuneit|jima|deezer\s+sessions?|piano\s+(?:special|version|cover)|ambient\s+version|piano\s+house|chill\s+house|hypertechno|hardstyle|chipmunks?|on\s+vacation\s+version|arabic\s+version|a\s*capp?ella|acapp?ella|reggae\s+version|unreale?a?sed|zzang|ameritz|pianoflood|emeraldwave|glowave|melodyz\s+town|atlantic\s+notes|instrutalica|whoss\s+records|allude\s+collective|chartwave|vynx\s+dance|hardaf|lumina\s+lux|deep\s+wave|dhruv\s+gandhi|joongle|nøvacore|novacore)\b/i;
 
     const HOME_HOLIDAY_REGEX =
-      /\b(?:christmas|xmas|christmastime|feliz\s+navidad|carol\s+of\s+the\s+bells|home\s+alone|merry\s+guffmas|guffmas|rudolph|reindeer|frosty\s+the\s+snowman|santa\s+claus|jingle\s+bells|rockin\s+around|mistletoe|sleigh|silent\s+night|winter\s+wonderland|brenda\s+lee|burl\s+ives|andy\s+williams|bobby\s+helms|wham!|boney\s+m\.?)\b/i;
+      /\b(?:christmas|xmas|christmastime|feliz\s+navidad|carol\s+of\s+the\s+bells|home\s+alone|merry\s+guffmas|guffmas|rudolph|reindeer|frosty\s+the\s+snowman|santa\s+claus|santa\s+tell\s+me|jingle\s+bells|rockin\s+around|mistletoe|sleigh|silent\s+night|winter\s+wonderland|underneath\s+the\s+tree|all\s+i\s+want\s+for\s+christmas|last\s+christmas|white\s+christmas|holly\s+jolly|let\s+it\s+snow|kelly\s+clarkson|brenda\s+lee|burl\s+ives|andy\s+williams|bobby\s+helms|wham!|boney\s+m\.?)\b/i;
 
     const HOME_RSS_SPAM_RE =
-      /\b(?:crewkerne|gazette|may\s+the\s+lord|soul\s+archive|archive\s+room|bismark|brother\s+joe|imael\s+angel|cali\s+bee|temper\s+city|stella\s+lefty|rustic\s+drifter|guffmas|gtavi|grand\s+theft\s+auto|ministry|worship)\b/i;
+      /\b(?:crewkerne|gazette|may\s+the\s+lord|soul\s+archive|archive\s+room|bismark|brother\s+joe|imael\s+angel|cali\s+bee|temper\s+city|stella\s+lefty|riley\s+green|rustic\s+drifter|guffmas|gtavi|grand\s+theft\s+auto|ministry|worship)\b/i;
 
     const HOME_VERIFIED_POP_RSS_ARTISTS_RE =
       /\b(?:taylor\s+swift|olivia\s+rodrigo|tate\s+mcrae|ariana\s+grande|tame\s+impala|sabrina\s+carpenter|billie\s+eilish|bruno\s+mars|lady\s+gaga|the\s+weeknd|dua\s+lipa|ed\s+sheeran|post\s+malone|harry\s+styles|doja\s+cat|drake|kendrick\s+lamar|sza|chappell\s+roan|charli\s+xcx|gracie\s+abrams|benson\s+boone|teddy\s+swims|hozier|lana\s+del\s+rey|bad\s+bunny|justin\s+bieber|shawn\s+mendes|katy\s+perry|miley\s+cyrus|adele|coldplay|imagine\s+dragons|maroon\s+5|selena\s+gomez|khalid|camila\s+cabello|sia|rihanna|beyonce|beyonc[eé]|eminem|travis\s+scott|future|metro\s+boomin|jennie|ros[eé]|lisa|jung\s+kook|bts|blackpink|stray\s+kids|morgan\s+wallen|shaboozey|alex\s+warren|lola\s+young|sombr|ravyn\s+lenae|myles\s+smith)\b/i;
@@ -10599,21 +10719,27 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
       return true;
     };
 
-    const fetchItunesCategory = async (query: string, limit = 14) => {
+    const fetchItunesCategory = async (query: string, limit = 14, expectedLanguage?: string) => {
       try {
-        const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=${limit + 8}`;
+        const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=${limit + 10}`;
         const r = await fetch(url, { signal: AbortSignal.timeout(3800) });
         if (!r.ok) return [];
         const data = await r.json();
         const results = data?.results || [];
         const tracks: any[] = [];
+        const seenTitleKeys = new Set<string>();
+        const seenArtKeys = new Set<string>();
         for (const item of results) {
           if (!item?.trackName || !item?.artistName) continue;
           const tTitle = decodeHtmlEntities(item.trackName);
           const tArtist = decodeHtmlEntities(item.artistName);
           const tAlbum = decodeHtmlEntities(item.collectionName || '');
+          const genreName = String(item.primaryGenreName || '').toLowerCase();
           const durSec = item.trackTimeMillis ? Math.round(item.trackTimeMillis / 1000) : 210;
           if (durSec < 75) continue;
+          if (expectedLanguage === 'hindi' && /\b(?:holiday|christmas|children|christian|gospel|country|j-pop|k-pop)\b/i.test(genreName)) {
+            continue;
+          }
           if (
             isJunkMusicText(tTitle, query) ||
             isJunkMusicText(tArtist, query) ||
@@ -10635,6 +10761,11 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
           }
           const artwork = upgradeArtwork(item.artworkUrl100);
           if (!artwork) continue;
+          const dedupKey = extractHomeCoreTitleKey(tTitle);
+          const artKey = artworkKeyOf({ artworkUrl: artwork });
+          if ((dedupKey && seenTitleKeys.has(dedupKey)) || (artKey && seenArtKeys.has(artKey))) continue;
+          if (dedupKey) seenTitleKeys.add(dedupKey);
+          if (artKey) seenArtKeys.add(artKey);
           const streamUrl = `/api/stream/audio?title=${encodeURIComponent(tTitle)}&artist=${encodeURIComponent(tArtist)}`;
           tracks.push({
             id: `itunes-home-${item.trackId}`,
@@ -10670,10 +10801,11 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
 
     const fetchSaavnCategory = async (query: string, limit = 14, expectedLanguage?: string) => {
       try {
-        const results = await fetchSaavnResults(query, limit + 12, 4800);
-        if (results.length === 0) return await fetchItunesCategory(query, limit);
+        const results = await fetchSaavnResults(query, limit + 16, 4800);
+        if (results.length === 0) return await fetchItunesCategory(query, limit, expectedLanguage);
         const tracks: any[] = [];
         const seenTitleKeys = new Set<string>();
+        const seenArtKeys = new Set<string>();
         for (const item of results) {
           if (!item || !item.title) continue;
           const durSec = item.more_info?.duration ? parseInt(item.more_info.duration, 10) : 210;
@@ -10681,6 +10813,9 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
           const { title, artist, album } = extractSaavnTrackMetadata(item);
           const itemLang = String(item.language || '').toLowerCase().trim();
           const plays = item.play_count ? parseInt(item.play_count, 10) : 0;
+          if (expectedLanguage === 'hindi' && plays > 0 && plays < 15000) continue;
+          if (expectedLanguage === 'devotional' && plays > 0 && plays < 5000) continue;
+          if (!expectedLanguage && plays > 0 && plays < 5000) continue;
           if (
             expectedLanguage === 'hindi' &&
             itemLang &&
@@ -10692,7 +10827,7 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
           }
           if (
             expectedLanguage === 'hindi' &&
-            /(?:bhojpuri|bengali|gujarati|marathi|odia|assamese)\s*(?:version|song)?/i.test(
+            /(?:bhojpuri|bengali|gujarati|marathi|odia|assamese|arabic)\s*(?:version|song)?/i.test(
               `${title} ${album} ${item.image || ''}`
             )
           ) {
@@ -10714,11 +10849,13 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
           ) {
             continue;
           }
-          const dedupKey = normalizeForComparison(cleanTitleForMatch(title));
-          if (dedupKey && seenTitleKeys.has(dedupKey)) continue;
-          if (dedupKey) seenTitleKeys.add(dedupKey);
           const artwork = upgradeArtwork(item.image);
           if (!artwork) continue;
+          const dedupKey = extractHomeCoreTitleKey(title);
+          const artKey = artworkKeyOf({ artworkUrl: artwork });
+          if ((dedupKey && seenTitleKeys.has(dedupKey)) || (artKey && seenArtKeys.has(artKey))) continue;
+          if (dedupKey) seenTitleKeys.add(dedupKey);
+          if (artKey) seenArtKeys.add(artKey);
           const directDec = item.more_info?.encrypted_media_url ? decryptSaavnUrl(item.more_info.encrypted_media_url) : '';
           const streamUrl = `/api/stream/audio?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}&saavnId=${encodeURIComponent(String(item.id))}${directDec ? `&streamUrl=${encodeURIComponent(directDec)}` : ''}`;
 
@@ -10749,23 +10886,34 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
           });
         }
         if (tracks.length < 4) {
-          const fallback = await fetchItunesCategory(query, limit);
-          return [...tracks, ...fallback].slice(0, limit);
+          const fallback = await fetchItunesCategory(query, limit, expectedLanguage);
+          for (const ft of fallback) {
+            const dk = extractHomeCoreTitleKey(ft.title);
+            const ak = artworkKeyOf(ft);
+            if ((dk && seenTitleKeys.has(dk)) || (ak && seenArtKeys.has(ak))) continue;
+            if (dk) seenTitleKeys.add(dk);
+            if (ak) seenArtKeys.add(ak);
+            tracks.push(ft);
+            if (tracks.length >= limit) break;
+          }
+          return tracks;
         }
         return tracks;
       } catch {
-        return await fetchItunesCategory(query, limit);
+        return await fetchItunesCategory(query, limit, expectedLanguage);
       }
     };
 
     const fetchDeezerCategory = async (query: string, limit = 14) => {
       try {
-        const url = `https://api.deezer.com/search/track?q=${encodeURIComponent(query)}&limit=${limit + 6}`;
+        const url = `https://api.deezer.com/search/track?q=${encodeURIComponent(query)}&limit=${limit + 8}`;
         const r = await fetch(url, { signal: AbortSignal.timeout(3500) });
         if (!r.ok) return await fetchItunesCategory(query, limit);
         const data = await r.json();
         const results = data?.data || [];
         const tracks: any[] = [];
+        const seenTitleKeys = new Set<string>();
+        const seenArtKeys = new Set<string>();
         for (const item of results) {
           if (!item.title || !item.preview) continue;
           const albumTitle = item.album?.title || '';
@@ -10790,6 +10938,11 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
           }
           const artwork = upgradeArtwork(rawDzArt);
           if (!artwork) continue;
+          const dedupKey = extractHomeCoreTitleKey(item.title);
+          const artKey = artworkKeyOf({ artworkUrl: artwork });
+          if ((dedupKey && seenTitleKeys.has(dedupKey)) || (artKey && seenArtKeys.has(artKey))) continue;
+          if (dedupKey) seenTitleKeys.add(dedupKey);
+          if (artKey) seenArtKeys.add(artKey);
           const streamUrl = `/api/stream/audio?title=${encodeURIComponent(item.title)}&artist=${encodeURIComponent(artist)}`;
 
           tracks.push({
@@ -10821,7 +10974,16 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
         }
         if (tracks.length < 4) {
           const fallback = await fetchItunesCategory(query, limit);
-          return [...tracks, ...fallback].slice(0, limit);
+          for (const ft of fallback) {
+            const dk = extractHomeCoreTitleKey(ft.title);
+            const ak = artworkKeyOf(ft);
+            if ((dk && seenTitleKeys.has(dk)) || (ak && seenArtKeys.has(ak))) continue;
+            if (dk) seenTitleKeys.add(dk);
+            if (ak) seenArtKeys.add(ak);
+            tracks.push(ft);
+            if (tracks.length >= limit) break;
+          }
+          return tracks;
         }
         return tracks;
       } catch {
@@ -10829,20 +10991,23 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
       }
     };
 
-    // Daily rotating multi-artist & popular authentic OST/studio query pools for every category
+    // Daily rotating broad multi-artist & popular authentic OST/studio query pools (never single-movie traps)
     const bollywoodQueries = pickDailyQueries(
       [
-        'Arijit Singh Kesariya',
-        'Aashiqui 2 Tum Hi Ho',
-        'Pritam Ae Dil Hai Mushkil',
-        'Vishal Mishra Kaise Hua',
-        'Jubin Nautiyal Raataan Lambiyan',
-        'Sachin Jigar Stree 2',
-        'Atif Aslam Dil Diyan Gallan',
-        'Anirudh Chaleya Jawan',
-        'Armaan Malik Chale Aana',
+        'Arijit Singh',
+        'Pritam',
+        'Vishal Mishra',
+        'Jubin Nautiyal',
+        'Sachin-Jigar',
+        'Atif Aslam',
+        'Armaan Malik',
+        'Shreya Ghoshal',
+        'Mithoon',
+        'KK',
+        'Sonu Nigam',
+        'Amit Trivedi',
       ],
-      3,
+      5,
       `${seedBase}:bollywood`
     );
 
@@ -10857,7 +11022,7 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
         'Arjan Dhillon',
         'Talwiinder',
       ],
-      3,
+      4,
       `${seedBase}:punjabi`
     );
 
@@ -10905,7 +11070,7 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
         'Yuvan Shankar Raja',
         'Thaman S Telugu',
       ],
-      3,
+      4,
       `${seedBase}:regional`
     );
 
@@ -10919,7 +11084,7 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
         'SXMPRA',
         'Ghostface Playa',
       ],
-      3,
+      4,
       `${seedBase}:phonk`
     );
 
@@ -10933,7 +11098,7 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
         'Bruno Mars',
         'Sachet Parampara',
       ],
-      3,
+      4,
       `${seedBase}:romantic`
     );
 
@@ -10947,7 +11112,7 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
         'Lana Del Rey',
         'Coldplay',
       ],
-      3,
+      4,
       `${seedBase}:relax`
     );
 
@@ -10961,7 +11126,7 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
         'Tate McRae',
         'Sam Smith',
       ],
-      3,
+      4,
       `${seedBase}:sad`
     );
 
@@ -10990,7 +11155,7 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
         'Foo Fighters',
         'Queen',
       ],
-      3,
+      4,
       `${seedBase}:rock`
     );
 
@@ -11004,7 +11169,7 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
         'Kygo',
         'David Guetta',
       ],
-      3,
+      4,
       `${seedBase}:edm`
     );
 
@@ -11036,7 +11201,7 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
       Promise.all(bollywoodQueries.map((q) => fetchSaavnCategory(q, 14, 'hindi'))),
       Promise.all(punjabiQueries.map((q) => fetchSaavnCategory(q, 14))),
       Promise.all(haryanviQueries.map((q) => fetchSaavnCategory(q, 10))),
-      Promise.all(devotionalQueries.map((q) => fetchSaavnCategory(q, 12))),
+      Promise.all(devotionalQueries.map((q) => fetchSaavnCategory(q, 12, 'devotional'))),
       Promise.all(regionalQueries.map((q) => fetchSaavnCategory(q, 12))),
       fetch('https://api.deezer.com/chart/0/tracks?limit=35', { signal: AbortSignal.timeout(4000) }).then((r) => r.json()).catch(() => ({ data: [] })),
       fetch('https://itunes.apple.com/us/rss/topsongs/limit=35/json', { signal: AbortSignal.timeout(4000) }).then((r) => r.json()).catch(() => ({ feed: { entry: [] } })),
@@ -11052,23 +11217,58 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
         pickDailyQueries(['The Weeknd', 'Dua Lipa', 'Bruno Mars', 'Post Malone', 'Sabrina Carpenter'], 1, `${seedBase}:gextra`)[0],
         12
       ),
+      (() => {
+        const fetchCuratedHit = async (
+          fetcher: (q: string, limit?: number) => Promise<any[]>,
+          artist: string,
+          title: string,
+          limit: number
+        ) => {
+          const list = await fetcher(`${artist} ${title}`, limit);
+          const aToks = normalizeForComparison(artist).split(' ').filter((w) => w.length >= 2);
+          const tToks = normalizeForComparison(title).split(' ').filter((w) => w.length >= 3);
+          return (list || []).filter((t: any) => {
+            const ca = normalizeForComparison(t?.artist || '');
+            const ct = normalizeForComparison(t?.title || '');
+            const artistOk = aToks.length === 0 || aToks.every((w) => hasWholeWord(ca, w));
+            const titleOk =
+              tToks.length === 0 ||
+              tToks.filter((w) => hasWholeWord(ct, w)).length >= Math.min(tToks.length, Math.max(1, Math.ceil(tToks.length * 0.5)));
+            return artistOk && titleOk;
+          });
+        };
+        return Promise.all([
+          ...[
+            ['Sabrina Carpenter', 'Espresso'],
+            ['Bruno Mars', 'Die With A Smile'],
+            ['Billie Eilish', 'Birds of a Feather'],
+            ['Ed Sheeran', 'Shape of You'],
+            ['Taylor Swift', 'Cruel Summer'],
+            ['Ariana Grande', 'we cant be friends'],
+          ].map(([a, t]) => fetchCuratedHit(fetchDeezerCategory, a, t, 5)),
+          ...[
+            ['Dua Lipa', 'Houdini'],
+            ['Chappell Roan', 'Good Luck Babe'],
+            ['Benson Boone', 'Beautiful Things'],
+            ['Harry Styles', 'As It Was'],
+            ['Olivia Rodrigo', 'vampire'],
+            ['Gracie Abrams', 'That So True'],
+            ['Tate McRae', 'greedy'],
+            ['Teddy Swims', 'Lose Control'],
+          ].map(([a, t]) => fetchCuratedHit(fetchItunesCategory, a, t, 6)),
+        ]);
+      })(),
       Promise.all(
         [
-          'Sabrina Carpenter Espresso',
-          'Bruno Mars Die With A Smile',
-          'Billie Eilish Birds of a Feather',
-          'Ed Sheeran Shape of You',
-          'Taylor Swift Cruel Summer',
-          'Ariana Grande we cant be friends',
-        ].map((q) => fetchDeezerCategory(q, 6))
-      ),
-      Promise.all(
-        [
-          'The Weeknd Blinding Lights',
-          'Dua Lipa Levitating',
-          'Tame Impala Dracula',
-          'Lady Gaga Abracadabra',
-        ].map((q) => fetchDeezerCategory(q, 6))
+          ['The Weeknd', 'Blinding Lights'],
+          ['Dua Lipa', 'Levitating'],
+          ['Tame Impala', 'Dracula'],
+          ['Lady Gaga', 'Abracadabra'],
+        ].map(async ([a, t]) => {
+          const list = await fetchDeezerCategory(`${a} ${t}`, 6);
+          const aToks = normalizeForComparison(a).split(' ').filter((w) => w.length >= 2);
+          return (list || []).filter((item: any) => aToks.every((w) => hasWholeWord(normalizeForComparison(item?.artist || ''), w)));
+        })
       ),
     ]);
 
@@ -11145,7 +11345,7 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
       }
       const albStr = String(album || '').trim();
       const isSingleRelease = /\s-\s*Single$/i.test(albStr) || !albStr;
-      if (isSingleRelease && !HOME_VERIFIED_POP_RSS_ARTISTS_RE.test(artist)) {
+      if ((categoryTag === 'pop' || categoryTag === 'global' || isSingleRelease) && !HOME_VERIFIED_POP_RSS_ARTISTS_RE.test(artist)) {
         return false;
       }
       return true;
@@ -11459,8 +11659,8 @@ app.get('/api/home/feed', async (req: Request, res: Response) => {
     ];
     if (isVercelRuntime) {
       await Promise.race([
-        resolveAuthenticArtworkForTracks(allHomeSections, 16),
-        new Promise<void>((resolve) => setTimeout(resolve, 2600)),
+        resolveAuthenticArtworkForTracks(allHomeSections, 24),
+        new Promise<void>((resolve) => setTimeout(resolve, 2800)),
       ]);
     } else {
       await resolveAuthenticArtworkForTracks(allHomeSections, 48);
@@ -11631,7 +11831,7 @@ app.get('/api/home/category-more', async (req: Request, res: Response) => {
 
         const isHolidayNoise = (t: string, a: string, alb?: string) =>
           (category === 'global' || category === 'pop' || category === 'trending') &&
-          /\b(?:christmas|xmas|christmastime|feliz\s+navidad|carol\s+of\s+the\s+bells|home\s+alone|merry\s+guffmas|guffmas|santa\s+claus|jingle\s+bells|rockin\s+around|mistletoe|sleigh|silent\s+night|winter\s+wonderland|wham!)\b/i.test(
+          /\b(?:christmas|xmas|christmastime|feliz\s+navidad|carol\s+of\s+the\s+bells|home\s+alone|merry\s+guffmas|guffmas|santa\s+claus|santa\s+tell\s+me|jingle\s+bells|rockin\s+around|mistletoe|sleigh|silent\s+night|winter\s+wonderland|underneath\s+the\s+tree|all\s+i\s+want\s+for\s+christmas|last\s+christmas|white\s+christmas|holly\s+jolly|let\s+it\s+snow|kelly\s+clarkson|wham!)\b/i.test(
             `${t} ${a} ${alb || ''}`
           );
 
@@ -11654,6 +11854,12 @@ app.get('/api/home/category-more', async (req: Request, res: Response) => {
           }
           if (
             category === 'bollywood' &&
+            /(?:bhojpuri|bengali|gujarati|marathi|odia|assamese|arabic)\s*(?:version|song)?/i.test(combined)
+          ) {
+            return true;
+          }
+          if (
+            category === 'bollywood' &&
             lang &&
             /^(?:bhojpuri|bengali|gujarati|marathi|odia|oriya|assamese|rajasthani|maithili|chhattisgarhi|kannada|malayalam|tamil|telugu|punjabi|haryanvi)$/i.test(
               lang
@@ -11665,7 +11871,7 @@ app.get('/api/home/category-more', async (req: Request, res: Response) => {
         };
 
         const HOME_MORE_KNOCKOFF_RE =
-          /\b(nu rock city|cover up|jenny clifford|live from apple music|apple\s+music\s+live:?|t[\s-]*series\s+acoustics|the\s+unwind\s+mix|unwind\s+mix|covers?\s+at\s+work|soft\s+bollywood\s+covers?|melodies\s+of\b|moments\s+with\b|sufi\s+version|tribute to|made famous by|in the style of|karaoke|instrumental|8-bit|lullaby|rockabye|sped up|slowed|reverb|nightcore|northern lights quintet|your anxiety buddy|dark vibes|sound tower|melody fall|tuneit|jima|deezer\s+sessions?)\b/i;
+          /\b(nu rock city|cover up|jenny clifford|live from apple music|apple\s+music\s+live:?|t[\s-]*series\s+acoustics|the\s+unwind\s+mix|unwind\s+mix|covers?\s+at\s+work|soft\s+bollywood\s+covers?|melodies\s+of\b|moments\s+with\b|sufi\s+version|tribute to|made famous by|in the style of|karaoke|instrumental|8-bit|lullaby|rockabye|sped up|slowed|reverb|nightcore|northern lights quintet|your anxiety buddy|dark vibes|sound tower|melody fall|tuneit|jima|deezer\s+sessions?|piano\s+(?:special|version|cover)|ambient\s+version|piano\s+house|chill\s+house|hypertechno|hardstyle|chipmunks?|on\s+vacation\s+version|arabic\s+version|zzang|ameritz|pianoflood|emeraldwave|glowave|melodyz\s+town|atlantic\s+notes|instrutalica|whoss\s+records|allude\s+collective|chartwave|vynx\s+dance|hardaf|lumina\s+lux|deep\s+wave|dhruv\s+gandhi|joongle|nøvacore|novacore)\b/i;
 
         for (const d of deezerItems) {
           if (!d?.title || !d?.artist?.name) continue;
@@ -11745,6 +11951,12 @@ app.get('/api/home/category-more', async (req: Request, res: Response) => {
             (category === 'phonk' || category === 'rock' || category === 'electronic' || category === 'global' || category === 'pop') &&
             plays < 100000
           ) {
+            continue;
+          }
+          if (category === 'bollywood' && plays > 0 && plays < 15000) {
+            continue;
+          }
+          if (plays > 0 && plays < 5000) {
             continue;
           }
           if (
@@ -11850,8 +12062,15 @@ app.get('/api/home/category-more', async (req: Request, res: Response) => {
     const maxArtistMore = category === 'haryanvi' ? 2 : 3;
 
     for (const t of combined) {
-      const tk = normalizeForComparison(cleanTitleForMatch(t.title));
-      const ak = String(t.artworkUrl || '').split('?')[0].replace(/-\d+x\d+\./, '.').toLowerCase();
+      const tk = normalizeForComparison(
+        cleanTitleForMatch(t.title)
+          .replace(/\s*[-–—]\s*(?:piano|special|arabic|punjabi|bengali|bhojpuri|tamil|telugu|hindi|english|acoustic|unplugged|reprise|ambient|lofi|lo-fi|chipmunks?|hardstyle|hypertechno|version).*$/i, '')
+      );
+      const rawArt = String(t.artworkUrl || '').trim();
+      const dzArtMatch = rawArt.match(/\/images\/cover\/([a-z0-9]+)\//i);
+      const ak = dzArtMatch?.[1]
+        ? `dzcover:${dzArtMatch[1].toLowerCase()}`
+        : rawArt.split('?')[0].replace(/-\d+x\d+\./, '.').replace(/\/\d+x\d+bb/, '/artwork').toLowerCase();
       const artistKey = normalizePrimaryArtistKey(t.artist);
       if (seenIds.has(t.id) || (tk && seenTitles.has(tk)) || (ak && seenArtworks.has(ak))) continue;
       if (artistKey && (artistCounts.get(artistKey) || 0) >= maxArtistMore) continue;
@@ -11900,19 +12119,35 @@ function cleanArtistForMatch(rawArtist: string): string {
     .trim();
 }
 
+const ARTIST_STOP_WORDS = new Set([
+  'the', 'and', 'with', 'feat', 'for', 'new', 'old', 'big', 'lil',
+  'mr', 'ms', 'mrs', 'dr', 'dj', 'mc', 'sir', 'king', 'queen',
+  'official', 'music', 'records', 'artist', 'unknown', 'ft',
+  'shri', 'sri', 'pandit', 'pt', 'pujya', 'bhaishri', 'bhaishree',
+]);
+
+function extractSignificantArtistTokens(normalizedArtist: string, minLen = 3): string[] {
+  const raw = normalizedArtist.split(' ').filter((w) => w.length >= minLen);
+  const filtered = raw.filter((w) => !ARTIST_STOP_WORDS.has(w));
+  return filtered.length > 0 ? filtered : raw;
+}
+
 const VARIANT_MODIFIER_WORDS = [
-  'nightcore', 'daycore', 'techno', 'sped up', 'speed up', 'slowed', 'reverb', 'reverbed',
-  'lofi', 'lo-fi', 'ambient', '8d', '9d', '16d', '24d', 'karaoke', 'instrumental', 'tribute',
-  'cover', 'covers', 'rendition', 'fingerstyle', 'orchestral', 'piano version', 'guitar version', 'flute version',
-  'violin version', 'remix', 'mashup', 'bootleg', 'ringtone', 'parody', 'chipmunk',
-  'remake', 'acoustic', 'unplugged', 'teaser', 'promo', 'trailer', 'happy diwali',
+  'nightcore', 'daycore', 'techno', 'hypertechno', 'hardstyle', 'sped up', 'speed up', 'slowed', 'reverb', 'reverbed',
+  'lofi', 'lo-fi', 'low fidelity', 'ambient', 'ambient version', 'piano house', 'chill house', 'stutter', 'dnb flip', 'flip',
+  '8d', '9d', '16d', '24d', 'karaoke', 'melody karaoke', 'instrumental karaoke', 'instrumental', 'tribute',
+  'cover', 'covers', 'rendition', 'fingerstyle', 'orchestral', 'piano version', 'piano special', 'guitar version', 'flute version',
+  'violin version', 'remix', 'mashup', 'bootleg', 'ringtone', 'parody', 'chipmunk', 'chipmunks',
+  'remake', 'fixed version', 'on vacation version', 'acoustic', 'unplugged', 'teaser', 'promo', 'trailer', 'happy diwali',
   'bass boosted', 'club mix', 'dj mix', 'recreated', 'reprise', 'quintet', 'quartet', 'orchestra',
-  'unofficial', 'vocals only', 'acapella', 'a capella', 'inspired by', 'reimagined',
+  'unofficial', 'vocals only', 'acapella', 'acappella', 'a capella', 'a cappella', 'inspired by', 'reimagined',
+  'reggae', 'reggaeton', 'bossa', 'salsa', 'unreleased', 'unrealesed', 'leaked', 'demo', 'version by',
   'choreography', 'tutorial', 'jukebox', 'medley', 'female version', 'male version',
   'sad version', 'english version', 'hindi version', 'punjabi version', 'bengali version',
+  'reaction', 'vlog', 'hair', 'dyed', 'makeup', '1 hour', '1hr',
 ];
 
-const KNOCKOFF_LABEL_REGEX = /\b(zzang|hit crew|ameritz|sing king|cover band|it'?s a cover up|jenny clifford|nu rock city|glowave|instrutalica|novacore|nøvacore|void district|atlantic notes|arcade player|lullaby|rockabye|tribute|northern lights quintet|your anxiety buddy|dark vibes|sound tower|melody fall|louselv|dr0ve|mr\.?\s*\$ks)\b/i;
+const KNOCKOFF_LABEL_REGEX = /\b(zzang|hit crew|ameritz|sing king|cover band|it'?s a cover up|jenny clifford|nu rock city|glowave|instrutalica|novacore|nøvacore|void district|atlantic notes|arcade player|lullaby|rockabye|tribute|northern lights quintet|your anxiety buddy|dark vibes|sound tower|melody fall|louselv|dr0ve|mr\.?\s*\$ks|pianoflood|emeraldwave|melodyz\s+town|whoss\s+records|allude\s+collective|chartwave|vynx\s+dance|hardaf|joongle|lumina\s+lux|deep\s+wave|dhruv\s+gandhi|7clouds|lee\s+wright|darlyn\s+joy|itamar\s+junior|minh\s+prime|refinery29|reggaesta)\b/i;
 
 function buildAudioStreamCacheKey(title: string, artist: string, saavnId = ''): string {
   const norm = `${normalizeForComparison(title)}|${normalizeForComparison(artist)}|${saavnId.trim()}`;
@@ -11936,10 +12171,16 @@ function doesPreviewMatchTrack(candTitle: string, candArtist: string, reqTitle: 
   const candNormTitle = normalizeForComparison(cleanTitleForMatch(candTitle));
   if (!reqNormTitle || !candNormTitle) return false;
 
+  const isOriginalReq = !extractTrackVariantTag(reqTitle);
+  const candMetaLower = `${candTitle || ''} ${candArtist || ''}`.toLowerCase();
+  if (KNOCKOFF_LABEL_REGEX.test(candMetaLower)) return false;
+  if (isOriginalReq && extractTrackVariantTag(candTitle)) return false;
+  if (isOriginalReq && isJunkMusicText(candTitle, reqTitle)) return false;
+
   const reqArtistNorm = normalizeForComparison(cleanArtistForMatch(reqArtist));
   const candArtistNorm = normalizeForComparison(`${candArtist || ''} ${candTitle || ''}`);
   if (reqArtistNorm) {
-    const aTokens = reqArtistNorm.split(' ').filter((w) => w.length >= 2);
+    const aTokens = extractSignificantArtistTokens(reqArtistNorm, 2);
     if (aTokens.length > 0 && !aTokens.some((w) => hasWholeWord(candArtistNorm, w))) {
       return false;
     }
@@ -11947,10 +12188,7 @@ function doesPreviewMatchTrack(candTitle: string, candArtist: string, reqTitle: 
 
   const reqTokens = reqNormTitle.split(' ').filter((w) => w.length >= 2);
   if (reqTokens.length === 1) {
-    if (
-      candNormTitle !== reqNormTitle &&
-      !(candNormTitle.startsWith(`${reqNormTitle} `) && candNormTitle.length <= reqNormTitle.length + 12)
-    ) {
+    if (candNormTitle !== reqNormTitle) {
       return false;
     }
   } else if (reqTokens.length > 1) {
@@ -11976,7 +12214,11 @@ async function fetchSaavnMasterById(saavnId: string, reqTitle = '', reqArtist = 
 
     if (reqTitle) {
       const meta = extractSaavnTrackMetadata(song);
-      if (isJunkMusicText(meta.title, reqTitle) || isFakeCompilationOrBootleg(meta.title, meta.artist, meta.album, reqTitle)) {
+      if (
+        isJunkMusicText(meta.title, reqTitle) ||
+        isFakeCompilationOrBootleg(meta.title, meta.artist, meta.album, reqTitle) ||
+        KNOCKOFF_LABEL_REGEX.test(`${meta.title} ${meta.artist} ${meta.album || ''} ${song.more_info?.label || ''}`)
+      ) {
         return null;
       }
       const reqT = cleanTitleForLookup(reqTitle);
@@ -11986,7 +12228,7 @@ async function fetchSaavnMasterById(saavnId: string, reqTitle = '', reqArtist = 
         return null;
       }
       if (reqArtist && !/unknown|various|artist/i.test(reqArtist) && meta.artist !== 'Unknown Artist') {
-        const reqA = normalizeForComparison(cleanArtistForMatch(reqArtist)).split(' ').filter((w) => w.length >= 3);
+        const reqA = extractSignificantArtistTokens(normalizeForComparison(cleanArtistForMatch(reqArtist)), 3);
         const songA = normalizeForComparison(`${meta.artist} ${song.subtitle || ''} ${song.more_info?.singers || ''} ${song.more_info?.music || ''}`);
         if (reqA.length > 0 && songA && !reqA.some((w) => songA.includes(w)) && songT !== reqT) {
           return null;
@@ -12098,8 +12340,8 @@ function scoreSaavnCandidate(item: any, rawTitle: string, rawArtist: string): nu
   const singerArtistStr = normalizeForComparison(singerArtistArr.join(' '));
 
   if (!isGenericReqArtist) {
-    const aTokens = reqArtistNorm.split(' ').filter((w) => w.length >= 3 && !/^(pujya|bhaishri|bhaishree|shri|sri|pandit|pt|dr|mr|the|feat|ft)$/i.test(w));
-    const fullTokens = allReqArtistsNorm.split(' ').filter((w) => w.length >= 3 && !/^(pujya|bhaishri|bhaishree|shri|sri|pandit|pt|dr|mr|the|feat|ft)$/i.test(w));
+    const aTokens = extractSignificantArtistTokens(reqArtistNorm, 3);
+    const fullTokens = extractSignificantArtistTokens(allReqArtistsNorm, 3);
     const matchesPrimary = aTokens.length > 0 && aTokens.every((tok) => hasWholeWord(primArtistStr, tok));
     const matchesPrimaryAny = aTokens.length > 0 && aTokens.some((tok) => hasWholeWord(primArtistStr, tok));
     const matchesAnyPrimary = fullTokens.length > 0 && fullTokens.some((tok) => hasWholeWord(primArtistStr, tok));
@@ -12110,6 +12352,10 @@ function scoreSaavnCandidate(item: any, rawTitle: string, rawArtist: string): nu
       primaryArtistsArr.length === 0 &&
       ((aTokens.length > 0 && aTokens.some((tok) => hasWholeWord(allArtistStr, tok))) ||
         (fullTokens.length > 0 && fullTokens.some((tok) => hasWholeWord(allArtistStr, tok))));
+
+    if (plays > 0 && plays < 1000 && !matchesPrimary) {
+      return -1;
+    }
 
     if (matchesPrimary) score += 165;
     else if (matchesPrimaryAny) score += 135;
@@ -12126,12 +12372,13 @@ function scoreSaavnCandidate(item: any, rawTitle: string, rawArtist: string): nu
     } else return -1;
   }
 
-  // Studio quality, play count & original-cut bonuses (official masters beat low-play uploads)
+  // Studio quality, play count & original-cut bonuses (official masters beat low-play uploads & knockoffs)
   if (dur >= 90 && dur <= 560) score += 40;
   if (labelLower && !labelLower.includes('lyric') && !labelLower.includes('karaoke')) score += 30;
   if (normalizeForComparison(candTitleRaw) === reqNormTitle) score += 20;
   if (plays > 0) score += Math.min(100, Math.floor(Math.log10(plays + 1) * 12));
-  if (plays > 0 && plays < 5000) score -= 80;
+  if (plays > 0 && plays < 500) score -= 220;
+  else if (plays > 0 && plays < 5000) score -= 110;
 
   return score;
 }
@@ -12187,31 +12434,59 @@ async function fetchAudiusStreamUrl(rawTitle: string, rawArtist = ''): Promise<s
       if (Array.isArray(tracks) && tracks.length > 0) {
         const reqLower = rawTitle.toLowerCase();
         const isOriginalReq = !/\b(cover|remix|slowed|reverb|lofi|lo-fi|nightcore|sped up|karaoke|instrumental|recreated|reprise|acapella|vocals only)\b/i.test(reqLower);
+        const isLongDevotionalReq = /\b(bhajan|aarti|chalisa|mantra|stotra|stotram|kirtan|qawwali)\b/i.test(reqLower);
         const titleTokens = normalizeForComparison(cleanT).split(' ').filter((w) => w.length >= 2);
-        const artistTokens = normalizeForComparison(cleanA).split(' ').filter((w) => w.length >= 2);
+        const artistTokens = extractSignificantArtistTokens(normalizeForComparison(cleanA), 2);
 
         for (const item of tracks) {
           if (!item?.id || !item?.title) continue;
-          if (!item.duration || item.duration < 75) continue;
+          if (!item.duration || item.duration < 75 || (!isLongDevotionalReq && item.duration > 420)) continue;
           const tLower = `${item.title || ''} ${item.user?.name || ''}`.toLowerCase();
           if (
             isOriginalReq &&
-            /\b(cover|fingerstyle|karaoke|instrumental|tribute|slowed|reverb|nightcore|sped up|lofi|lo-fi|remix|mashup|8d|live|recreated|reprise|acapella|vocals only|quintet|quartet)\b/i.test(
-              tLower
-            )
+            (extractTrackVariantTag(item.title) ||
+              isJunkMusicText(item.title, rawTitle) ||
+              /\b(cover|fingerstyle|karaoke|instrumental|tribute|slowed|reverb|nightcore|sped up|lofi|lo-fi|low fidelity|remix|mashup|8d|live|recreated|reprise|a\s*capp?ella|acapp?ella|vocals only|quintet|quartet|edit|bootleg|violin|remake|chipmunks?|dj|hardstyle|hypertechno|piano|guitar|flute|ambient|club|extended|1\s*hour|1hr|loop|fixed|reggae|reggaeton|bossa|salsa|unreale?a?sed|leaked?|demo|version\s+by|flip)\b/i.test(
+                tLower
+              ))
           ) {
             continue;
           }
           if (KNOCKOFF_LABEL_REGEX.test(tLower)) continue;
           const tNorm = normalizeForComparison(cleanTitleForMatch(item.title));
           const reqNormT = normalizeForComparison(cleanT);
-          const uNorm = normalizeForComparison(`${item.user?.name || ''} ${item.user?.handle || ''} ${item.title}`);
+          const uploaderOnlyNorm = normalizeForComparison(`${item.user?.name || ''} ${item.user?.handle || ''}`);
+          const uploaderCompact = uploaderOnlyNorm.replace(/\s+/g, '');
+          const reqArtistCompact = normalizeForComparison(cleanA).replace(/\s+/g, '');
           if (titleTokens.length === 1) {
-            if (tNorm !== reqNormT && !(tNorm.startsWith(`${reqNormT} `) && tNorm.split(' ').length <= 3)) continue;
-          } else if (titleTokens.length > 1 && !titleTokens.every((w) => hasWholeWord(tNorm, w))) {
-            continue;
+            if (tNorm !== reqNormT) continue;
+          } else if (titleTokens.length > 1) {
+            if (!titleTokens.every((w) => hasWholeWord(tNorm, w))) continue;
+            const reqAllTitleWords = new Set(reqNormT.split(' ').filter(Boolean));
+            const allArtistToks = normalizeForComparison(rawArtist).split(' ').filter((w) => w.length >= 2);
+            const extraToks = tNorm
+              .split(' ')
+              .filter(
+                (w) =>
+                  w.length >= 1 &&
+                  !reqAllTitleWords.has(w) &&
+                  !titleTokens.includes(w) &&
+                  !artistTokens.includes(w) &&
+                  !allArtistToks.includes(w) &&
+                  !ARTIST_STOP_WORDS.has(w)
+              );
+            if (extraToks.length > 1) continue;
           }
-          if (artistTokens.length > 0 && !artistTokens.some((w) => hasWholeWord(uNorm, w))) continue;
+          if (artistTokens.length > 0) {
+            const uploaderMatches =
+              artistTokens.some((w) => hasWholeWord(uploaderOnlyNorm, w)) ||
+              (reqArtistCompact.length >= 4 && uploaderCompact.includes(reqArtistCompact));
+            if (!uploaderMatches) continue;
+            if (isOriginalReq && item.user?.is_verified !== true && uploaderCompact !== reqArtistCompact) {
+              const handleCompact = normalizeForComparison(item.user?.handle || '').replace(/\s+/g, '');
+              if (handleCompact !== reqArtistCompact) continue;
+            }
+          }
 
           return `https://discoveryprovider.audius.co/v1/tracks/${item.id}/stream?app_name=novamusic`;
         }
@@ -12306,21 +12581,39 @@ async function findAccurateAudioStreamUrl(title: string, artist: string): Promis
       const tracks = data?.collection || [];
 
       const isOriginal = !/\b(remix|mashup|slowed|reverb|lofi|lo-fi|nightcore|sped up|speed up|cover|acoustic|live)\b/i.test(title);
+      const isLongDevotionalReq = /\b(bhajan|aarti|chalisa|mantra|stotra|stotram|kirtan|qawwali|classical)\b/i.test(title);
       const titleWords = normalizeForComparison(cleanTitle).split(' ').filter((w) => w.length >= 2);
-      const artistWords = normalizeForComparison(cleanArtist).split(' ').filter((w) => w.length >= 2);
+      const artistWords = extractSignificantArtistTokens(normalizeForComparison(cleanArtist), 2);
 
-      // Filter out 30s Go+ SNIP previews, wrong titles/artists, covers & remixes
+      const SC_GENERIC_TAGS = new Set([
+        'official', 'audio', 'video', 'music', 'lyric', 'lyrics', 'hd', '4k', 'original', 'single', 'album',
+        'master', 'remastered', 'explicit', 'clean', 'radio', 'feat', 'ft', 'featuring', 'with', 'prod', 'hq',
+        'topic', 'vevo', 'by', 'out', 'now',
+      ]);
+      const SC_OFFICIAL_LABEL_RE =
+        /\b(?:t\s*series|tseries|sony\s*music|sonymusic|zee\s*music|zeemusic|saregama|yrf|yash\s*raj|tips|speed\s*records|universal\s*music|warner\s*music|atlantic\s*records|columbia\s*records|republic\s*records|interscope|island\s*records|xl\s*recordings|rca\s*records|def\s*jam|vevo|darkroom|xo|capitol\s*records|polydor|parlophone|virgin\s*records|epic\s*records|spinnin|monstercat|ncs|nocopyrightsounds)\b/i;
+      const reqArtistCompact = normalizeForComparison(cleanArtist).replace(/\s+/g, '');
+
+      // Filter out 30s Go+ SNIP previews, wrong titles/artists, amateur covers, genre remakes, leaks & long loops
       const scored = tracks
         .filter((t: any) => {
           if (!t?.title || !t?.media?.transcodings?.length) return false;
           if (t.policy === 'SNIP' || !t.duration || t.duration < 75000) return false;
+          if (!isLongDevotionalReq && t.duration > 380000) return false;
           const validTranscodings = t.media.transcodings.filter((tr: any) => !tr.snipped && !String(tr.url || '').includes('/preview'));
           if (validTranscodings.length === 0) return false;
 
-          const tLower = `${t.title || ''} ${t.user?.username || ''}`.toLowerCase();
-          if (/\b(karaoke|tribute|fingerstyle|instrumental|8d audio|parody|ringtone|teaser|snippet|type beat|bass boosted|cover by|male version|female version|recreated|reprise|quintet|quartet|orchestra|vocals only|acapella|unofficial)\b/i.test(tLower)) return false;
+          const tLower = `${t.title || ''} ${t.user?.username || ''} ${t.user?.permalink || ''}`.toLowerCase();
+          if (/\b(karaoke|tribute|fingerstyle|instrumental|8d audio|parody|ringtone|teaser|snippet|type beat|bass boosted|cover by|male version|female version|recreated|reprise|quintet|quartet|orchestra|vocals only|a\s*capp?ella|acapp?ella|unofficial|1\s*hour|1hr|full\s+song|fixed\s+version|ai\s+cover)\b/i.test(tLower)) return false;
           if (KNOCKOFF_LABEL_REGEX.test(tLower)) return false;
-          if (isOriginal && /\b(remix|remake|bootleg|hardstyle|slowed|reverb|reverbed|nightcore|sped up|speed up|lofi|lo-fi|cover|mashup|live at|concert|unplugged|acoustic|flip|rework|piano version|guitar version)\b/i.test(tLower)) {
+          if (
+            isOriginal &&
+            (Boolean(extractTrackVariantTag(t.title)) ||
+              isJunkMusicText(t.title, title) ||
+              isFakeCompilationOrBootleg(t.title, t.user?.username || '', '', title) ||
+              /\b(remix|remake|bootleg|hardstyle|hypertechno|chipmunks?|loop|dm|slowed|reverb|reverbed|nightcore|daycore|sped up|speed up|lofi|lo-fi|low fidelity|cover|mashup|live|concert|unplugged|acoustic|flip|rework|piano|guitar|violin|flute|cello|ambient|chill house|fan edit|edit|vip|reggae|reggaeton|bossa|salsa|cumbia|bachata|jazz|metal|punk|dubstep|drill|dnb|unreale?a?sed|leaked?|demo|version\s+by|pitched|stripped|bbc|tiny\s+desk|radio\s+1|lounge|tiktok|vaporwave|synthwave|chiptune)\b/i.test(tLower) ||
+              /\(\s*[^)]*\bby\s+[a-z]/i.test(String(t.title || '')))
+          ) {
             return false;
           }
           return true;
@@ -12330,22 +12623,41 @@ async function findAccurateAudioStreamUrl(title: string, artist: string): Promis
           const candCleanNorm = normalizeForComparison(cleanTitleForMatch(t.title));
           const tNorm = normalizeForComparison(t.title);
           const uploaderNorm = normalizeForComparison(t.user?.username || '');
-          const combined = `${tNorm} ${uploaderNorm}`;
+          const permalinkNorm = normalizeForComparison(t.user?.permalink || '');
+          const uploaderAll = `${uploaderNorm} ${permalinkNorm}`.trim();
+          const uploaderCompact = uploaderNorm.replace(/\s+/g, '');
+          const permalinkCompact = permalinkNorm.replace(/\s+/g, '');
+          const combined = `${tNorm} ${uploaderAll}`;
           const reqNormTitle = normalizeForComparison(cleanTitle);
+
+          // Reject extra unrelated words in title (e.g. "true blue - billie eilish" must never match "BLUE")
+          const reqAllTitleWords = new Set(reqNormTitle.split(' ').filter(Boolean));
+          const allArtistToks = normalizeForComparison(artist).split(' ').filter((w) => w.length >= 2);
+          const candWords = candCleanNorm.split(' ').filter((w) => w.length >= 1);
+          const extraWords = candWords.filter(
+            (w) =>
+              !reqAllTitleWords.has(w) &&
+              !titleWords.includes(w) &&
+              !artistWords.includes(w) &&
+              !allArtistToks.includes(w) &&
+              !ARTIST_STOP_WORDS.has(w) &&
+              !SC_GENERIC_TAGS.has(w)
+          );
+          if (extraWords.length > (titleWords.length === 1 ? 0 : 1)) {
+            return { t, score: -1 };
+          }
 
           if (candCleanNorm === reqNormTitle) {
             score += 170;
           } else if (titleWords.length === 1) {
             const artistPresentInTitle =
               artistWords.length > 0 && artistWords.every((w) => hasWholeWord(tNorm, w));
-            if (candCleanNorm.startsWith(`${reqNormTitle} `) && candCleanNorm.split(' ').length <= 3) {
-              score += 110;
-            } else if (artistPresentInTitle && hasWholeWord(candCleanNorm, reqNormTitle) && candCleanNorm.length <= reqNormTitle.length + cleanArtist.length + 8) {
-              score += 145;
+            if (artistPresentInTitle && hasWholeWord(candCleanNorm, reqNormTitle) && extraWords.length === 0) {
+              score += 150;
             } else {
               return { t, score: -1 };
             }
-          } else if (titleWords.length > 0 && titleWords.every((w) => hasWholeWord(tNorm, w))) {
+          } else if (titleWords.length > 0 && titleWords.every((w) => hasWholeWord(candCleanNorm, w))) {
             score += 135;
           } else {
             return { t, score: -1 };
@@ -12353,14 +12665,29 @@ async function findAccurateAudioStreamUrl(title: string, artist: string): Promis
 
           if (artistWords.length > 0) {
             const allMatch = artistWords.every((w) => hasWholeWord(combined, w));
-            const anyMatch = artistWords.some((w) => w.length >= 3 && hasWholeWord(combined, w));
+            const anyMatch = artistWords.some((w) => w.length >= 2 && hasWholeWord(combined, w));
             if (allMatch) score += 120;
             else if (anyMatch) score += 95;
             else return { t, score: -1 };
+
+            if (isOriginal) {
+              const uploaderMatchesArtist =
+                artistWords.every((w) => hasWholeWord(uploaderAll, w)) ||
+                (reqArtistCompact.length >= 4 &&
+                  (uploaderCompact.includes(reqArtistCompact) || permalinkCompact.includes(reqArtistCompact)));
+              const isVerifiedAccount = t.user?.verified === true;
+              const isExactIndieMatch =
+                reqArtistCompact.length >= 4 &&
+                (uploaderCompact === reqArtistCompact || permalinkCompact === reqArtistCompact);
+              const isVerifiedOfficialLabel = isVerifiedAccount && SC_OFFICIAL_LABEL_RE.test(uploaderAll);
+              if (!((isVerifiedAccount && uploaderMatchesArtist) || isVerifiedOfficialLabel || isExactIndieMatch)) {
+                return { t, score: -1 };
+              }
+            }
           }
 
-          if (t.duration >= 90000 && t.duration <= 480000) score += 50;
-          else if (t.duration > 540000) score -= 90;
+          if (t.duration >= 90000 && t.duration <= 420000) score += 50;
+          else if (t.duration > 480000) score -= 90;
 
           const validTranscodings = t.media.transcodings.filter((tr: any) => !tr.snipped);
           if (validTranscodings.some((tr: any) => tr.format?.protocol === 'progressive')) {
@@ -12374,10 +12701,11 @@ async function findAccurateAudioStreamUrl(title: string, artist: string): Promis
       for (const item of scored.slice(0, 3)) {
         const validTranscodings = item.t.media.transcodings.filter((tr: any) => !tr.snipped && !String(tr.url || '').includes('/preview'));
         const progressive = validTranscodings.find((tr: any) => tr.format?.protocol === 'progressive');
-        const hlsAac = HAS_FFMPEG
+        const allowHls = HAS_FFMPEG && !isVercelRuntime;
+        const hlsAac = allowHls
           ? validTranscodings.find((tr: any) => tr.format?.protocol === 'hls' && String(tr.format?.mime_type || '').includes('mp4a'))
           : undefined;
-        const hlsAny = HAS_FFMPEG
+        const hlsAny = allowHls
           ? validTranscodings.find((tr: any) => tr.format?.protocol === 'hls')
           : undefined;
         const targetTranscoding = progressive || hlsAac || hlsAny;
@@ -12449,19 +12777,47 @@ async function findFullLengthMirrorAudioUrl(rawTitle: string, rawArtist: string)
       }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ]);
 
+    const isOriginalMirror = !/\b(cover|remix|live|acoustic|slowed|reverb|lofi|lo-fi|nightcore|sped up|karaoke|instrumental|chipmunk)\b/i.test(rawTitle);
+    const isLongDevotionalReq = /\b(bhajan|aarti|chalisa|mantra|stotra|stotram|kirtan|qawwali)\b/i.test(rawTitle);
     const tWords = normalizeForComparison(cleanT).split(' ').filter((w) => w.length >= 2);
-    const aWords = normalizeForComparison(cleanA).split(' ').filter((w) => w.length >= 3);
+    const aWords = extractSignificantArtistTokens(normalizeForComparison(cleanA), 2);
+    const MIRROR_GENERIC_TAGS = new Set(['official', 'music', 'video', 'audio', 'lyric', 'lyrics', 'hd', '4k', 'full', 'song', 'track', 'mv', 'feat', 'ft', 'featuring', 'with']);
 
     const scoreCandidate = (candTitle: string, owner: string, dur: number): number => {
-      if (!candTitle || dur < 75 || dur > 520) return -1;
+      if (!candTitle || dur < 75 || (!isLongDevotionalReq && dur > 420)) return -1;
       const lower = `${candTitle} ${owner}`.toLowerCase();
       if (KNOCKOFF_LABEL_REGEX.test(lower)) return -1;
       if (isJunkMusicText(candTitle, rawTitle)) return -1;
+      if (
+        isOriginalMirror &&
+        (Boolean(extractTrackVariantTag(candTitle)) ||
+          /\b(cover|remix|remake|karaoke|instrumental|chipmunks?|parody|slowed|reverb|reverbed|nightcore|sped\s+up|speed\s+up|lofi|lo-fi|low\s+fidelity|live|acoustic|unplugged|piano|guitar|violin|a\s*capp?ella|acapp?ella|reggae|reggaeton|bossa|salsa|unreale?a?sed|leaked?|demo|version\s+by|reaction|reacts?|vlog|dyed|hair|makeup|challenge|tutorial|1\s*hour|1hr|sponge|8d|hardstyle|hypertechno|mashup|bootleg|flip|ai\s+cover|pitched|edit)\b/i.test(
+            lower
+          ))
+      ) {
+        return -1;
+      }
       const candNorm = normalizeForComparison(candTitle);
       const combNorm = normalizeForComparison(`${candTitle} ${owner}`);
       if (tWords.length > 0 && !tWords.every((w) => hasWholeWord(candNorm, w))) return -1;
       if (aWords.length > 0 && !aWords.some((w) => hasWholeWord(combNorm, w))) return -1;
-      return (tWords.length * 40) + (aWords.length > 0 ? 100 : 0);
+
+      // Guard against non-song vlogs/tutorials & wrong titles (e.g. "true blue", "I Dyed My Hair Billie Eilish Blue")
+      const reqAllTitleWords = new Set(normalizeForComparison(cleanT).split(' ').filter(Boolean));
+      const allArtistToks = normalizeForComparison(rawArtist).split(' ').filter((w) => w.length >= 2);
+      const candWords = candNorm.split(' ').filter((w) => w.length >= 1);
+      const extraWords = candWords.filter(
+        (w) =>
+          !reqAllTitleWords.has(w) &&
+          !tWords.includes(w) &&
+          !aWords.includes(w) &&
+          !allArtistToks.includes(w) &&
+          !ARTIST_STOP_WORDS.has(w) &&
+          !MIRROR_GENERIC_TAGS.has(w)
+      );
+      if (extraWords.length > (tWords.length === 1 ? 0 : 1)) return -1;
+
+      return (tWords.length * 40) + (aWords.length > 0 ? 100 : 0) - (extraWords.length * 15);
     };
 
     const rtCandidates = (rtRes?.results || [])
@@ -12957,7 +13313,7 @@ app.get('/api/stream/audio', async (req: Request, res: Response) => {
     }
 
     const cleanKey = buildAudioStreamCacheKey(title, artist, saavnId || youtubeId);
-    const cacheFile = `/tmp/audio_cache/v8_${cleanKey}.mp3`;
+    const cacheFile = `/tmp/audio_cache/v9_${cleanKey}.mp3`;
     const explicitStreamUrl = (req.query.streamUrl as string || '').trim();
 
     // 1. Serve immediately from v8 hash-isolated cache ONLY if > 900KB (full-length track)
@@ -13140,7 +13496,7 @@ async function ensureCachedMasterAudio(
   const title = sanitizeFilename(decodedTitle);
   const artist = sanitizeFilename(decodedArtist);
   const cleanKey = buildAudioStreamCacheKey(decodedTitle, decodedArtist, saavnId);
-  const cachedAudio = `/tmp/audio_cache/v8_${cleanKey}.mp3`;
+  const cachedAudio = `/tmp/audio_cache/v9_${cleanKey}.mp3`;
 
   if (fs.existsSync(cachedAudio) && fs.statSync(cachedAudio).size > 250000) {
     return { filePath: cachedAudio };

@@ -530,13 +530,13 @@ export function extractTrackVariantTag(title: string): string {
   }
   const tagText = parenTags.join(' ').trim();
   const checkText = tagText || t;
-  if (/\b(?:slowed|sped\s*up|speed\s*up|reverb|lofi|lo[\s-]?fi|nightcore|daycore|8d|9d|16d|24d)\b/i.test(checkText)) return 'lofi-speed';
+  if (/\b(?:slowed|sped\s*up|speed\s*up|reverb|lofi|lo[\s-]?fi|low\s+fidelity|nightcore|daycore|8d|9d|16d|24d|hardstyle|hypertechno|chipmunks?)\b/i.test(checkText)) return 'lofi-speed';
   if (/\bphonk\b/i.test(checkText) || /\bbrazilian\s*phonk\b/i.test(t)) return 'phonk';
-  if (/\b(?:acoustic|unplugged)\b/i.test(checkText)) return 'acoustic';
+  if (/\b(?:acoustic|unplugged|a\s*capp?ella|acapp?ella|vocals?\s+only)\b/i.test(checkText)) return 'acoustic';
   if (/\b(?:reloaded|reprise|recreated|remake|reimagined|revival)\b|(?:bollywood|classic|retro|old)\s+revisited|\brevisited\s+vol/i.test(checkText)) return 'reloaded';
-  if (/\b(?:vers[ií]on\s+salsa|salsa(?:\s+version)?|vers[ií]on\s+cumbia|cumbia|merengue|bachata)\b/i.test(checkText)) return 'latin-alt';
+  if (/\b(?:vers[ií]on\s+salsa|salsa(?:\s+version)?|vers[ií]on\s+cumbia|cumbia|merengue|bachata|reggae(?:\s+version)?|reggaeton(?:\s+version)?|bossa(?:\s+nova)?)\b/i.test(checkText)) return 'latin-alt';
   if (
-    /\b(?:indian\s+version|hindi\s+version|punjabi\s+version|tamil\s+version|telugu\s+version|bengali\s+version|english\s+version|spanish\s+version|korean\s+version|film\s+version)\b/i.test(checkText) ||
+    /\b(?:indian\s+version|hindi\s+version|punjabi\s+version|tamil\s+version|telugu\s+version|bengali\s+version|english\s+version|spanish\s+version|korean\s+version|film\s+version|unreale?a?sed(?:\s+version)?|version\s+by)\b/i.test(checkText) ||
     (tagText &&
       /\b[a-z][a-z\s.'-]{2,}\s+version\b/i.test(tagText) &&
       !/\b(?:album|original|single|radio|deluxe|clean|explicit|standard|international|master|remaster(?:ed)?|soundtrack|motion\s+picture)\s+version\b/i.test(tagText))
@@ -557,7 +557,7 @@ export function extractTrackVariantTag(title: string): string {
     return 'instrumental';
   }
   if (tagText && /\b(?:live|concert|mtv\s+unplugged)\b/i.test(tagText)) return 'live';
-  if (tagText && /\b(?:demo|alternate)\b/i.test(tagText)) return 'demo';
+  if (tagText && /\b(?:demo|alternate|unreale?a?sed|leaked?)\b/i.test(tagText)) return 'demo';
   return '';
 }
 
