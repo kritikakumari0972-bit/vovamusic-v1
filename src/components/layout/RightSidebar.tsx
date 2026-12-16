@@ -268,22 +268,9 @@ export const RightSidebar: React.FC = () => {
           />
         )}
         <div className="relative z-10 flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <span
-              className="w-1.5 h-1.5 rounded-full transition-colors duration-300"
-              style={{
-                backgroundColor: currentTrack
-                  ? bannerPalette.primary
-                  : isPlaying
-                  ? '#22d3ee'
-                  : '#737373',
-                boxShadow: currentTrack && isPlaying ? `0 0 8px ${bannerPalette.primary}` : undefined,
-              }}
-            />
-            <span className="text-[11px] font-bold tracking-wider text-neutral-300 uppercase">
-              {currentTrack ? (isPlaying ? 'Now Playing' : 'Paused') : 'Ready to Play'}
-            </span>
-          </div>
+          <span className="text-[11px] font-bold tracking-wider text-neutral-300 uppercase">
+            {currentTrack && !isPlaying ? 'Paused' : 'Now Playing'}
+          </span>
 
           <div className="flex items-center gap-1.5">
             <button
@@ -459,9 +446,6 @@ export const RightSidebar: React.FC = () => {
               Top Charts
             </h3>
           </div>
-          <span className="text-[11px] font-medium text-neutral-400 tabular-nums">
-            {visibleChartList.length} ranked
-          </span>
         </div>
 
         {/* Segmented Tabs */}
@@ -495,7 +479,7 @@ export const RightSidebar: React.FC = () => {
             </div>
           ) : visibleChartList.length === 0 ? (
             <div className="text-center py-10 text-xs text-neutral-500">
-              Live charts unavailable right now
+              Charts unavailable right now
             </div>
           ) : (
             visibleChartList.map((track, idx) => {

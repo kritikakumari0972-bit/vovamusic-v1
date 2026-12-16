@@ -43,7 +43,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
     label: string;
     icon: React.ComponentType<{ className?: string }>;
   }> = [
-    { id: 'library', label: 'Smart Library', icon: FolderKanban },
+    { id: 'library', label: 'Library', icon: FolderKanban },
     { id: 'discover', label: 'Discover', icon: Library },
     { id: 'downloads', label: 'Downloads', icon: DownloadCloud },
     { id: 'analytics', label: 'Analytics', icon: BarChart3 },

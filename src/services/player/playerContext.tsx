@@ -11,6 +11,7 @@ import {
 } from '../../utils/vibeClassifier';
 import {
   audioEqualizerEngine,
+  isCorsCapableAudioUrl,
   EqPresetId,
   EqBandCount,
   DeviceAudioProfileId,
@@ -796,10 +797,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!resolvedUrl) {
         const baseStreamUrl = resolveTrackAudioStreamUrl(cleanTrack);
         resolvedUrl = await resolvePlayableAudioUrlForClient(cleanTrack, baseStreamUrl);
-        isCorsCapable =
-          resolvedUrl.startsWith('/') ||
-          resolvedUrl.startsWith('blob:') ||
-          resolvedUrl.includes('/api/stream/audio');
+        isCorsCapable = isCorsCapableAudioUrl(resolvedUrl);
       }
 
       if (
@@ -818,18 +816,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return;
       }
 
-      const useCorsAnonymous =
-        isCorsCapable &&
-        !resolvedUrl.startsWith('blob:') &&
-        audioEqualizerEngine.shouldAttachWebAudio();
-      audio.crossOrigin = useCorsAnonymous ? 'anonymous' : null;
-      audioEqualizerEngine.setAttachedCorsReadable(isCorsCapable || resolvedUrl.startsWith('blob:'));
+      const isBlobUrl = /^blob:|^data:/i.test(resolvedUrl);
+      const corsReadable = isBlobUrl || isCorsCapable;
+      audio.crossOrigin = corsReadable && !isBlobUrl ? 'anonymous' : null;
       activeAudioSessionIdRef.current = hydrateSession;
       isTrackLoadingRef.current = false;
       audio.src = resolvedUrl;
       audio.playbackRate = playbackSpeedRef.current;
       audio.defaultPlaybackRate = playbackSpeedRef.current;
       audio.volume = isMutedRef.current ? 0 : volumeRef.current;
+      audioEqualizerEngine.setAttachedCorsReadable(corsReadable);
       try {
         audio.load();
       } catch {}
@@ -1876,11 +1872,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const shouldUseDirectCdn =
           Boolean(directFallbackUrl) && (attempt === 2 || isNativeMobileRuntime());
 
-        setPlaybackError(
-          shouldUseDirectCdn || isNativeMobileRuntime()
-            ? 'Switching to direct master CDN stream...'
-            : 'Reconnecting master audio stream...'
-        );
+        setPlaybackError('Reconnecting audio...');
 
         errorRetryTimerRef.current = setTimeout(async () => {
           errorRetryTimerRef.current = null;
@@ -1894,9 +1886,6 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               URL.revokeObjectURL(activeBlobUrlRef.current);
               activeBlobUrlRef.current = null;
             }
-            // Drop CORS anonymous on fallback recovery so CDN streams play natively without taint errors
-            audio.crossOrigin = null;
-            audioEqualizerEngine.setAttachedCorsReadable(false);
             let nextUrl = '';
             if (shouldUseDirectCdn) {
               nextUrl = directFallbackUrl;
@@ -1922,13 +1911,22 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             ) {
               return;
             }
+            // Drop CORS anonymous on fallback recovery and mount a fresh element if WebAudio was bound
+            // so streams play natively instead of going silent through a tainted MediaElementAudioSourceNode
+            let targetAudio = audio;
+            if (audio.crossOrigin === 'anonymous' || audioEqualizerEngine.isGraphAttached()) {
+              audioEqualizerEngine.teardownForNativeFallback();
+              targetAudio = mountNativeAudio();
+            }
+            targetAudio.crossOrigin = null;
+            audioEqualizerEngine.setAttachedCorsReadable(false);
             activeAudioSessionIdRef.current = failSessionId;
-            audio.src = nextUrl;
-            audio.playbackRate = playbackSpeedRef.current;
-            audio.defaultPlaybackRate = playbackSpeedRef.current;
-            audio.play().catch((retryErr) => {
-              if (retryErr?.name !== 'AbortError') {
-                handleFailureForActiveAudio(failSessionId, retryErr);
+            targetAudio.src = nextUrl;
+            targetAudio.playbackRate = playbackSpeedRef.current;
+            targetAudio.defaultPlaybackRate = playbackSpeedRef.current;
+            targetAudio.play().catch((retryErr) => {
+              if (retryErr?.name !== 'AbortError' && audioElementRef.current === targetAudio) {
+                triggerPlaybackFailureRef.current(failSessionId, retryErr);
               }
             });
           }
@@ -2007,6 +2005,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         errorHandledForSessionRef.current = -1;
         consecutiveAutoplayErrorsRef.current = 0;
         tryApplyPendingResumeSeek(audio);
+        audioEqualizerEngine.resumeIfNeeded();
         startIncomingFadeRampIfPending(audio);
         setIsBuffering(false);
         setIsPlaying(true);
@@ -2066,8 +2065,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const upgradeAudioForCorsWebAudio = () => {
       const curAudio = audioElementRef.current;
       if (!curAudio || audioSuspendedForVideoRef.current) return;
-      const curSrc = curAudio.currentSrc || curAudio.src || '';
-      if (!curSrc || curSrc.startsWith('blob:') || curAudio.crossOrigin === 'anonymous') {
+      const curSrc = curAudio.src || curAudio.currentSrc || '';
+      if (!curSrc) {
+        curAudio.crossOrigin = 'anonymous';
+        return;
+      }
+      if (/^blob:|^data:/i.test(curSrc) || curAudio.crossOrigin === 'anonymous') {
         audioEqualizerEngine.ensureGraph(audioEqualizerEngine.hasVisualizerConsumers());
         return;
       }
@@ -2075,21 +2078,27 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const wasPlaying = !curAudio.paused;
       const nextAudio = mountNativeAudio();
       nextAudio.crossOrigin = 'anonymous';
-      audioEqualizerEngine.attachAudioElement(nextAudio, true);
       activeAudioSessionIdRef.current = playbackSessionIdRef.current;
       isTrackLoadingRef.current = false;
       nextAudio.src = curSrc;
       nextAudio.playbackRate = playbackSpeedRef.current;
       nextAudio.defaultPlaybackRate = playbackSpeedRef.current;
       nextAudio.volume = isMutedRef.current ? 0 : volumeRef.current;
+      audioEqualizerEngine.attachAudioElement(nextAudio, true);
+      audioEqualizerEngine.ensureGraph(audioEqualizerEngine.hasVisualizerConsumers());
+      try {
+        nextAudio.load();
+      } catch {}
       const restore = () => {
         if (audioElementRef.current !== nextAudio) return;
         if (prevTime > 0 && isFinite(prevTime)) {
           try {
             nextAudio.currentTime = prevTime;
           } catch {}
+        } else {
+          tryApplyPendingResumeSeek(nextAudio);
         }
-        audioEqualizerEngine.ensureGraph(audioEqualizerEngine.hasVisualizerConsumers());
+        audioEqualizerEngine.resumeIfNeeded();
         if (wasPlaying) {
           nextAudio.play().catch(() => {});
         }
@@ -2444,29 +2453,23 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     setIsBuffering(true);
-    const isCorsCapable =
-      playableStreamUrl.startsWith('/') ||
-      playableStreamUrl.startsWith('blob:') ||
-      playableStreamUrl.includes('/api/stream/audio');
-    const useCorsAnonymous =
-      isCorsCapable &&
-      !playableStreamUrl.startsWith('blob:') &&
-      audioEqualizerEngine.shouldAttachWebAudio();
-    audio.crossOrigin = useCorsAnonymous ? 'anonymous' : null;
-    audioEqualizerEngine.setAttachedCorsReadable(isCorsCapable);
-    audioEqualizerEngine.resumeIfNeeded();
+    const isBlobUrl = /^blob:|^data:/i.test(playableStreamUrl);
+    const isCorsCapable = isCorsCapableAudioUrl(playableStreamUrl);
     if (!didCrossfade) {
       try {
         audio.pause();
         audio.currentTime = 0;
       } catch {}
     }
+    audio.crossOrigin = isCorsCapable && !isBlobUrl ? 'anonymous' : null;
     activeAudioSessionIdRef.current = sessionId;
     isTrackLoadingRef.current = false;
     audio.src = playableStreamUrl;
     audio.playbackRate = playbackSpeedRef.current;
     audio.defaultPlaybackRate = playbackSpeedRef.current;
     audio.volume = didCrossfade ? 0 : (isMutedRef.current ? 0 : volumeRef.current);
+    audioEqualizerEngine.setAttachedCorsReadable(isCorsCapable);
+    audioEqualizerEngine.resumeIfNeeded();
 
     try {
       await audio.play();
@@ -2608,14 +2611,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const audio = audioElementRef.current;
     if (!audio) return;
     audio.crossOrigin = null;
-    audioEqualizerEngine.setAttachedCorsReadable(true);
-    audioEqualizerEngine.resumeIfNeeded();
     activeAudioSessionIdRef.current = playbackSessionIdRef.current;
     isTrackLoadingRef.current = false;
     audio.src = blobUrl;
     audio.playbackRate = playbackSpeedRef.current;
     audio.defaultPlaybackRate = playbackSpeedRef.current;
     audio.volume = didCrossfade ? 0 : (isMutedRef.current ? 0 : volumeRef.current);
+    audioEqualizerEngine.setAttachedCorsReadable(true);
+    audioEqualizerEngine.resumeIfNeeded();
     audio.play().catch((err) => {
       stopIncomingCrossfade(true);
       if (err?.name !== 'AbortError') console.warn('Local audio play error:', err);
@@ -2713,14 +2716,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const audio = audioElementRef.current;
     if (!audio) return;
     audio.crossOrigin = null;
-    audioEqualizerEngine.setAttachedCorsReadable(true);
-    audioEqualizerEngine.resumeIfNeeded();
     activeAudioSessionIdRef.current = playbackSessionIdRef.current;
     isTrackLoadingRef.current = false;
     audio.src = blobUrl;
     audio.playbackRate = playbackSpeedRef.current;
     audio.defaultPlaybackRate = playbackSpeedRef.current;
     audio.volume = didCrossfade ? 0 : (isMutedRef.current ? 0 : volumeRef.current);
+    audioEqualizerEngine.setAttachedCorsReadable(true);
+    audioEqualizerEngine.resumeIfNeeded();
     audio.play().catch((err) => {
       stopIncomingCrossfade(true);
       if (err?.name !== 'AbortError') console.warn('Audio play error:', err);
@@ -3334,11 +3337,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const audio = audioElementRef.current;
     const prevTime = audio.currentTime || 0;
     const shouldResume = isPlaying;
-    audioEqualizerEngine.resumeIfNeeded();
-    audio.crossOrigin = proxiedUrl.includes('/api/stream/audio') && audioEqualizerEngine.shouldAttachWebAudio() ? 'anonymous' : null;
+    const isBlobUrl = /^blob:|^data:/i.test(proxiedUrl);
+    const isCorsCapable = isCorsCapableAudioUrl(proxiedUrl);
+    audio.crossOrigin = isCorsCapable && !isBlobUrl ? 'anonymous' : null;
     audio.src = proxiedUrl;
     audio.playbackRate = playbackSpeedRef.current;
     audio.defaultPlaybackRate = playbackSpeedRef.current;
+    audioEqualizerEngine.setAttachedCorsReadable(isCorsCapable);
+    audioEqualizerEngine.resumeIfNeeded();
     audio.addEventListener(
       'loadedmetadata',
       () => {

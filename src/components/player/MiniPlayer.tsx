@@ -10,8 +10,10 @@ import {
   AlertCircle,
   X,
   ListMusic,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { usePlayer, usePlayerTime } from '../../services/player/playerContext';
+import { audioEqualizerEngine } from '../../services/player/audioEqualizerEngine';
 import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
 import { SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
 import { LiveBeatVisualizer } from '../common/LiveBeatVisualizer';
@@ -36,6 +38,10 @@ export const MiniPlayer: React.FC = () => {
     previousTrack,
     setShowFullPlayer,
     setShowQueueDrawer,
+    setShowEqualizerModal,
+    eqEnabled,
+    eqPreset,
+    inPlayerVideoMode,
     queue,
     queueIndex,
     playbackError,
@@ -250,6 +256,7 @@ export const MiniPlayer: React.FC = () => {
               <div className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/80 border border-white/10 z-10">
                 <LiveBeatVisualizer
                   isPlaying={isPlaying}
+                  isVideoFallback={inPlayerVideoMode}
                   bars={3}
                   variant="compact"
                   palette={bannerPalette}
@@ -400,6 +407,23 @@ export const MiniPlayer: React.FC = () => {
               />
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              audioEqualizerEngine.resumeIfNeeded();
+              setShowEqualizerModal(true);
+            }}
+            className={`nm-btn-glass w-9 h-9 flex items-center justify-center rounded-xl border hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 cursor-pointer ${
+              eqEnabled && eqPreset !== 'flat'
+                ? 'text-cyan-300 border-cyan-400/40 bg-cyan-400/10'
+                : 'text-neutral-200 hover:text-white border-white/12'
+            }`}
+            title="Equalizer"
+            aria-label="Open Equalizer"
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+          </button>
 
           <button
             type="button"

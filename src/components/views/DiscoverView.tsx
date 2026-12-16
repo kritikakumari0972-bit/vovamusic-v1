@@ -108,9 +108,6 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({ onSelectCategory }) 
           <Compass className="w-6 h-6 text-violet-400" />
           <h2 className="text-2xl font-extrabold text-white tracking-tight">Discover Genres & Moods</h2>
         </div>
-        <p className="text-xs text-neutral-400">
-          Explore curated musical landscapes, dynamic cultural rhythms, and mood-specific stations
-        </p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

@@ -131,7 +131,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
         <div className="space-y-2 text-center sm:text-left min-w-0 flex-1">
           <div className="flex items-center justify-center sm:justify-start gap-1.5 text-violet-400 font-semibold text-xs uppercase tracking-wider">
             <CheckCircle2 className="w-4 h-4 text-cyan-400" />
-            <span>Verified Artist</span>
+            <span>Artist</span>
           </div>
 
           <h2 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight truncate">
@@ -139,7 +139,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
           </h2>
 
           <p className="text-xs text-neutral-400">
-            {tracks.length} verified songs {fanCount ? `• ${fanCount.toLocaleString()} Monthly Listeners` : ''}
+            {tracks.length} songs {fanCount ? `• ${fanCount.toLocaleString()} Monthly Listeners` : ''}
           </p>
 
           <div className="pt-2 flex items-center justify-center sm:justify-start gap-3">
@@ -223,7 +223,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
           <SonicFetchingAnimation
             mode="songs"
             label={`Gathering songs by ${artistName}...`}
-            sublabel="Pulling verified studio masters & top releases"
+            sublabel="Loading songs & albums"
             rowCount={5}
           />
         ) : (

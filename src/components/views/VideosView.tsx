@@ -6,7 +6,6 @@ import {
   Check, 
   Search, 
   ShieldCheck,
-  Video,
   ExternalLink,
   X,
   Upload,
@@ -144,21 +143,9 @@ export const VideosView: React.FC = () => {
       {/* Top Banner */}
       <div className="relative rounded-3xl overflow-hidden p-6 md:p-8 bg-gradient-to-r from-cyan-950/40 via-violet-950/30 to-black border border-white/10 shadow-xl">
         <div className="max-w-2xl">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/20 text-cyan-300 text-xs font-semibold mb-3">
-            <Video className="w-3.5 h-3.5" />
-            <span>High Definition Visual Experience</span>
-          </div>
-
           <h2 className="text-2xl md:text-4xl font-extrabold text-white tracking-tight">
-            Official Music Videos & <br />
-            <span className="bg-gradient-to-r from-cyan-400 via-violet-400 to-pink-400 bg-clip-text text-transparent">
-              1080p Full HD Video Downloads
-            </span>
+            Music Videos
           </h2>
-
-          <p className="mt-2 text-xs md:text-sm text-neutral-300">
-            Stream official music videos directly inside our high-performance player. Download permitted Creative Commons concert and cinematic music videos in crisp 1080p Full HD for offline viewing.
-          </p>
         </div>
       </div>
 
@@ -237,7 +224,7 @@ export const VideosView: React.FC = () => {
                 : 'nm-btn-glass bg-white/5 border border-white/10 text-neutral-300 hover:text-white'
             }`}
           >
-            Official YouTube Videos
+            YouTube Videos
           </button>
         </div>
       </div>
@@ -247,7 +234,7 @@ export const VideosView: React.FC = () => {
         <SonicFetchingAnimation
           mode="grid"
           label={`Searching music videos for "${videoSearchQuery.trim()}"...`}
-          sublabel="Matching official HD performances & open studio masters"
+          sublabel="Finding matching music videos"
           rowCount={6}
         />
       )}
@@ -381,9 +368,6 @@ export const VideosView: React.FC = () => {
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-cyan-400" />
               <h3 className="text-lg font-bold text-white">Full HD 1080p Downloadable Music Videos</h3>
-              <span className="px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 text-[10px] font-bold border border-cyan-500/20">
-                100% Legal Full Downloads
-              </span>
             </div>
             <span className="text-xs text-neutral-400">Offline playback supported</span>
           </div>
@@ -528,10 +512,7 @@ export const VideosView: React.FC = () => {
           <div className="flex items-center justify-between border-b border-white/5 pb-2">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-cyan-400" />
-              <h3 className="text-lg font-bold text-white">Featured High-Definition Music Videos</h3>
-              <span className="px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 text-[10px] font-bold border border-cyan-500/20">
-                Native Player Integration
-              </span>
+              <h3 className="text-lg font-bold text-white">Featured Music Videos</h3>
             </div>
             <span className="text-xs text-neutral-400">Stream & Download in Full HD</span>
           </div>

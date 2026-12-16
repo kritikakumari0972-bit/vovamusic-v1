@@ -619,10 +619,6 @@ export const SearchView: React.FC<SearchViewProps> = ({
               </button>
             )}
           </div>
-
-          <div className="text-xs text-neutral-400">
-            Live Official Releases
-          </div>
         </div>
       )}
 
@@ -631,11 +627,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
         <SonicFetchingAnimation
           mode="search"
           label={`Searching for "${query.trim()}"...`}
-          sublabel={
-            loadingMode === 'ai'
-              ? 'Finding matching songs, lyrics, artists & albums'
-              : 'Aligning verified tracks, artists & albums'
-          }
+          sublabel="Finding songs, artists & albums"
           rowCount={6}
         />
       )}
@@ -677,7 +669,6 @@ export const SearchView: React.FC<SearchViewProps> = ({
                   <Music className="w-4 h-4 text-emerald-400" />
                   <span>Songs</span>
                 </h3>
-                <span className="text-xs text-neutral-400">{results.length} authentic tracks</span>
               </div>
 
               {results.length > 0 && (
@@ -860,17 +851,17 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     <div className="min-w-0 space-y-1 text-left">
                       <div className="flex items-center gap-1.5 text-[11px] font-semibold text-cyan-300">
                         <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                        <span>Verified Artist</span>
+                        <span>Artist</span>
                       </div>
                       <h3 className="text-xl sm:text-2xl font-extrabold text-white truncate group-hover:text-cyan-300 transition-colors">
                         {primaryArt.name}
                       </h3>
                       <p className="text-xs text-neutral-400 truncate">
                         {[
-                          primaryArt.genre && primaryArt.genre !== 'Music' ? primaryArt.genre : 'Verified Artist',
+                          primaryArt.genre && primaryArt.genre !== 'Music' ? primaryArt.genre : 'Artist',
                           primaryArt.totalAlbums ? `${primaryArt.totalAlbums} albums` : null,
                           primaryArt.fanCount ? `${primaryArt.fanCount.toLocaleString()} fans` : null,
-                          artistTracks.length > 0 ? `${artistTracks.length} matching tracks` : null,
+                          artistTracks.length > 0 ? `${artistTracks.length} songs` : null,
                         ]
                           .filter(Boolean)
                           .join(' · ')}

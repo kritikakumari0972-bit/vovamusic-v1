@@ -437,7 +437,7 @@ export const RealYouTubeVideoPlayer: React.FC<RealYouTubeVideoPlayerProps> = ({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition"
           >
             <ExternalLink className="w-3.5 h-3.5" />
-            <span>Watch Official Video on YouTube</span>
+            <span>Watch on YouTube</span>
           </a>
           {onSwitchToArtwork && (
             <button
@@ -466,7 +466,7 @@ export const RealYouTubeVideoPlayer: React.FC<RealYouTubeVideoPlayerProps> = ({
         <div className="absolute inset-0 z-10 bg-[#070912]/90 flex flex-col items-center justify-center gap-2.5 pointer-events-none">
           <Loader2 className="w-7 h-7 text-cyan-400 animate-spin" />
           <span className="text-xs font-semibold text-neutral-200">
-            Loading official YouTube video...
+            Loading YouTube video...
           </span>
         </div>
       )}

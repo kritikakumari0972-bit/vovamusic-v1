@@ -24,6 +24,7 @@ export const LiveBeatVisualizer: React.FC<LiveBeatVisualizerProps> = ({
   palette,
   onBeatFrame,
 }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const barRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const valuesRef = useRef<Float32Array>(new Float32Array(bars));
   const isPlayingRef = useRef<boolean>(isPlaying);
@@ -39,6 +40,13 @@ export const LiveBeatVisualizer: React.FC<LiveBeatVisualizerProps> = ({
   }
 
   useEffect(() => {
+    if (!isPlaying || isVideoFallback) return;
+    const release = audioEqualizerEngine.registerVisualizerConsumer();
+    audioEqualizerEngine.resumeIfNeeded();
+    return release;
+  }, [isPlaying, isVideoFallback]);
+
+  useEffect(() => {
     const mediaQuery =
       typeof window !== 'undefined' && typeof window.matchMedia === 'function'
         ? window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -46,13 +54,23 @@ export const LiveBeatVisualizer: React.FC<LiveBeatVisualizerProps> = ({
 
     let rafId = 0;
     let cancelled = false;
+    let prevLive: boolean | null = null;
+    const isCompact = variant === 'compact';
 
-    const applyBars = (idleOnly = false) => {
+    const applyBars = (idleOnly = false, beatPulse = 0) => {
       const vals = valuesRef.current;
       for (let i = 0; i < bars; i++) {
         const el = barRefs.current[i];
         if (!el) continue;
-        const level = idleOnly ? 0.1 : Math.max(0.1, Math.min(1, vals[i] || 0));
+        let level: number;
+        if (idleOnly) {
+          level = isCompact ? 0.16 : 0.1;
+        } else {
+          const raw = vals[i] || 0;
+          const boost = isCompact ? 1 + (i / Math.max(1, bars)) * 0.55 : 1;
+          const kick = isCompact && i === 0 ? beatPulse * 0.25 : 0;
+          level = Math.max(isCompact ? 0.16 : 0.1, Math.min(1, raw * boost + kick));
+        }
         el.style.transform = `scaleY(${level.toFixed(3)})`;
         el.style.opacity = (0.38 + level * 0.62).toFixed(2);
       }
@@ -66,7 +84,11 @@ export const LiveBeatVisualizer: React.FC<LiveBeatVisualizerProps> = ({
         isPlayingRef.current && !isVideoFallbackRef.current,
         false
       );
-      applyBars(!snapshot.hasLiveSignal);
+      if (prevLive !== snapshot.hasLiveSignal) {
+        prevLive = snapshot.hasLiveSignal;
+        containerRef.current?.setAttribute('data-live-signal', snapshot.hasLiveSignal ? 'true' : 'false');
+      }
+      applyBars(!snapshot.hasLiveSignal, snapshot.beatPulse);
       onBeatFrameRef.current?.(snapshot);
 
       // Keep settling gently briefly after pause until bars return to baseline, then stop rAF loop
@@ -110,11 +132,13 @@ export const LiveBeatVisualizer: React.FC<LiveBeatVisualizerProps> = ({
       mediaQuery?.removeEventListener?.('change', handleMotionChange);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [isPlaying, bars]);
+  }, [isPlaying, isVideoFallback, bars, variant]);
 
   if (variant === 'compact') {
     return (
       <div
+        ref={containerRef}
+        data-live-signal="false"
         aria-hidden="true"
         className={`flex items-end gap-[2px] ${className}`}
       >
@@ -157,6 +181,8 @@ export const LiveBeatVisualizer: React.FC<LiveBeatVisualizerProps> = ({
 
   return (
     <div
+      ref={containerRef}
+      data-live-signal="false"
       aria-hidden="true"
       className={`w-full flex items-end justify-between gap-[3px] ${className}`}
     >

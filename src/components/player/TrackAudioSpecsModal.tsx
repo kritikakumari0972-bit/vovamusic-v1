@@ -187,7 +187,7 @@ export const TrackAudioSpecsModal: React.FC<TrackAudioSpecsModalProps> = ({
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
               <Info className="w-3.5 h-3.5 text-violet-300" />
-              Verified Audio Technical Specs
+              Audio Details
             </h4>
             <span
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold ${
@@ -197,7 +197,7 @@ export const TrackAudioSpecsModal: React.FC<TrackAudioSpecsModalProps> = ({
               }`}
             >
               <ShieldCheck className="w-3 h-3" />
-              {specs.isLossless ? 'Lossless Container Verified' : 'Compressed Stream / File'}
+              {specs.isLossless ? 'Lossless' : 'Compressed'}
             </span>
           </div>
 

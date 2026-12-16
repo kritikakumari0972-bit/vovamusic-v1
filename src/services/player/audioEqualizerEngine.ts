@@ -234,6 +234,37 @@ const EQ_STORAGE_KEY = 'novamusic_eq_state_v5';
 const LEGACY_EQ_STORAGE_KEY = 'novamusic_eq_state_v4';
 const CANONICAL_BAR_COUNT = 64;
 
+const CORS_ENABLED_AUDIO_HOSTS = [
+  'saavncdn.com',
+  'dzcdn.net',
+  'itunes.apple.com',
+  'audius.co',
+  'sndcdn.com',
+];
+
+export function isCorsCapableAudioUrl(rawUrl: string | null | undefined): boolean {
+  const url = String(rawUrl || '').trim();
+  if (!url) return false;
+  if (/^blob:|^data:/i.test(url)) return true;
+  if (url.startsWith('/') && !url.startsWith('//')) return true;
+  if (url.includes('/api/stream/audio')) return true;
+  try {
+    const parsed = new URL(url);
+    if (
+      typeof window !== 'undefined' &&
+      window.location?.origin &&
+      window.location.origin !== 'null' &&
+      parsed.origin === window.location.origin
+    ) {
+      return true;
+    }
+    const host = parsed.hostname.toLowerCase();
+    return CORS_ENABLED_AUDIO_HOSTS.some((d) => host === d || host.endsWith(`.${d}`));
+  } catch {
+    return false;
+  }
+}
+
 function clampBandDb(val: number): number {
   if (!Number.isFinite(val)) return 0;
   return Math.max(-12, Math.min(12, Math.round(val * 2) / 2));
@@ -363,10 +394,12 @@ class AudioEqualizerEngine {
 
   private isFilterChainConnected = false;
   private visualizerConsumerCount = 0;
-  private freqBins: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(256));
-  private timeDomainBuf: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(512 * 4));
+  private freqBins: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(512));
+  private timeDomainBuf: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(1024 * 4));
   private nativeRestoreHandler: ((preservePlayback?: boolean) => void) | null = null;
   private corsUpgradeHandler: (() => void) | null = null;
+  private corsUpgradeAttempted = new WeakSet<HTMLAudioElement>();
+  private lastResumeAttemptTs = 0;
 
   private bassEma = 0.08;
   private beatPulse = 0;
@@ -430,18 +463,54 @@ class AudioEqualizerEngine {
     return this.visualizerConsumerCount > 0;
   }
 
+  isGraphAttached(): boolean {
+    return Boolean(this.sourceNode);
+  }
+
+  teardownForNativeFallback() {
+    if (this.sourceNode || this.ctx) {
+      this.teardownGraphOnly();
+    }
+  }
+
   shouldAttachWebAudio(): boolean {
     return this.needsActiveDsp() || (this.visualizerConsumerCount > 0 && this.attachedCorsReadable);
   }
 
+  private needsCorsAttributeBeforeAttach(audio: HTMLAudioElement): boolean {
+    const rawSrc = (audio.currentSrc || audio.src || '').trim();
+    if (!rawSrc || /^blob:|^data:/i.test(rawSrc)) return false;
+    return audio.crossOrigin !== 'anonymous';
+  }
+
+  private attachOrUpgradeGraph(forAnalysisOnly = false): boolean {
+    if (this.sourceNode) {
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+      return true;
+    }
+    if (!this.attachedAudio || !this.shouldAttachWebAudio()) return false;
+    const rawSrc = (this.attachedAudio.currentSrc || this.attachedAudio.src || '').trim();
+    if (!rawSrc) return false;
+    if (this.needsCorsAttributeBeforeAttach(this.attachedAudio)) {
+      if (
+        this.attachedCorsReadable &&
+        this.corsUpgradeHandler &&
+        !this.corsUpgradeAttempted.has(this.attachedAudio)
+      ) {
+        this.corsUpgradeAttempted.add(this.attachedAudio);
+        this.corsUpgradeHandler();
+      }
+      return false;
+    }
+    return this.ensureGraph(forAnalysisOnly || this.visualizerConsumerCount > 0);
+  }
+
   registerVisualizerConsumer(): () => void {
     this.visualizerConsumerCount += 1;
-    if (this.attachedCorsReadable && this.attachedAudio && !this.sourceNode) {
-      if (this.attachedAudio.crossOrigin !== 'anonymous' && this.corsUpgradeHandler) {
-        this.corsUpgradeHandler();
-      } else {
-        this.ensureGraph(true);
-      }
+    if (this.attachedCorsReadable && this.attachedAudio) {
+      this.attachOrUpgradeGraph(true);
     }
     let released = false;
     return () => {
@@ -462,7 +531,7 @@ class AudioEqualizerEngine {
   setAttachedCorsReadable(readable: boolean) {
     this.attachedCorsReadable = readable;
     if (readable && this.attachedAudio && !this.sourceNode && this.shouldAttachWebAudio()) {
-      this.ensureGraph(this.visualizerConsumerCount > 0);
+      this.attachOrUpgradeGraph(this.visualizerConsumerCount > 0);
     }
   }
 
@@ -668,12 +737,15 @@ class AudioEqualizerEngine {
       return false;
     }
 
-    // Never attach MediaElementAudioSourceNode if audio element is cross-origin without CORS attribute
-    if (!this.sourceNode && this.attachedAudio && !this.attachedCorsReadable) {
-      const elSrc = this.attachedAudio.currentSrc || this.attachedAudio.src || '';
-      const isCrossOriginUrl =
-        /^https?:\/\//i.test(elSrc) && !elSrc.startsWith(window.location.origin);
-      if (isCrossOriginUrl && this.attachedAudio.crossOrigin !== 'anonymous') {
+    // Never attach MediaElementAudioSourceNode without a loaded source or without CORS on HTTP(S)/relative URLs
+    // (even same-origin /api/stream/audio can 302-redirect to a CDN and become tainted/silent without crossOrigin="anonymous")
+    if (!this.sourceNode && this.attachedAudio) {
+      const elSrc = (this.attachedAudio.currentSrc || this.attachedAudio.src || '').trim();
+      if (!elSrc) return false;
+      if (this.needsCorsAttributeBeforeAttach(this.attachedAudio)) {
+        return false;
+      }
+      if (!this.attachedCorsReadable && !/^blob:|^data:/i.test(elSrc)) {
         return false;
       }
     }
@@ -748,10 +820,10 @@ class AudioEqualizerEngine {
         makeupGain.gain.value = 1.0;
 
         const analyser = this.ctx.createAnalyser();
-        analyser.fftSize = 512;
-        analyser.smoothingTimeConstant = 0.76;
-        analyser.minDecibels = -88;
-        analyser.maxDecibels = -10;
+        analyser.fftSize = 1024;
+        analyser.smoothingTimeConstant = 0.72;
+        analyser.minDecibels = -90;
+        analyser.maxDecibels = -12;
 
         this.sourceNode = src;
         this.inputTrimNode = inputTrim;
@@ -789,17 +861,7 @@ class AudioEqualizerEngine {
 
   resumeIfNeeded() {
     if (this.shouldAttachWebAudio()) {
-      if (
-        !this.sourceNode &&
-        this.attachedAudio &&
-        this.attachedCorsReadable &&
-        this.attachedAudio.crossOrigin !== 'anonymous' &&
-        this.corsUpgradeHandler
-      ) {
-        this.corsUpgradeHandler();
-      } else {
-        this.ensureGraph(this.visualizerConsumerCount > 0);
-      }
+      this.attachOrUpgradeGraph(this.visualizerConsumerCount > 0);
     } else if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
@@ -902,20 +964,15 @@ class AudioEqualizerEngine {
     this.persist();
     if (this.sourceNode) {
       this.applyParamsToNodes();
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
       return;
     }
     if (this.needsActiveDsp()) {
-      if (
-        this.attachedAudio &&
-        this.attachedCorsReadable &&
-        this.attachedAudio.crossOrigin !== 'anonymous' &&
-        this.corsUpgradeHandler
-      ) {
-        this.corsUpgradeHandler();
-        return;
+      if (this.attachOrUpgradeGraph(this.visualizerConsumerCount > 0)) {
+        this.applyParamsToNodes();
       }
-      this.ensureGraph();
-      this.applyParamsToNodes();
     }
   }
 
@@ -937,8 +994,9 @@ class AudioEqualizerEngine {
       this.rebuildEqFilterNodes();
       this.applyParamsToNodes();
     } else if (this.needsActiveDsp()) {
-      this.ensureGraph();
-      this.applyParamsToNodes();
+      if (this.attachOrUpgradeGraph(this.visualizerConsumerCount > 0)) {
+        this.applyParamsToNodes();
+      }
     }
   }
 
@@ -956,57 +1014,75 @@ class AudioEqualizerEngine {
   applyPreset(presetId: EqPresetId) {
     if (presetId === 'custom') {
       this.state.preset = 'custom';
+      this.state.enabled = true;
     } else {
       const def = EQ_PRESETS[presetId];
       if (!def) return;
       this.state.preset = presetId;
       this.state.bands = resampleBands(def.bands, this.state.bandCount);
+      if (presetId !== 'flat') {
+        this.state.enabled = true;
+      }
     }
     this.syncGraphAfterParamMutation();
   }
 
   setPreampBoost(boost: number) {
-    this.state.preampBoost = clampBoost(boost);
+    const next = clampBoost(boost);
+    this.state.preampBoost = next;
+    if (Math.abs(next - 1.0) > 0.01) this.state.enabled = true;
     this.syncGraphAfterParamMutation();
   }
 
   setBassBoostDb(db: number) {
-    this.state.bassBoostDb = clampBandDb(db);
+    const next = clampBandDb(db);
+    this.state.bassBoostDb = next;
+    if (Math.abs(next) > 0.05) this.state.enabled = true;
     this.syncGraphAfterParamMutation();
   }
 
   setTrebleBoostDb(db: number) {
-    this.state.trebleBoostDb = clampBandDb(db);
+    const next = clampBandDb(db);
+    this.state.trebleBoostDb = next;
+    if (Math.abs(next) > 0.05) this.state.enabled = true;
     this.syncGraphAfterParamMutation();
   }
 
   setBalance(balance: number) {
-    this.state.balance = clampBalance(balance);
+    const next = clampBalance(balance);
+    this.state.balance = next;
+    if (Math.abs(next) > 0.02) this.state.enabled = true;
     this.syncGraphAfterParamMutation();
   }
 
   setMonoMode(mono: boolean) {
     this.state.monoMode = mono;
+    if (mono) this.state.enabled = true;
     this.syncGraphAfterParamMutation();
   }
 
   setNormalizationEnabled(enabled: boolean) {
     this.state.normalizationEnabled = enabled;
+    if (enabled) this.state.enabled = true;
     this.syncGraphAfterParamMutation();
   }
 
   setReplayGainDb(db: number) {
-    this.state.replayGainDb = clampBandDb(db);
+    const next = clampBandDb(db);
+    this.state.replayGainDb = next;
+    if (Math.abs(next) > 0.05) this.state.enabled = true;
     this.syncGraphAfterParamMutation();
   }
 
   setVirtualSurround(enabled: boolean) {
     this.state.virtualSurround = enabled;
+    if (enabled) this.state.enabled = true;
     this.syncGraphAfterParamMutation();
   }
 
   setDeviceProfile(profileId: DeviceAudioProfileId) {
     this.state.deviceProfile = profileId;
+    if (profileId !== 'none') this.state.enabled = true;
     this.syncGraphAfterParamMutation();
   }
 
@@ -1045,8 +1121,7 @@ class AudioEqualizerEngine {
     if (this.ctx && this.sourceNode) {
       this.rebuildEqFilterNodes();
       this.applyParamsToNodes();
-    } else {
-      this.ensureGraph();
+    } else if (this.attachOrUpgradeGraph(this.visualizerConsumerCount > 0)) {
       this.applyParamsToNodes();
     }
     return true;
@@ -1138,14 +1213,24 @@ class AudioEqualizerEngine {
           this.attachedAudio &&
           !this.attachedAudio.paused
         ) {
-          this.ensureGraph(true);
+          this.attachOrUpgradeGraph(true);
+        } else if (
+          this.ctx &&
+          this.ctx.state === 'suspended' &&
+          now - this.lastResumeAttemptTs > 1000
+        ) {
+          this.lastResumeAttemptTs = now;
+          this.ctx.resume().catch(() => {});
         }
 
         let liveEnergySum = 0;
         let peakLinear = 0;
         if (this.analyser && this.ctx && this.ctx.state === 'running') {
+          if (this.freqBins.length !== this.analyser.frequencyBinCount) {
+            this.freqBins = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
+          }
           this.analyser.getByteFrequencyData(this.freqBins);
-          const checkBins = Math.min(48, this.freqBins.length);
+          const checkBins = Math.min(96, this.freqBins.length);
           for (let k = 0; k < checkBins; k++) {
             liveEnergySum += this.freqBins[k];
           }
@@ -1159,7 +1244,7 @@ class AudioEqualizerEngine {
           }
         }
 
-        const hasLiveSignal = liveEnergySum > 12;
+        const hasLiveSignal = liveEnergySum > 6 || peakLinear > 0.008;
 
         if (hasLiveSignal && this.analyser && this.ctx) {
           this.peakDbfs = peakLinear > 1e-5 ? Math.max(-96, 20 * Math.log10(peakLinear)) : -96;
@@ -1227,9 +1312,9 @@ class AudioEqualizerEngine {
           const overall = bass * 0.45 + mid * 0.35 + treble * 0.2;
 
           this.bassEma += (bass - this.bassEma) * Math.min(1, dt * 4.5);
-          const kickDelta = bass - this.bassEma * 1.06;
-          if (kickDelta > 0.035 && bass > 0.22) {
-            this.beatPulse = Math.min(1, Math.max(this.beatPulse, kickDelta * 4.2 + bass * 0.35));
+          const kickDelta = bass - this.bassEma * 1.04;
+          if (kickDelta > 0.025 && bass > 0.16) {
+            this.beatPulse = Math.min(1, Math.max(this.beatPulse, kickDelta * 4.5 + bass * 0.35));
           } else {
             this.beatPulse *= Math.pow(0.08, dt);
           }

@@ -156,7 +156,7 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({ album, onBack,
         <div className="space-y-2 text-center sm:text-left min-w-0 flex-1">
           <div className="flex items-center justify-center sm:justify-start gap-1.5 text-cyan-400 font-semibold text-xs uppercase tracking-wider">
             <Disc className="w-4 h-4" />
-            <span>Official Album</span>
+            <span>Album</span>
           </div>
 
           <h2 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight truncate">

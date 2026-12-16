@@ -84,8 +84,12 @@ export const VisualizerEngine: React.FC<VisualizerEngineProps> = ({
 
   useEffect(() => {
     if (!effectiveConfig.enabled || isVideoMode) return;
-    return audioEqualizerEngine.registerVisualizerConsumer();
-  }, [effectiveConfig.enabled, isVideoMode]);
+    const release = audioEqualizerEngine.registerVisualizerConsumer();
+    if (isPlaying) {
+      audioEqualizerEngine.resumeIfNeeded();
+    }
+    return release;
+  }, [effectiveConfig.enabled, isVideoMode, isPlaying]);
 
   useEffect(() => {
     if (isThreeMode) return;
@@ -550,11 +554,6 @@ export const VisualizerEngine: React.FC<VisualizerEngineProps> = ({
         <canvas ref={canvasRef} className="w-full h-full block" />
       )}
 
-      {showStatusBadge && isPlaying && !liveSignalActive && (
-        <div className="pointer-events-none absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-black/70 border border-white/10 text-[10px] text-slate-300">
-          {isVideoMode ? 'Live FFT unavailable for video embed' : 'Awaiting live audio FFT'}
-        </div>
-      )}
     </div>
   );
 };

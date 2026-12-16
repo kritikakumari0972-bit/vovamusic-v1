@@ -134,7 +134,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'home', label: 'Home', icon: Home },
     { id: 'search', label: 'Search', icon: Search },
     { id: 'discover', label: 'Discover', icon: Library },
-    { id: 'library', label: 'Smart Library', icon: FolderKanban },
+    { id: 'library', label: 'Library', icon: FolderKanban },
     { id: 'favorites', label: 'Liked Songs', icon: Heart, count: favoritesCount },
     { id: 'playlists', label: 'Playlists', icon: ListMusic, count: playlists.length },
     { id: 'downloads', label: 'Downloads', icon: Download },
@@ -170,9 +170,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span className="font-extrabold text-xl text-white tracking-tight font-['Plus_Jakarta_Sans'] block truncate">
                   NovaMusic
                 </span>
-                <p className="text-[11px] bg-gradient-to-r from-cyan-400 to-violet-400 bg-clip-text text-transparent font-medium truncate">
-                  Studio Audio
-                </p>
               </div>
             )}
           </button>

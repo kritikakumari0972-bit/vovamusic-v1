@@ -534,7 +534,7 @@ export const QueueDrawer: React.FC = () => {
                 <div className="flex items-center justify-between px-1">
                   <div className="flex items-center gap-1.5 text-[11px] font-bold text-violet-300">
                     <Sparkles className="w-3.5 h-3.5 text-violet-400" />
-                    <span>Up Next · Auto Radio</span>
+                    <span>Recommended</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-[11px] font-mono tabular-nums text-neutral-500">

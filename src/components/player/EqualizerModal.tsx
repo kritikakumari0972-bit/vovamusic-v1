@@ -5,11 +5,9 @@ import {
   RotateCcw,
   Volume2,
   AudioWaveform,
-  AlertTriangle,
   Headphones,
   Save,
   Trash2,
-  Cpu,
   Check,
 } from 'lucide-react';
 import { usePlayer } from '../../services/player/playerContext';
@@ -21,9 +19,7 @@ import {
   EqBandCount,
   DEVICE_AUDIO_PROFILES,
   DeviceAudioProfileId,
-  AudioOutputDiagnostics,
 } from '../../services/player/audioEqualizerEngine';
-import { detectBrowserAudioCompatibility } from '../../services/audio/audioFormatInspector';
 
 const PRESET_LIST: { id: Exclude<EqPresetId, 'custom'>; label: string }[] = [
   { id: 'flat', label: 'Flat' },
@@ -73,7 +69,6 @@ export const EqualizerModal: React.FC = () => {
     saveEqCustomProfile,
     loadEqCustomProfile,
     deleteEqCustomProfile,
-    getAudioOutputDiagnostics,
     applyEqPreset,
     resetEq,
     volumeBoost,
@@ -107,10 +102,17 @@ export const EqualizerModal: React.FC = () => {
   isVideoRef.current = inPlayerVideoMode;
 
   const [draggingBand, setDraggingBand] = useState<number | null>(null);
+  const draggingBandRef = useRef<number | null>(null);
+  const drawNowRef = useRef<(() => void) | null>(null);
   const [newProfileName, setNewProfileName] = useState('');
-  const [showDiagnostics, setShowDiagnostics] = useState(false);
-  const [diagnostics, setDiagnostics] = useState<AudioOutputDiagnostics | null>(null);
-  const [codecMatrix] = useState(() => detectBrowserAudioCompatibility());
+  draggingBandRef.current = draggingBand;
+
+  useEffect(() => {
+    if (!showEqualizerModal) return;
+    const release = audioEqualizerEngine.registerVisualizerConsumer();
+    audioEqualizerEngine.resumeIfNeeded();
+    return release;
+  }, [showEqualizerModal]);
 
   useEffect(() => {
     if (!showEqualizerModal) return;
@@ -120,18 +122,9 @@ export const EqualizerModal: React.FC = () => {
         setShowEqualizerModal(false);
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [showEqualizerModal, setShowEqualizerModal]);
-
-  useEffect(() => {
-    if (!showEqualizerModal) return;
-    setDiagnostics(getAudioOutputDiagnostics());
-    const id = window.setInterval(() => {
-      setDiagnostics(getAudioOutputDiagnostics());
-    }, 650);
-    return () => window.clearInterval(id);
-  }, [showEqualizerModal, getAudioOutputDiagnostics]);
 
   useEffect(() => {
     if (!showEqualizerModal) return;
@@ -165,6 +158,7 @@ export const EqualizerModal: React.FC = () => {
     let rafId = 0;
     let lastTs = 0;
     let cancelled = false;
+    let prevLiveAttr: boolean | null = null;
 
     const draw = (ts: number) => {
       const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016;
@@ -189,6 +183,11 @@ export const EqualizerModal: React.FC = () => {
             isPlayingRef.current && !isVideoRef.current,
             false
           );
+
+      if (prevLiveAttr !== snapshot.hasLiveSignal) {
+        prevLiveAttr = snapshot.hasLiveSignal;
+        container.setAttribute('data-live-signal', snapshot.hasLiveSignal ? 'true' : 'false');
+      }
 
       if (bassMeterRef.current) {
         const b = snapshot.hasLiveSignal
@@ -332,7 +331,7 @@ export const EqualizerModal: React.FC = () => {
         ctx.stroke();
 
         pts.forEach((pt, idx) => {
-          const isActiveNode = canvasNodeDragRef.current === idx || draggingBand === idx;
+          const isActiveNode = canvasNodeDragRef.current === idx || draggingBandRef.current === idx;
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, isActiveNode ? 7.5 : 5, 0, Math.PI * 2);
           ctx.fillStyle = isActiveNode ? 'rgba(34, 211, 238, 0.35)' : 'rgba(255, 255, 255, 0.12)';
@@ -370,14 +369,26 @@ export const EqualizerModal: React.FC = () => {
     };
     motionQuery?.addEventListener?.('change', handleMotionChange);
 
+    drawNowRef.current = () => {
+      if (!cancelled && !rafId) {
+        draw(typeof performance !== 'undefined' ? performance.now() : Date.now());
+      }
+    };
+
     rafId = window.requestAnimationFrame(tick);
     return () => {
       cancelled = true;
+      drawNowRef.current = null;
       ro.disconnect();
       motionQuery?.removeEventListener?.('change', handleMotionChange);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [showEqualizerModal, draggingBand, isPlaying, eqBands, eqEnabled]);
+  }, [showEqualizerModal, isPlaying, inPlayerVideoMode]);
+
+  useEffect(() => {
+    if (!showEqualizerModal) return;
+    drawNowRef.current?.();
+  }, [showEqualizerModal, eqBands, eqEnabled, eqBandCount, draggingBand]);
 
   if (!showEqualizerModal) return null;
 
@@ -412,42 +423,34 @@ export const EqualizerModal: React.FC = () => {
     setEqBandGain(targetBand, snapped);
   };
 
-  const presetDescription =
-    eqPreset === 'custom' ? 'Custom contour' : EQ_PRESETS[eqPreset].description;
+  const presetLabel = eqPreset === 'custom' ? 'Custom' : EQ_PRESETS[eqPreset].label;
   const preampDb = (20 * Math.log10(Math.max(1, volumeBoost))).toFixed(1);
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-3 sm:p-5 select-none"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/78 p-3 sm:p-5 select-none"
       onClick={() => setShowEqualizerModal(false)}
+      onPointerDownCapture={() => audioEqualizerEngine.resumeIfNeeded()}
       role="dialog"
       aria-modal="true"
-      aria-label="Audio Equalizer and Enhancement Console"
+      aria-label="Equalizer"
     >
       <div
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-3xl bg-[var(--nm-surface-modal)] border border-[var(--nm-border-strong)] shadow-2xl p-5 sm:p-6 space-y-5"
       >
-        {/* Top Console Bar */}
+        {/* Top Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-white/10">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500/20 to-violet-500/20 border border-cyan-400/30 flex items-center justify-center text-cyan-300 shrink-0">
               <SlidersHorizontal className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 className="text-lg font-extrabold text-white tracking-tight font-['Plus_Jakarta_Sans']">
-                  NovaMusic Audio Engine
-                </h2>
-                {diagnostics?.clippingDetected && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/40 text-[10px] font-bold text-rose-300">
-                    <AlertTriangle className="w-3 h-3" />
-                    Clipping
-                  </span>
-                )}
-              </div>
+              <h2 className="text-lg font-extrabold text-white tracking-tight font-['Plus_Jakarta_Sans']">
+                Equalizer
+              </h2>
               <p className="text-xs text-neutral-400 truncate">
-                {eqEnabled ? `${eqBandCount}-Band · ${presetDescription}` : 'Bypassed'}
+                {eqEnabled ? `${eqBandCount}-Band · ${presetLabel}` : 'Off'}
                 {currentTrack ? ` · ${currentTrack.title}` : ''}
               </p>
             </div>
@@ -471,20 +474,6 @@ export const EqualizerModal: React.FC = () => {
                 </button>
               ))}
             </div>
-
-            <button
-              type="button"
-              onClick={() => setShowDiagnostics((p) => !p)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer min-h-[38px] ${
-                showDiagnostics
-                  ? 'bg-violet-500/20 text-violet-200 border-violet-400/40'
-                  : 'bg-white/[0.04] hover:bg-white/[0.09] text-neutral-300 border-white/10'
-              }`}
-              title="Audio Output Information & Codec Matrix"
-            >
-              <Cpu className="w-3.5 h-3.5" />
-              <span>Output Info</span>
-            </button>
 
             <button
               type="button"
@@ -522,68 +511,11 @@ export const EqualizerModal: React.FC = () => {
           </div>
         </div>
 
-        {/* Output Information & Format Compatibility Matrix */}
-        {showDiagnostics && diagnostics && (
-          <div className="rounded-2xl bg-[#070914] border border-violet-400/25 p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-bold text-violet-200 flex items-center gap-1.5">
-                <Cpu className="w-4 h-4" />
-                Live WebAudio Output Diagnostics
-              </div>
-              <span className="text-[11px] font-mono text-slate-400">
-                Peak: {diagnostics.peakDbfs > -90 ? `${diagnostics.peakDbfs} dBFS` : 'Silent'} · Clips: {diagnostics.clippingCount}
-              </span>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-              <div className="rounded-xl bg-white/[0.03] p-2.5 border border-white/10">
-                <div className="text-[10px] text-slate-400">Sample Rate</div>
-                <div className="font-mono font-bold text-white">{diagnostics.sampleRateHz} Hz</div>
-              </div>
-              <div className="rounded-xl bg-white/[0.03] p-2.5 border border-white/10">
-                <div className="text-[10px] text-slate-400">Pipeline Latency</div>
-                <div className="font-mono font-bold text-white">{diagnostics.baseLatencyMs} ms</div>
-              </div>
-              <div className="rounded-xl bg-white/[0.03] p-2.5 border border-white/10">
-                <div className="text-[10px] text-slate-400">Output Mode</div>
-                <div className="font-semibold text-cyan-300 capitalize">
-                  {diagnostics.channelMode}{diagnostics.virtualSurround ? ' + Surround' : ''}
-                </div>
-              </div>
-              <div className="rounded-xl bg-white/[0.03] p-2.5 border border-white/10">
-                <div className="text-[10px] text-slate-400">Live FFT Signal</div>
-                <div className={`font-semibold ${diagnostics.hasLiveSignal ? 'text-emerald-300' : 'text-slate-400'}`}>
-                  {diagnostics.hasLiveSignal ? 'Active Signal' : 'Idle / Bypass'}
-                </div>
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-                Browser Container / Codec Compatibility
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {codecMatrix.map((c) => (
-                  <span
-                    key={c.format}
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-mono border ${
-                      c.browserSupport !== 'unsupported'
-                        ? 'bg-emerald-500/10 text-emerald-300 border-emerald-400/25'
-                        : 'bg-white/[0.03] text-slate-500 border-white/10'
-                    }`}
-                    title={c.mimeTypes.join(', ')}
-                  >
-                    {c.format.toUpperCase()}: {c.browserSupport === 'unsupported' ? 'No' : c.browserSupport}
-                  </span>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* All 12 Built-In Presets */}
+        {/* Built-In Presets */}
         <div className="space-y-2">
           <div className="flex items-center justify-between text-[11px] text-slate-400">
-            <span className="font-semibold uppercase tracking-wider">Equalizer Presets (12)</span>
-            {eqPreset === 'custom' && <span className="font-mono text-cyan-300">Custom Curve</span>}
+            <span className="font-semibold uppercase tracking-wider">Presets</span>
+            {eqPreset === 'custom' && <span className="font-mono text-cyan-300">Custom</span>}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {PRESET_LIST.map((preset) => {
@@ -609,15 +541,18 @@ export const EqualizerModal: React.FC = () => {
           </div>
         </div>
 
-        {/* Interactive Real-Time Beat Spectrum & Spline Curve Display */}
+        {/* Interactive Beat Spectrum & Curve Display */}
         <div
           ref={canvasBoxRef}
+          data-testid="eq-spectrum-box"
+          data-live-signal="false"
+          data-eq-preset={eqPreset}
           className="nm-keep-dark relative rounded-2xl bg-[#05070f] border border-white/10 overflow-hidden"
         >
           <div className="px-4 pt-2.5 flex items-center justify-between text-[11px] text-neutral-400">
             <div className="flex items-center gap-1.5">
               <AudioWaveform className="w-3.5 h-3.5 text-cyan-300" />
-              <span className="font-medium text-neutral-300">Real-Time Spectrum</span>
+              <span className="font-medium text-neutral-300">Spectrum</span>
             </div>
 
             <div className="flex items-center gap-3 text-[10px] font-mono tabular-nums text-neutral-400">
@@ -774,7 +709,7 @@ export const EqualizerModal: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-4 space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">
-              Tone &amp; Spatial Shaping
+              Tone
             </h3>
 
             <div className="space-y-1">
@@ -838,7 +773,7 @@ export const EqualizerModal: React.FC = () => {
                   eqMonoMode ? 'bg-amber-500/20 text-amber-200 border-amber-400/40' : 'bg-white/5 text-slate-300 border-white/10'
                 }`}
               >
-                {eqMonoMode ? 'Mono Downmix ON' : 'Stereo Output'}
+                {eqMonoMode ? 'Mono' : 'Stereo'}
               </button>
               <button
                 type="button"
@@ -865,7 +800,7 @@ export const EqualizerModal: React.FC = () => {
           <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-4 space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
               <Headphones className="w-3.5 h-3.5 text-cyan-300" />
-              Headphone Profile &amp; ReplayGain
+              Output Profile
             </h3>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
@@ -926,7 +861,7 @@ export const EqualizerModal: React.FC = () => {
         <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">
-              Saved User Equalizer Profiles
+              Saved Profiles
             </h3>
             <form
               onSubmit={(e) => {
@@ -956,7 +891,7 @@ export const EqualizerModal: React.FC = () => {
 
           {eqCustomProfiles.length === 0 ? (
             <p className="text-xs text-slate-500">
-              Save your custom frequency curve, bass/treble shelf, and preamp into named profiles for quick switching.
+              No saved profiles yet.
             </p>
           ) : (
             <div className="flex flex-wrap gap-2">

@@ -33,8 +33,10 @@ import {
   RefreshCw,
   Disc3,
   Sun,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { usePlayer, usePlayerTime } from '../../services/player/playerContext';
+import { audioEqualizerEngine } from '../../services/player/audioEqualizerEngine';
 import { dbService } from '../../services/storage/indexedDbService';
 import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
 import { AddToPlaylistModal } from '../track/AddToPlaylistModal';
@@ -97,6 +99,9 @@ export const FullPlayerModal: React.FC = () => {
     cycleRepeatMode,
     setShowFullPlayer,
     setShowLyricsModal,
+    setShowEqualizerModal,
+    eqEnabled,
+    eqPreset,
     downloadTrack,
     downloadVideo,
     downloadProgressMap,
@@ -584,8 +589,8 @@ export const FullPlayerModal: React.FC = () => {
             type="button"
             onClick={() => setShowLyricsModal(true)}
             className="nm-btn-glass h-9 flex items-center justify-center gap-1.5 px-2.5 sm:px-3 rounded-xl text-neutral-200 hover:text-white border border-white/12 text-xs font-semibold whitespace-nowrap cursor-pointer"
-            title="Open Synchronized Lyrics"
-            aria-label="Open Synchronized Lyrics"
+            title="Lyrics"
+            aria-label="Lyrics"
           >
             <svg
               viewBox="0 0 24 24"
@@ -809,18 +814,15 @@ export const FullPlayerModal: React.FC = () => {
               ) : isVideoResolving ? (
                 <div className="w-full h-full flex flex-col items-center justify-center gap-3 bg-[#080a14] text-center px-6">
                   <Loader2 className="w-8 h-8 text-cyan-400 animate-spin" />
-                  <p className="text-sm font-semibold text-white">Finding official YouTube video...</p>
-                  <p className="text-xs text-neutral-400">
-                    Matching "{currentTrack.title}" by {currentTrack.artist}
-                  </p>
+                  <p className="text-sm font-semibold text-white">Finding video...</p>
                 </div>
               ) : (
                 <div className="w-full h-full flex flex-col items-center justify-center gap-3 bg-[#080a14] text-center px-6">
                   <Film className="w-9 h-9 text-neutral-500" />
                   <div className="space-y-1 max-w-sm">
-                    <p className="text-sm font-bold text-white">Official Music Video Unavailable</p>
+                    <p className="text-sm font-bold text-white">Video unavailable</p>
                     <p className="text-xs text-neutral-400">
-                      No verified official video match was found for "{currentTrack.title}" by {currentTrack.artist}.
+                      No video found for "{currentTrack.title}".
                     </p>
                   </div>
                   <button
@@ -1013,6 +1015,7 @@ export const FullPlayerModal: React.FC = () => {
                   >
                     <LiveBeatVisualizer
                       isPlaying={isPlaying}
+                      isVideoFallback={inPlayerVideoMode}
                       bars={4}
                       variant="compact"
                       palette={bannerPalette}
@@ -1202,7 +1205,7 @@ export const FullPlayerModal: React.FC = () => {
                   <div className="flex items-center justify-between text-xs">
                     <span className="flex items-center gap-2 font-semibold text-cyan-200">
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-300" />
-                      <span>{videoDownloadState.phaseLabel || 'Fetching Official Video...'}</span>
+                      <span>{videoDownloadState.phaseLabel || 'Downloading video...'}</span>
                     </span>
                     <span className="font-mono tabular-nums text-cyan-300 font-semibold">
                       {videoDownloadState.progressPercent}%
@@ -1222,7 +1225,7 @@ export const FullPlayerModal: React.FC = () => {
                   <div className="flex items-center gap-2 min-w-0">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0" />
                     <span className="text-emerald-100 font-medium truncate">
-                      Official Music Video MP4 saved to Offline Downloads
+                      Video saved to Downloads
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -1365,18 +1368,36 @@ export const FullPlayerModal: React.FC = () => {
             data-testid="full-player-utility-strip"
             className="w-full max-w-xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-4 mt-5 border-t border-white/10 text-neutral-300 px-1"
           >
-            <div className="grid grid-cols-3 sm:flex items-center gap-2 w-full sm:w-auto shrink-0">
+            <div className="grid grid-cols-4 sm:flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto shrink-0">
               <button
                 type="button"
                 onClick={cycleSpeed}
-                className={`h-9 px-3 rounded-xl flex items-center justify-center text-xs font-mono tabular-nums font-semibold transition border cursor-pointer ${
+                className={`h-9 px-2.5 sm:px-3 rounded-xl flex items-center justify-center text-xs font-mono tabular-nums font-semibold transition border cursor-pointer ${
                   playbackSpeed !== 1
                     ? 'bg-cyan-400/15 text-cyan-300 border-cyan-400/40'
                     : 'bg-white/5 hover:bg-white/10 text-neutral-200 border-white/10'
                 }`}
-                title="Cycle playback speed"
+                title="Playback speed"
               >
                 {playbackSpeed}x
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  audioEqualizerEngine.resumeIfNeeded();
+                  setShowEqualizerModal(true);
+                }}
+                className={`h-9 flex items-center justify-center gap-1.5 px-2.5 sm:px-3 rounded-xl text-xs font-semibold transition border cursor-pointer ${
+                  eqEnabled && eqPreset !== 'flat'
+                    ? 'bg-cyan-400/15 text-cyan-300 border-cyan-400/40'
+                    : 'bg-white/5 hover:bg-white/10 text-neutral-200 border-white/10'
+                }`}
+                title="Equalizer"
+                aria-label="Open Equalizer"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                <span>EQ</span>
               </button>
 
               <button
@@ -1453,10 +1474,10 @@ export const FullPlayerModal: React.FC = () => {
                             <Check className="w-4 h-4 text-emerald-400" />
                             <div>
                               <div className="flex items-center gap-1.5">
-                                <span>Save Official MP4</span>
+                                <span>Save Video (MP4)</span>
                                 <span className="text-[10px] text-emerald-400 font-semibold">Ready</span>
                               </div>
-                              <div className="text-[10px] text-neutral-400">Click to save .mp4 to device</div>
+                              <div className="text-[10px] text-neutral-400">Save to device</div>
                             </div>
                           </div>
                         </a>
@@ -1474,9 +1495,9 @@ export const FullPlayerModal: React.FC = () => {
                             <Film className="w-4 h-4 text-cyan-400" />
                             <div>
                               <div className="flex items-center gap-1.5">
-                                <span>Official Video MP4</span>
+                                <span>Video (MP4)</span>
                               </div>
-                              <div className="text-[10px] text-neutral-400">Real Official Video · Offline + Device</div>
+                              <div className="text-[10px] text-neutral-400">Save for offline</div>
                             </div>
                           </div>
                         </button>
@@ -1495,12 +1516,12 @@ export const FullPlayerModal: React.FC = () => {
                           <Download className="w-4 h-4 text-violet-400" />
                           <div>
                             <div className="flex items-center gap-1.5">
-                              <span>MP3 Audio</span>
+                              <span>Audio (MP3)</span>
                               {downloadState?.status === 'completed' && (
                                 <span className="text-[10px] text-emerald-400 font-semibold">Saved</span>
                               )}
                             </div>
-                            <div className="text-[10px] text-neutral-400">Synced MP3 · Offline + Device</div>
+                            <div className="text-[10px] text-neutral-400">Save for offline</div>
                           </div>
                         </div>
                       </button>
@@ -1568,9 +1589,11 @@ export const FullPlayerModal: React.FC = () => {
             <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-3 gap-2">
               <div className="min-w-0">
                 <h3 className="text-sm font-bold text-white">Up Next</h3>
-                <p className="text-[11px] text-neutral-400 truncate">
-                  {userInterestCluster || 'Active playback queue'}
-                </p>
+                {userInterestCluster && (
+                  <p className="text-[11px] text-neutral-400 truncate">
+                    {userInterestCluster}
+                  </p>
+                )}
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 {upcomingInQueue.length > 0 && (
@@ -1676,7 +1699,7 @@ export const FullPlayerModal: React.FC = () => {
                 <>
                   <div className="flex items-center justify-between pt-2 pb-1 px-1">
                     <p className="text-[11px] font-semibold text-violet-300">
-                      Up Next · Auto Radio
+                      Recommended
                     </p>
                     <button
                       type="button"

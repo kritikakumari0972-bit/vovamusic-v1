@@ -114,7 +114,7 @@ export const DownloadsView: React.FC = () => {
         <div className="space-y-2">
           <div className="flex items-center gap-2">
             <DownloadCloud className="w-6 h-6 text-cyan-400" />
-            <h2 className="text-2xl font-extrabold text-white tracking-tight">Smart Offline Downloads</h2>
+            <h2 className="text-2xl font-extrabold text-white tracking-tight">Downloads</h2>
           </div>
           <p className="text-xs sm:text-sm text-neutral-300 max-w-xl">
             Downloaded songs and videos are saved locally via IndexedDB with SHA-256 integrity checksums and one-click export.
@@ -284,7 +284,7 @@ export const DownloadsView: React.FC = () => {
                             : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
                         }`}
                       >
-                        {item.isVideo ? item.quality || 'Official Video MP4' : 'Audio Track'}
+                        {item.isVideo ? item.quality || 'Video (MP4)' : 'Audio'}
                       </span>
                       {item.sha256 && (
                         <span

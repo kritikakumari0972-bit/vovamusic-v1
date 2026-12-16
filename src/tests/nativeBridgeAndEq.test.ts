@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { audioEqualizerEngine } from '../services/player/audioEqualizerEngine';
+import { audioEqualizerEngine, isCorsCapableAudioUrl } from '../services/player/audioEqualizerEngine';
 import {
   saveBlobToDevice,
   openExternalLink,
@@ -205,5 +205,86 @@ describe('Audio Equalizer Pass-Through & Native Android APK Bridge', () => {
     expect(binRes.ok).toBe(true);
     expect(binRes.contentType).toBe('audio/mp4');
     expect(Array.from(binRes.data)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('7. Identifies CORS-capable audio URLs and rejects empty or unknown third-party origins', () => {
+    expect(isCorsCapableAudioUrl('/api/stream/audio?x=1')).toBe(true);
+    expect(isCorsCapableAudioUrl('blob:http://localhost/1')).toBe(true);
+    expect(isCorsCapableAudioUrl('https://aac.saavncdn.com/a.mp4')).toBe(true);
+    expect(isCorsCapableAudioUrl('https://cdnt-preview.dzcdn.net/a.mp3')).toBe(true);
+    expect(isCorsCapableAudioUrl('https://audio-ssl.itunes.apple.com/a.m4a')).toBe(true);
+    expect(isCorsCapableAudioUrl('')).toBe(false);
+    expect(isCorsCapableAudioUrl('https://example.com/a.mp3')).toBe(false);
+  });
+
+  it('8. Requests CORS upgrade at most once and never calls createMediaElementSource on a non-CORS audio element', () => {
+    let createSourceCalls = 0;
+    let upgradeCalls = 0;
+
+    (globalThis as any).window = {
+      AudioContext: class FakeAudioContext {
+        state = 'running';
+        destination = {};
+        createMediaElementSource() {
+          createSourceCalls += 1;
+          return { connect() {}, disconnect() {} };
+        }
+        createAnalyser() {
+          return { connect() {}, disconnect() {}, frequencyBinCount: 512 };
+        }
+        resume() {
+          return Promise.resolve();
+        }
+        close() {
+          return Promise.resolve();
+        }
+      },
+    };
+
+    const fakeAudio = {
+      src: '/api/stream/audio?title=Test',
+      currentSrc: '/api/stream/audio?title=Test',
+      crossOrigin: null,
+    } as unknown as HTMLAudioElement;
+
+    let release: (() => void) | null = null;
+    try {
+      audioEqualizerEngine.setCorsUpgradeHandler(() => {
+        upgradeCalls += 1;
+      });
+      audioEqualizerEngine.attachAudioElement(fakeAudio, true);
+      release = audioEqualizerEngine.registerVisualizerConsumer();
+      // Re-triggering with the same non-CORS element must not loop upgrades
+      audioEqualizerEngine.setAttachedCorsReadable(true);
+
+      expect(upgradeCalls).toBe(1);
+      expect(createSourceCalls).toBe(0);
+      expect(audioEqualizerEngine.isGraphAttached()).toBe(false);
+    } finally {
+      release?.();
+      audioEqualizerEngine.setCorsUpgradeHandler(null);
+      audioEqualizerEngine.teardownForNativeFallback();
+    }
+  });
+
+  it('9. Auto-enables EQ when choosing a non-flat preset or tone boost while disabled, and disables cleanly', () => {
+    audioEqualizerEngine.setEnabled(false);
+    expect(audioEqualizerEngine.getState().enabled).toBe(false);
+
+    audioEqualizerEngine.applyPreset('bass_boost');
+    expect(audioEqualizerEngine.getState().enabled).toBe(true);
+    expect(audioEqualizerEngine.getState().preset).toBe('bass_boost');
+    expect(audioEqualizerEngine.needsActiveDsp()).toBe(true);
+
+    audioEqualizerEngine.setEnabled(false);
+    expect(audioEqualizerEngine.getState().enabled).toBe(false);
+    expect(audioEqualizerEngine.needsActiveDsp()).toBe(false);
+
+    audioEqualizerEngine.setBassBoostDb(3);
+    expect(audioEqualizerEngine.getState().enabled).toBe(true);
+    expect(audioEqualizerEngine.needsActiveDsp()).toBe(true);
+
+    audioEqualizerEngine.setEnabled(false);
+    expect(audioEqualizerEngine.needsActiveDsp()).toBe(false);
   });
 });

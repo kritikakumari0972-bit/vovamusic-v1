@@ -85,10 +85,10 @@ const SETTINGS_SECTIONS = [
   { id: 'sec-player-ui', label: '3. Player Interface' },
   { id: 'sec-gestures', label: '4. Gestures' },
   { id: 'sec-equalizer', label: '5. Equalizer' },
-  { id: 'sec-audio-engine', label: '6. Audio Engine' },
+  { id: 'sec-audio-engine', label: '6. Audio' },
   { id: 'sec-playback', label: '7. Playback' },
   { id: 'sec-visualizers', label: '8. Visualizers' },
-  { id: 'sec-intelligence', label: '9. Music Intelligence' },
+  { id: 'sec-intelligence', label: '9. Recognition' },
   { id: 'sec-metadata', label: '10. Metadata' },
   { id: 'sec-library', label: '11. Library' },
   { id: 'sec-smart-playlists', label: '12. Smart Playlists' },
@@ -376,11 +376,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
       <div className="space-y-1">
         <div className="flex items-center gap-2">
           <Settings className="w-6 h-6 text-violet-400" />
-          <h2 className="text-2xl font-extrabold text-white tracking-tight">Settings Center (17 Categories)</h2>
+          <h2 className="text-2xl font-extrabold text-white tracking-tight">Settings</h2>
         </div>
-        <p className="text-xs text-neutral-400">
-          Complete configuration for appearance, audio engine, gestures, visualizers, intelligence, library &amp; privacy
-        </p>
       </div>
 
       {/* Quick Category Jump Strip */}
@@ -771,10 +768,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
           <div>
             <h3 className="font-bold text-sm text-white flex items-center gap-2">
               <SlidersHorizontal className="w-4 h-4 text-cyan-400" />
-              <span>5. Equalizer (5 / 8 / 10 Band Real WebAudio)</span>
+              <span>5. Equalizer</span>
             </h3>
             <p className="text-[11px] text-neutral-400">
-              All equalizer bands, custom curves, preamp boost, and headphone profiles live in Settings
+              Adjust frequencies, presets, and audio balance.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -813,7 +810,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
       <section id="sec-audio-engine" className="p-5 rounded-3xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-4">
         <h3 className="font-bold text-sm text-white flex items-center gap-2">
           <Music2 className="w-4 h-4 text-violet-400" />
-          <span>6. Audio Engine, Stream Quality &amp; Track Info</span>
+          <span>6. Audio &amp; Quality</span>
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
           <div className="flex items-center justify-between p-2.5 rounded-xl bg-white/[0.03]">
@@ -885,7 +882,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
       <section id="sec-playback" className="p-5 rounded-3xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-3">
         <h3 className="font-bold text-sm text-white flex items-center gap-2">
           <Waves className="w-4 h-4 text-violet-400" />
-          <span>7. Smart Playback, Gapless, Crossfade &amp; Speed</span>
+          <span>7. Playback</span>
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
           <div className="flex items-center justify-between p-2.5 rounded-xl bg-white/[0.03]">
@@ -893,7 +890,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
             <SwitchButton checked={gaplessPlayback} label="Gapless playback" onToggle={() => setGaplessPlayback(!gaplessPlayback)} />
           </div>
           <div className="flex items-center justify-between p-2.5 rounded-xl bg-white/[0.03]">
-            <span>Shuffle Engine</span>
+            <span>Shuffle</span>
             <button
               type="button"
               onClick={() => setShuffleMode(shuffleMode === 'smart' ? 'random' : 'smart')}
@@ -947,7 +944,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
           <div>
             <h3 className="font-bold text-sm text-white flex items-center gap-2">
               <Activity className="w-4 h-4 text-cyan-400" />
-              <span>8. Audio Visualizers ({VISUALIZER_MODES.length} Real FFT Modes)</span>
+              <span>8. Visualizers</span>
             </h3>
             <p className="text-[11px] text-neutral-400">
               Select the Visualizer Stage or Fullscreen Visualizer layout above and tune any of the 20 modes here
@@ -1074,14 +1071,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
         <section id="sec-intelligence" className="p-5 rounded-3xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-2">
           <h3 className="font-bold text-sm text-white flex items-center gap-2">
             <Activity className="w-4 h-4 text-cyan-400" />
-            <span>9. Music Intelligence &amp; Song Recognition</span>
+            <span>9. Song Recognition</span>
           </h3>
           <p className="text-xs text-neutral-400">
-            Analyze BPM, musical key, RMS energy &amp; vocal mix via local WebAudio PCM decoding or identify lyrics.
+            Analyze BPM, musical key, RMS energy &amp; vocal mix or identify lyrics.
           </p>
           {onNavigate && (
             <button type="button" onClick={() => onNavigate('library')} className="text-xs font-bold text-cyan-300 hover:underline cursor-pointer">
-              Open Recognition &amp; DSP Analyzer →
+              Open Song Recognition →
             </button>
           )}
         </section>
@@ -1111,7 +1108,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate }) => {
           </p>
           {onNavigate && (
             <button type="button" onClick={() => onNavigate('library')} className="text-xs font-bold text-emerald-300 hover:underline cursor-pointer">
-              Manage Local &amp; Smart Library →
+              Manage Library →
             </button>
           )}
         </section>

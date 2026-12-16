@@ -12983,6 +12983,9 @@ async function proxyProgressiveAudio(
       try {
         void upstream.body.cancel();
       } catch {}
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
+      res.setHeader('Vary', 'Origin, Sec-Fetch-Mode');
       res.redirect(302, sourceUrl);
       return true;
     }
@@ -13236,12 +13239,18 @@ async function canDirectRedirectAudio(sourceUrl: string, req: Request): Promise<
   const wantsCors =
     String(req.headers['sec-fetch-mode'] || '').toLowerCase() === 'cors' ||
     Boolean(req.headers.origin);
+  const reqOrigin = String(req.headers.origin || '').trim();
+  const probeOrigin = reqOrigin || (req.headers.host ? `https://${req.headers.host}` : 'https://vovamusic-v1.vercel.app');
+  const baseProbeHeaders: Record<string, string> = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
+  };
+  if (wantsCors) {
+    baseProbeHeaders.Origin = probeOrigin;
+  }
   try {
     let probe = await fetch(sourceUrl, {
       method: 'HEAD',
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
-      },
+      headers: baseProbeHeaders,
       signal: AbortSignal.timeout(2500),
     }).catch(() => null);
 
@@ -13249,7 +13258,7 @@ async function canDirectRedirectAudio(sourceUrl: string, req: Request): Promise<
       probe = await fetch(sourceUrl, {
         method: 'GET',
         headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
+          ...baseProbeHeaders,
           Range: 'bytes=0-1023',
         },
         signal: AbortSignal.timeout(2500),
@@ -13269,7 +13278,6 @@ async function canDirectRedirectAudio(sourceUrl: string, req: Request): Promise<
     if (!cr && cl > 0 && cl < 16000) return false;
 
     const acao = String(probe.headers.get('access-control-allow-origin') || '').trim();
-    const reqOrigin = String(req.headers.origin || '').trim();
     if (wantsCors && acao !== '*' && (!reqOrigin || acao !== reqOrigin)) {
       return false;
     }
@@ -13288,6 +13296,7 @@ async function deliverAudioStream(sourceUrl: string, cacheFile: string, req: Req
       if (canRedirect) {
         res.setHeader('Access-Control-Allow-Origin', '*');
         res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
+        res.setHeader('Vary', 'Origin, Sec-Fetch-Mode');
         res.setHeader('Cache-Control', 'public, max-age=300');
         res.redirect(302, sourceUrl);
         return true;

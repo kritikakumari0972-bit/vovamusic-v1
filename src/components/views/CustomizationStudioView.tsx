@@ -316,7 +316,7 @@ export const CustomizationStudioView: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-white flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-cyan-400" />
-            <span>Audio Visualizer Engine (20 Real-Time Modes)</span>
+            <span>Visualizer</span>
           </h3>
           <label className="flex items-center gap-2 text-xs text-neutral-300 cursor-pointer">
             <input

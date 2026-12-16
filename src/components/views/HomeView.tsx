@@ -30,6 +30,7 @@ import {
 import { MatchingEngine } from '../../services/api/matchingEngine';
 import { SearchOrchestrator } from '../../services/api/searchOrchestrator';
 import { SonicFetchingAnimation, SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
+import { LiveBeatVisualizer } from '../common/LiveBeatVisualizer';
 
 import animeCoupleVioletImg from '../../assets/images/anime_couple_violet_1795010896657.jpg';
 import animeBalconyGirlImg from '../../assets/images/anime_violet_hero_1795010613240.jpg';
@@ -218,12 +219,12 @@ const HomeTrackCard: React.FC<HomeTrackCardProps> = React.memo(({
             {isThisBuffering ? (
               <SonicBufferingIndicator size="xs" variant="dark" label={`Loading ${track.title}`} />
             ) : (
-              <div className="h-3 sm:h-3.5 flex items-end gap-0.5">
-                <span className="w-1 h-full bg-cyan-400 rounded-full eq-bar-1" />
-                <span className="w-1 h-full bg-cyan-400 rounded-full eq-bar-2" />
-                <span className="w-1 h-full bg-cyan-400 rounded-full eq-bar-3" />
-                <span className="w-1 h-full bg-violet-400 rounded-full eq-bar-4" />
-              </div>
+              <LiveBeatVisualizer
+                isPlaying={isThisPlaying}
+                bars={4}
+                variant="compact"
+                className="h-3 sm:h-3.5"
+              />
             )}
           </div>
         )}
@@ -822,7 +823,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
           sectionId="cat-trending"
           categoryKey="trending"
           title="Trending Right Now"
-          subtitle="Top streamed tracks across Indian and global charts"
           icon={<TrendingUp className="w-4 h-4 text-cyan-400" />}
           tracks={trendingTracks}
           accentBorderClass="hover:border-cyan-400/40"
@@ -843,9 +843,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <h3 className="text-[13px] sm:text-base font-bold text-white tracking-tight font-['Plus_Jakarta_Sans'] truncate">
                     Popular Artists
                   </h3>
-                  <span className="text-[11px] font-mono tabular-nums text-neutral-500 shrink-0">
-                    · {homeArtists.length} artists
-                  </span>
                 </div>
               </div>
             </div>
@@ -870,7 +867,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             {displayedHomeArtists.map((artist, idx) => {
               const portrait = getArtistAvatarUrl(artist.name, artist.imageUrl);
               const compactFans = formatCompactFans(artist.fanCount);
-              const subText = artist.genre || compactFans || 'Verified Artist';
+              const subText = artist.genre || compactFans || 'Artist';
               return (
                 <button
                   key={`${artist.id}-${idx}`}
@@ -911,11 +908,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="flex items-end justify-between border-b border-white/10 pb-2 sm:pb-2.5">
             <div>
               <h2 className="text-base sm:text-xl font-bold text-white tracking-tight font-['Plus_Jakarta_Sans']">
-                Indian &amp; Regional Selections
+                Indian &amp; Regional
               </h2>
-              <p className="text-[11px] sm:text-xs text-neutral-400 mt-0.5">
-                Bollywood · Punjabi · Haryanvi Mixed Hits · Devotional · South Indian
-              </p>
             </div>
           </div>
 
@@ -947,7 +941,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             sectionId="cat-haryanvi"
             categoryKey="haryanvi"
             title="Haryanvi Ragni & Beat Hits"
-            subtitle="Mixed popular Haryanvi artists rotated daily"
             icon={<Radio className="w-4 h-4 text-amber-500" />}
             tracks={nationalHaryanvi}
             accentBorderClass="hover:border-amber-500/40"
@@ -988,11 +981,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="flex items-end justify-between border-b border-white/10 pb-2 sm:pb-2.5">
             <div>
               <h2 className="text-base sm:text-xl font-bold text-white tracking-tight font-['Plus_Jakarta_Sans']">
-                Global Charts &amp; Rock
+                Global Charts
               </h2>
-              <p className="text-[11px] sm:text-xs text-neutral-400 mt-0.5">
-                Worldwide Charts · Pop · Rock &amp; Alternative · Electronic &amp; EDM
-              </p>
             </div>
           </div>
 
@@ -1052,11 +1042,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="flex items-end justify-between border-b border-white/10 pb-2 sm:pb-2.5">
             <div>
               <h2 className="text-base sm:text-xl font-bold text-white tracking-tight font-['Plus_Jakarta_Sans']">
-                Moods, Phonk &amp; Night Drives
+                Moods &amp; Night Drives
               </h2>
-              <p className="text-[11px] sm:text-xs text-neutral-400 mt-0.5">
-                Drift Phonk · Romantic · Relax &amp; Chill · Deep Emotions · Gym Power
-              </p>
             </div>
           </div>
 

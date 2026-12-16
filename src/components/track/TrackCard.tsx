@@ -5,6 +5,7 @@ import { usePlayer } from '../../services/player/playerContext';
 import { dbService } from '../../services/storage/indexedDbService';
 import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
 import { SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
+import { LiveBeatVisualizer } from '../common/LiveBeatVisualizer';
 
 interface TrackCardProps {
   track: Track;
@@ -141,11 +142,7 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, onPlayQueue }) => {
             {isThisBuffering ? (
               <SonicBufferingIndicator size="xs" variant="dark" label={`Loading ${track.title}`} />
             ) : (
-              <div className="h-3.5 flex items-end gap-0.5">
-                <span className="w-1 h-full bg-cyan-400 rounded-full eq-bar-1" />
-                <span className="w-1 h-full bg-cyan-400 rounded-full eq-bar-2" />
-                <span className="w-1 h-full bg-violet-400 rounded-full eq-bar-3" />
-              </div>
+              <LiveBeatVisualizer isPlaying={isThisPlaying} bars={3} variant="compact" className="h-3.5" />
             )}
           </div>
         )}
