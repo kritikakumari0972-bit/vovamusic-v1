@@ -63,6 +63,8 @@ export interface Track {
   isLocalFile?: boolean;
   customArtworkUrl?: string;
   audioSpecs?: TrackAudioSpecs;
+  recommendationReason?: string;
+  recommendationSource?: 'graph' | 'related_artist' | 'ai' | 'vibe' | 'taste' | 'album';
 }
 
 export interface Artist {

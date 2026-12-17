@@ -196,7 +196,7 @@ export function classifyTrackVibe(track?: Track | null): TrackVibeCategory | nul
     return '90s English';
   }
   if (
-    (isEraArtist && langLower !== 'english') ||
+    (isEraArtist && langLower !== 'english' && (!releaseYear || releaseYear <= 2006)) ||
     (releaseYear >= 1950 &&
       releaseYear <= 2005 &&
       (langLower === 'hindi' || langLower === 'urdu' || /bollywood|hindi|retro|soundtrack/i.test(genreLower)) &&
@@ -236,7 +236,12 @@ export function classifyTrackVibe(track?: Track | null): TrackVibeCategory | nul
   if (/imran khan|bilal saeed|prophec|jass manak|garry sandhu|mankirt aulakh|babbu maan|diljit|karan aujla|ap dhillon|shubh|sidhu moose|guru randhawa|ammy virk|harrdy sandhu|parmish verma|talwiinder|punjabi/i.test(full)) {
     return 'Punjabi';
   }
-  if (/kishore|lata mangeshkar|\brafi\b|asha bhosle|kumar sanu|udit narayan|alka yagnik|abhijeet|kavita krishnamurthy|sadhana sargam|anuradha paudwal|nadeem-shravan|jatin-lalit|anu malik|viju shah|lucky ali|bappi lahiri|s\.?\s*p\.?\s*balasubrahmanyam|retro|90s/i.test(full)) {
+  if (
+    (!releaseYear || releaseYear <= 2006) &&
+    /kishore|lata mangeshkar|\brafi\b|asha bhosle|kumar sanu|udit narayan|alka yagnik|abhijeet|kavita krishnamurthy|sadhana sargam|anuradha paudwal|nadeem-shravan|jatin-lalit|anu malik|viju shah|lucky ali|bappi lahiri|s\.?\s*p\.?\s*balasubrahmanyam|retro|90s/i.test(
+      full
+    )
+  ) {
     return '90s Bollywood';
   }
   if (/kala chashma|kar gayi chull|badtameez dil|abhi toh party|saturday saturday|london thumakda|ghungroo|nashe si chadh|dj waley babu|bom diggy|aankh marey|morni banke|saki saki|garmi|bijlee bijlee|lamberghini|gallan goodiyaan|tamma tamma|badshah|honey singh|yo yo|mika singh|neha kakkar|tony kakkar/i.test(full)) {

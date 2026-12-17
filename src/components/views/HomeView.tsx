@@ -33,8 +33,8 @@ import { SonicFetchingAnimation, SonicBufferingIndicator } from '../common/Sonic
 import { LiveBeatVisualizer } from '../common/LiveBeatVisualizer';
 
 import animeCoupleVioletImg from '../../assets/images/anime_couple_violet_1795010896657.jpg';
-import animeBalconyGirlImg from '../../assets/images/anime_violet_hero_1795010613240.jpg';
-import animeMoonBoyImg from '../../assets/images/hero_anime_spotlight_1794733792852.jpg';
+import animeBalconyGirlImg from '../../assets/images/anime_skyline_girl_1797438107561.jpg';
+import animeMoonBoyImg from '../../assets/images/anime_moonlight_boy_1797438106556.jpg';
 
 type HomeFilterTab = 'all' | 'national' | 'international' | 'moods';
 
@@ -64,7 +64,7 @@ const TOP_THOUGHT_BANNERS: readonly TopThoughtBanner[] = [
     thought:
       'Leave the noise behind and carry your favorite chorus into the night.',
     image: animeBalconyGirlImg,
-    objectPosClass: 'object-[66%_22%] sm:object-[66%_center]',
+    objectPosClass: 'object-[74%_24%] sm:object-[74%_26%]',
   },
   {
     id: 'moonlit-pulse',
@@ -73,7 +73,7 @@ const TOP_THOUGHT_BANNERS: readonly TopThoughtBanner[] = [
     thought:
       'Great music finds the part of you that needed peace all along.',
     image: animeMoonBoyImg,
-    objectPosClass: 'object-[70%_20%] sm:object-[70%_center]',
+    objectPosClass: 'object-[72%_20%] sm:object-[72%_22%]',
   },
 ];
 
@@ -379,6 +379,7 @@ const CategorySection: React.FC<CategorySectionProps> = ({
 export const HomeView: React.FC<HomeViewProps> = ({
   onOpenArtist,
 }) => {
+  const { startInterestRadio, autoPlayMode, tasteSummary, isLoadingInterest } = usePlayer();
   const [activeFilter, setActiveFilter] = useState<HomeFilterTab>('all');
   const [isLoading, setIsLoading] = useState(true);
   const [loadingCategoryMap, setLoadingCategoryMap] = useState<Record<string, boolean>>({});
@@ -418,7 +419,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       setActiveBannerIdx((prev) => (prev + 1) % slideCount);
     }, 7500);
     return () => clearInterval(timer);
-  }, [slideCount]);
+  }, [slideCount, activeBannerIdx]);
 
   const applyFeedPayload = useCallback((data: any) => {
     if (!data) return;
@@ -805,6 +806,42 @@ export const HomeView: React.FC<HomeViewProps> = ({
             {tab.label}
           </button>
         ))}
+      </div>
+
+      {/* Compact For You Radio Launch Strip */}
+      <div className="flex items-center justify-between gap-2.5 sm:gap-3 rounded-2xl bg-white/[0.03] border border-white/10 px-3 sm:px-4 py-2.5">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-violet-500/15 border border-violet-400/25 flex items-center justify-center text-violet-300 shrink-0">
+            <Radio className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="text-xs sm:text-sm font-bold text-white truncate">For You Radio</h2>
+            <p className="text-[11px] text-neutral-400 truncate">
+              {tasteSummary.topArtists.length > 0
+                ? `${tasteSummary.topArtists.join(', ')} · ${
+                    autoPlayMode === 'familiar'
+                      ? 'Familiar'
+                      : autoPlayMode === 'discover'
+                      ? 'Discover'
+                      : 'Balanced'
+                  }`
+                : 'Adapts to what you play & skip'}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => void startInterestRadio()}
+          disabled={isLoadingInterest}
+          className="nm-btn-cta inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-70 transition hover:opacity-95"
+        >
+          {isLoadingInterest ? (
+            <SonicBufferingIndicator size="xs" variant="light" label="Starting radio" />
+          ) : (
+            <Play className="w-3.5 h-3.5 fill-current" />
+          )}
+          <span>Play Radio</span>
+        </button>
       </div>
 
       {/* Initial Loading Skeleton */}

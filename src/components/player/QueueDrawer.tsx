@@ -17,8 +17,11 @@ import {
   Bookmark,
   Layers,
   Check,
+  ThumbsDown,
+  Radio,
 } from 'lucide-react';
 import { usePlayer } from '../../services/player/playerContext';
+import { AutoPlayMode, getPrimaryArtistLabel } from '../../services/player/userInterestEngine';
 import { dbService } from '../../services/storage/indexedDbService';
 import { Track } from '../../types/music';
 import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
@@ -65,13 +68,28 @@ export const QueueDrawer: React.FC = () => {
     isPlaying,
     userInterestCluster,
     userInterestUpcoming,
+    autoPlayEnabled,
+    setAutoPlayEnabled,
+    autoPlayMode,
+    setAutoPlayMode,
+    isLoadingInterest,
+    dismissRecommendation,
+    undoDismissRecommendation,
+    startInterestRadio,
   } = usePlayer();
 
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
   const [playlistModalTrack, setPlaylistModalTrack] = useState<Track | null>(null);
   const [queueNotice, setQueueNotice] = useState<string | null>(null);
+  const [dismissNotice, setDismissNotice] = useState<{ track: Track; scope: 'track' | 'artist' } | null>(null);
   const [showBackups, setShowBackups] = useState(false);
   const [snapshots, setSnapshots] = useState(() => listQueueSnapshots());
+
+  useEffect(() => {
+    if (!dismissNotice) return;
+    const timer = setTimeout(() => setDismissNotice(null), 6000);
+    return () => clearTimeout(timer);
+  }, [dismissNotice]);
 
   useEffect(() => {
     let mounted = true;
@@ -528,36 +546,133 @@ export const QueueDrawer: React.FC = () => {
               )}
             </div>
 
-            {/* 3. Up Next: Auto Radio */}
-            {userInterestUpcoming.length > 0 && (
-              <div className="space-y-2 pt-3 border-t border-white/10">
-                <div className="flex items-center justify-between px-1">
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-violet-300">
-                    <Sparkles className="w-3.5 h-3.5 text-violet-400" />
-                    <span>Recommended</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-mono tabular-nums text-neutral-500">
-                      {userInterestUpcoming.length}
-                    </span>
+            {/* 3. Up Next: Auto-Play Radio */}
+            <div className="space-y-2.5 pt-3 border-t border-white/10">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <button
+                  type="button"
+                  aria-pressed={autoPlayEnabled}
+                  onClick={() => setAutoPlayEnabled(!autoPlayEnabled)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition cursor-pointer ${
+                    autoPlayEnabled
+                      ? 'bg-violet-500/20 text-violet-200 border-violet-400/35'
+                      : 'bg-white/5 text-neutral-400 border-white/10 hover:text-white'
+                  }`}
+                  title={autoPlayEnabled ? 'Turn Auto-Play off' : 'Turn Auto-Play on'}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{autoPlayEnabled ? 'Auto-Play ON' : 'Auto-Play OFF'}</span>
+                </button>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-mono tabular-nums text-neutral-500">
+                    {userInterestUpcoming.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={refreshUserInterestUpcoming}
+                    disabled={isLoadingInterest || !currentTrack}
+                    className="nm-btn-glass inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/5 hover:bg-violet-500/20 text-neutral-300 hover:text-violet-200 border border-white/10 text-[10px] font-semibold transition cursor-pointer disabled:opacity-45"
+                    title="Refresh upcoming picks"
+                    aria-label="Refresh upcoming picks"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${isLoadingInterest ? 'animate-spin' : ''}`} />
+                    <span>Refresh</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Mix Mode Selector */}
+              <div
+                role="group"
+                aria-label="Auto-play mix style"
+                className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/10"
+              >
+                {(
+                  [
+                    { id: 'familiar', label: 'Familiar' },
+                    { id: 'balanced', label: 'Balanced' },
+                    { id: 'discover', label: 'Discover' },
+                  ] as Array<{ id: AutoPlayMode; label: string }>
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={autoPlayMode === opt.id}
+                    onClick={() => setAutoPlayMode(opt.id)}
+                    className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                      autoPlayMode === opt.id
+                        ? 'bg-violet-600/80 text-white shadow-sm'
+                        : 'text-neutral-400 hover:text-white hover:bg-white/5'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {userInterestCluster && (
+                <p className="text-[11px] text-neutral-400 px-1 truncate">
+                  {userInterestCluster}
+                </p>
+              )}
+
+              {dismissNotice && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/[0.05] border border-white/10 text-[11px] text-neutral-200">
+                  <span className="truncate">
+                    {dismissNotice.scope === 'artist'
+                      ? `Less from ${getPrimaryArtistLabel(dismissNotice.track.artist) || dismissNotice.track.artist}`
+                      : `Removed "${dismissNotice.track.title}"`}
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {dismissNotice.scope === 'track' && getPrimaryArtistLabel(dismissNotice.track.artist) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          dismissRecommendation(dismissNotice.track, 'artist');
+                          setDismissNotice({ track: dismissNotice.track, scope: 'artist' });
+                        }}
+                        className="text-neutral-300 hover:text-rose-300 font-semibold underline-offset-2 hover:underline cursor-pointer"
+                      >
+                        Less from {getPrimaryArtistLabel(dismissNotice.track.artist)}
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={refreshUserInterestUpcoming}
-                      className="nm-btn-glass inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/5 hover:bg-violet-500/20 text-neutral-300 hover:text-violet-200 border border-white/10 text-[10px] font-semibold transition cursor-pointer"
-                      title="Refresh upcoming picks"
+                      onClick={() => {
+                        undoDismissRecommendation(dismissNotice.track);
+                        setDismissNotice(null);
+                      }}
+                      className="text-cyan-300 hover:text-cyan-200 font-bold cursor-pointer"
                     >
-                      <RefreshCw className="w-3 h-3" />
-                      <span>Refresh</span>
+                      Undo
                     </button>
                   </div>
                 </div>
+              )}
 
-                {userInterestCluster && (
-                  <p className="text-[11px] text-neutral-400 px-1 truncate">
-                    {userInterestCluster}
+              {!autoPlayEnabled ? (
+                <p className="text-xs text-neutral-400 px-2 py-3 rounded-xl bg-white/[0.02] border border-white/5 text-center">
+                  Auto-play is paused. Turn it on to keep similar songs playing.
+                </p>
+              ) : userInterestUpcoming.length === 0 ? (
+                <div className="text-center py-5 px-4 rounded-2xl bg-white/[0.02] border border-white/5 space-y-2.5">
+                  <p className="text-xs text-neutral-400">
+                    {isLoadingInterest
+                      ? 'Building recommendations for your taste...'
+                      : 'Start a personalized mix that adapts to what you play.'}
                   </p>
-                )}
-
+                  {!isLoadingInterest && (
+                    <button
+                      type="button"
+                      onClick={() => void startInterestRadio()}
+                      className="nm-btn-cta inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] text-xs font-bold cursor-pointer"
+                    >
+                      <Radio className="w-3.5 h-3.5" />
+                      <span>Start Interest Radio</span>
+                    </button>
+                  )}
+                </div>
+              ) : (
                 <div className="space-y-1">
                   {userInterestUpcoming.slice(0, 10).map((track, idx) => {
                     const isFav = favoriteIds.has(track.id);
@@ -565,10 +680,14 @@ export const QueueDrawer: React.FC = () => {
                     return (
                       <div
                         key={`interest-${track.id}-${idx}`}
-                        onClick={() => playTrack(track, undefined, 'autoplay')}
-                        className="group flex items-center justify-between gap-2 p-2 rounded-xl hover:bg-white/[0.06] text-neutral-300 cursor-pointer transition border border-transparent hover:border-violet-500/20"
+                        className="group flex items-center justify-between gap-2 p-2 rounded-xl hover:bg-white/[0.06] text-neutral-300 transition border border-transparent hover:border-violet-500/20"
                       >
-                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <button
+                          type="button"
+                          onClick={() => playTrack(track, undefined, 'autoplay')}
+                          aria-label={`Play ${track.title} by ${track.artist}`}
+                          className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                        >
                           <div className="w-9 h-9 rounded-lg bg-neutral-900 overflow-hidden shrink-0 relative border border-white/5">
                             <img
                               src={getTrackArtwork(track)}
@@ -589,17 +708,19 @@ export const QueueDrawer: React.FC = () => {
                               {track.title}
                             </h5>
                             <p className="text-[11px] text-neutral-400 truncate">{track.artist}</p>
+                            {track.recommendationReason && (
+                              <p className="text-[10px] text-violet-300/80 truncate mt-0.5">
+                                {track.recommendationReason}
+                              </p>
+                            )}
                           </div>
-                        </div>
+                        </button>
 
                         <div className="flex items-center gap-0.5 shrink-0">
                           <button
                             type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              playNext(track);
-                            }}
-                            className="p-1.5 rounded-lg text-neutral-400 hover:text-cyan-300 hover:bg-white/10 transition"
+                            onClick={() => playNext(track)}
+                            className="p-1.5 rounded-lg text-neutral-400 hover:text-cyan-300 hover:bg-white/10 transition cursor-pointer"
                             title="Play Next"
                             aria-label={`Play ${track.title} next`}
                           >
@@ -608,11 +729,8 @@ export const QueueDrawer: React.FC = () => {
 
                           <button
                             type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              addToQueue(track);
-                            }}
-                            className="p-1.5 rounded-lg text-neutral-400 hover:text-cyan-300 hover:bg-white/10 transition"
+                            onClick={() => addToQueue(track)}
+                            className="p-1.5 rounded-lg text-neutral-400 hover:text-cyan-300 hover:bg-white/10 transition cursor-pointer"
                             title="Add to Queue"
                             aria-label={`Add ${track.title} to queue`}
                           >
@@ -622,23 +740,36 @@ export const QueueDrawer: React.FC = () => {
                           <button
                             type="button"
                             onClick={(e) => handleToggleFavorite(track, e)}
-                            className={`p-1.5 rounded-lg transition ${
+                            className={`p-1.5 rounded-lg transition cursor-pointer ${
                               isFav
                                 ? 'text-rose-500 hover:bg-rose-500/10'
                                 : 'text-neutral-400 hover:text-rose-400 hover:bg-white/10'
                             }`}
                             title={isFav ? 'Remove from Liked Songs' : 'Save to Liked Songs'}
-                            aria-label="Toggle favorite"
+                            aria-label={`Toggle favorite for ${track.title}`}
                           >
                             <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-rose-500' : ''}`} />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              dismissRecommendation(track, 'track');
+                              setDismissNotice({ track, scope: 'track' });
+                            }}
+                            className="p-1.5 rounded-lg text-neutral-400 hover:text-rose-400 hover:bg-white/10 transition cursor-pointer"
+                            title="Not interested"
+                            aria-label={`Not interested in ${track.title}`}
+                          >
+                            <ThumbsDown className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </div>
                     );
                   })}
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       </div>

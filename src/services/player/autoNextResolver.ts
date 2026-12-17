@@ -32,6 +32,7 @@ export interface SelectNextInterestOptions {
   recentPlayedKeys?: Set<string>;
   recentArtistKeys?: string[];
   skippedArtistCounts?: Map<string, number>;
+  dislikedTrackKeys?: Set<string>;
 }
 
 /**
@@ -54,16 +55,24 @@ export function selectNextInterestCandidate(
   const recentArtistSet = new Set(options?.recentArtistKeys?.slice(0, 2) || []);
   if (curArtistKey) recentArtistSet.add(curArtistKey);
   const skippedMap = options?.skippedArtistCounts;
+  const dislikedKeys = options?.dislikedTrackKeys;
 
-  const unseen = pool.filter((t) => {
-    if (!t || !t.id || t.id === curId) return false;
+  const isDisliked = (t: Track): boolean => {
+    if (!dislikedKeys || dislikedKeys.size === 0) return false;
+    const tk = normalizeAutoNextTitleKey(t.title);
+    return dislikedKeys.has(t.id) || Boolean(tk && dislikedKeys.has(tk));
+  };
+
+  const notDisliked = pool.filter((t) => t && t.id && !isDisliked(t));
+  const unseen = notDisliked.filter((t) => {
+    if (t.id === curId) return false;
     const tk = normalizeAutoNextTitleKey(t.title);
     if (curTitleKey && tk === curTitleKey) return false;
     if (!recentPlayed) return true;
     return !recentPlayed.has(t.id) && (!tk || !recentPlayed.has(tk));
   });
 
-  const usable = unseen.length > 0 ? unseen : pool.filter((t) => t && t.id !== curId);
+  const usable = unseen.length > 0 ? unseen : notDisliked.filter((t) => t.id !== curId);
   if (usable.length === 0) return { nextSong: null, remaining: [] };
 
   const nonSkipped = skippedMap
@@ -172,7 +181,8 @@ export function resolveAutoplayRecoveryTracks(
 export function buildEmergencyFeedFallbackCandidates(
   feedData: Record<string, unknown> | null | undefined,
   seedTrack: Track | null | undefined,
-  recentPlayedKeys?: Set<string>
+  recentPlayedKeys?: Set<string>,
+  dislikedTrackKeys?: Set<string>
 ): Track[] {
   if (!feedData || typeof feedData !== 'object') return [];
 
@@ -195,6 +205,7 @@ export function buildEmergencyFeedFallbackCandidates(
       if (track.id === seedId) continue;
       const titleKey = normalizeAutoNextTitleKey(track.title);
       if (seedTitleKey && titleKey === seedTitleKey) continue;
+      if (dislikedTrackKeys && (dislikedTrackKeys.has(track.id) || (titleKey && dislikedTrackKeys.has(titleKey)))) continue;
       if (seenIds.has(track.id) || (titleKey && seenTitles.has(titleKey))) continue;
       seenIds.add(track.id);
       if (titleKey) seenTitles.add(titleKey);

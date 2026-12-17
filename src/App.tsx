@@ -246,6 +246,7 @@ function AppContent() {
           onNavigateHome={() => handleNavigate('home')}
           onSearchSubmit={(q) => handleAiSearchWithQuery(q)}
           onAiSearch={(q) => handleAiSearchWithQuery(q)}
+          onOpenArtist={handleOpenArtist}
           isAiSearching={isAiSearching}
         />
 

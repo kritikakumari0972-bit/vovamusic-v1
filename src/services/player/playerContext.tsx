@@ -68,6 +68,23 @@ import {
   pickDirectAudioFallbackUrl,
   selectNextInterestCandidate,
 } from './autoNextResolver';
+import {
+  AutoPlayMode,
+  InterestProfile,
+  InterestRequestPayload,
+  buildInterestRequestPayload,
+  buildTasteSummary,
+  getDismissedKeysSet,
+  loadAutoPlayPreferences,
+  loadInterestProfile,
+  pickPersonalizedRadioSeed,
+  rankAndSequenceRecommendations,
+  recordExplicitFeedback,
+  recordPlayEvent,
+  recordTrackStarted,
+  saveAutoPlayPreferences,
+  saveInterestProfile,
+} from './userInterestEngine';
 
 export interface ExternalVideoController {
   play: () => void;
@@ -149,6 +166,10 @@ interface PlayerContextType {
   crossfadeSeconds: number;
   userInterestCluster: string | null;
   userInterestUpcoming: Track[];
+  autoPlayEnabled: boolean;
+  autoPlayMode: AutoPlayMode;
+  isLoadingInterest: boolean;
+  tasteSummary: { topArtists: string[]; topVibe: string | null };
   trackTransitionPhase: TrackTransitionPhase;
   trackTransitionSeq: number;
 
@@ -207,6 +228,11 @@ interface PlayerContextType {
   removeFromQueue: (index: number) => void;
   clearQueue: () => void;
   refreshUserInterestUpcoming: () => void;
+  setAutoPlayEnabled: (enabled: boolean) => void;
+  setAutoPlayMode: (mode: AutoPlayMode) => void;
+  dismissRecommendation: (track: Track, scope?: 'track' | 'artist') => void;
+  undoDismissRecommendation: (track: Track) => void;
+  startInterestRadio: (seedTrack?: Track | null) => Promise<void>;
   switchPlaybackSource: (source: PlaybackSource) => void;
   toggleInPlayerVideo: () => void;
   setInPlayerVideoMode: (mode: boolean) => void;
@@ -434,10 +460,28 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const volumeRef = useRef<number>(volume);
   volumeRef.current = volume;
 
-  // Intelligent User Interest Autoplay Flow (Always active across all functions)
+  // Intelligent User Interest Autoplay Flow (Persisted across sessions)
   const [userInterestCluster, setUserInterestCluster] = useState<string | null>(null);
   const [userInterestUpcoming, setUserInterestUpcoming] = useState<Track[]>([]);
   const userInterestUpcomingRef = useRef<Track[]>([]);
+  const interestProfileRef = useRef<InterestProfile | null>(null);
+  const getInterestProfile = useCallback((): InterestProfile => {
+    if (!interestProfileRef.current) {
+      interestProfileRef.current = loadInterestProfile();
+    }
+    return interestProfileRef.current;
+  }, []);
+  const [autoPlayPrefsInit] = useState(() => loadAutoPlayPreferences());
+  const [autoPlayEnabled, setAutoPlayEnabledState] = useState<boolean>(autoPlayPrefsInit.enabled);
+  const autoPlayEnabledRef = useRef<boolean>(autoPlayPrefsInit.enabled);
+  const [autoPlayMode, setAutoPlayModeState] = useState<AutoPlayMode>(autoPlayPrefsInit.mode);
+  const autoPlayModeRef = useRef<AutoPlayMode>(autoPlayPrefsInit.mode);
+  const [isLoadingInterest, setIsLoadingInterest] = useState<boolean>(false);
+  const [tasteSummary, setTasteSummary] = useState<{ topArtists: string[]; topVibe: string | null }>(() =>
+    buildTasteSummary(getInterestProfile())
+  );
+  const interestAnchorTrackRef = useRef<Track | null>(null);
+  const favoriteIdsInitializedRef = useRef<boolean>(false);
   const recentPlayedKeysRef = useRef<Set<string>>(new Set());
   const recentPlayedTitlesRef = useRef<string[]>([]);
   const recentArtistKeysRef = useRef<string[]>([]);
@@ -465,6 +509,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const lastTimeAdvanceAtRef = useRef<number>(Date.now());
   const lastObservedTimeRef = useRef<number>(-1);
   const lastAdvanceAutoRef = useRef<boolean>(false);
+
+  const commitInterestProfile = useCallback((next: InterestProfile) => {
+    interestProfileRef.current = next;
+    saveInterestProfile(next);
+    setTasteSummary(buildTasteSummary(next));
+  }, []);
 
   useEffect(() => {
     userInterestUpcomingRef.current = userInterestUpcoming;
@@ -506,17 +556,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ...recentPlayedTitlesRef.current.filter(
           (t) => normalizeTrackIdentityKey(t) !== titleKey
         ),
-      ].slice(0, 60);
+      ].slice(0, 80);
     }
-    // Keep memory bounded while holding ~60 recent tracks so nothing repeats soon
-    if (recentPlayedKeysRef.current.size > 160) {
+    // Keep memory bounded while holding ~80 recent tracks so nothing repeats soon
+    if (recentPlayedKeysRef.current.size > 200) {
       const keep = new Set<string>();
-      for (const t of recentPlayedTitlesRef.current.slice(0, 45)) {
+      for (const t of recentPlayedTitlesRef.current.slice(0, 65)) {
         const k = normalizeTrackIdentityKey(t);
         if (k) keep.add(k);
       }
       recentPlayedKeysRef.current = keep;
     }
+    commitInterestProfile(
+      recordTrackStarted(getInterestProfile(), track, lastPlaySourceRef.current)
+    );
   };
 
   const recordListenOutcome = (reason: 'complete' | 'manual_switch') => {
@@ -568,20 +621,31 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       listenedSec < 25 &&
       (listenedSec >= 1.5 || lastAdvanceAutoRef.current || lastPlaySourceRef.current === 'autoplay')
     ) {
-      skippedArtistCountsRef.current.set(
-        artistKey,
-        Math.min(5, (skippedArtistCountsRef.current.get(artistKey) || 0) + 1)
-      );
+      const nextSkips = Math.min(5, (skippedArtistCountsRef.current.get(artistKey) || 0) + 1);
+      skippedArtistCountsRef.current.set(artistKey, nextSkips);
       if (userInterestUpcomingRef.current.length > 0) {
-        const pruned = userInterestUpcomingRef.current.filter(
-          (t) => t && t.id !== prev.id && getPrimaryArtistKey(t.artist) !== artistKey
-        );
+        const pruned = userInterestUpcomingRef.current.filter((t) => {
+          if (!t || t.id === prev.id) return false;
+          // On a single accidental early skip, keep other tracks from the artist (softly demoted by engine);
+          // prune the artist across the upcoming buffer once skipped 2+ times.
+          if (nextSkips >= 2 && getPrimaryArtistKey(t.artist) === artistKey) return false;
+          return true;
+        });
         if (pruned.length !== userInterestUpcomingRef.current.length) {
           userInterestUpcomingRef.current = pruned;
           setUserInterestUpcoming(pruned);
         }
       }
     }
+
+    commitInterestProfile(
+      recordPlayEvent(getInterestProfile(), prev, {
+        listenedSec,
+        durationSec: totalDur,
+        completed: reason === 'complete',
+        source: lastPlaySourceRef.current,
+      })
+    );
 
     if (listenedSec >= 4) {
       dbService
@@ -858,8 +922,21 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [tryApplyPendingResumeSeek]
   );
 
-  // Hydrate listening memory, favorites cache, and safe paused session restore on mount
+  // Hydrate persisted listening memory, favorites cache, and safe paused session restore on mount
   useEffect(() => {
+    const persisted = getInterestProfile();
+    for (const k of persisted.recentPlayedKeys || []) {
+      if (k) recentPlayedKeysRef.current.add(k);
+    }
+    for (const t of persisted.recentPlayedTitles || []) {
+      const k = normalizeTrackIdentityKey(t);
+      if (k) recentPlayedKeysRef.current.add(k);
+      if (t && !recentPlayedTitlesRef.current.includes(t)) {
+        recentPlayedTitlesRef.current.push(t);
+      }
+    }
+    recentPlayedTitlesRef.current = recentPlayedTitlesRef.current.slice(0, 80);
+
     dbService
       .getHistory(35)
       .then((hist) => {
@@ -872,7 +949,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             recentPlayedTitlesRef.current.push(title);
           }
         }
-        recentPlayedTitlesRef.current = recentPlayedTitlesRef.current.slice(0, 40);
+        recentPlayedTitlesRef.current = recentPlayedTitlesRef.current.slice(0, 80);
       })
       .catch(() => {});
 
@@ -880,7 +957,21 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       dbService
         .getFavorites()
         .then((favs) => {
-          favoriteIdsRef.current = new Set(favs.map((f) => f.id));
+          const prevIds = favoriteIdsRef.current;
+          const nextIds = new Set(favs.map((f) => f.id));
+          if (favoriteIdsInitializedRef.current) {
+            let prof = getInterestProfile();
+            let changed = false;
+            for (const f of favs) {
+              if (!prevIds.has(f.id)) {
+                prof = recordExplicitFeedback(prof, f, 'like');
+                changed = true;
+              }
+            }
+            if (changed) commitInterestProfile(prof);
+          }
+          favoriteIdsInitializedRef.current = true;
+          favoriteIdsRef.current = nextIds;
         })
         .catch(() => {});
     };
@@ -947,7 +1038,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       window.removeEventListener('beforeunload', handleExitFlush);
       document.removeEventListener('visibilitychange', handleVisibilityFlush);
     };
-  }, [flushPlaybackSessionNow, setCurrentTime]);
+  }, [commitInterestProfile, flushPlaybackSessionNow, getInterestProfile, setCurrentTime]);
 
   // Persist playback session cleanly whenever key playback state changes
   useEffect(() => {
@@ -955,126 +1046,79 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     flushPlaybackSessionNow();
   }, [currentTrack?.id, queue, queueIndex, isShuffled, shuffleMode, repeatMode, playbackSpeed, isPlaying, flushPlaybackSessionNow]);
 
-  const buildTasteQueryUrl = async (track: Track): Promise<string> => {
-    const artistWeights = new Map<string, number>();
-    const genreWeights = new Map<string, number>();
-    const tasteTrackSet = new Set<string>();
+  const buildTastePayload = async (track: Track): Promise<InterestRequestPayload> => {
+    const extraTasteArtists: Array<{ name: string; weight: number }> = [];
+    const extraTasteGenres: Array<{ name: string; weight: number }> = [];
+    const extraTasteTracks: string[] = [];
     const seedArtistKey = getPrimaryArtistKey(track.artist);
 
-    const addArtistWeight = (rawArtist?: string, weight = 1) => {
-      const primary = getPrimaryArtistName(rawArtist);
-      if (
-        !primary ||
-        primary.length < 2 ||
-        /^(various artists?|unknown artist|t-?series|zee music|sony music)$/i.test(primary)
-      ) {
-        return;
-      }
-      const pKey = getPrimaryArtistKey(primary);
-      if (pKey && pKey !== seedArtistKey && (skippedArtistCountsRef.current.get(pKey) || 0) >= 2) {
-        return;
-      }
-      artistWeights.set(primary, (artistWeights.get(primary) || 0) + weight);
-    };
-
-    const addGenreWeight = (rawGenre?: string, weight = 1) => {
-      const g = String(rawGenre || '')
-        .replace(/\s*flow$/i, '')
-        .replace(/\s*·\s*personalized$/i, '')
-        .trim();
-      if (!g || g.length < 2 || /^music$/i.test(g)) return;
-      genreWeights.set(g, (genreWeights.get(g) || 0) + weight);
-    };
-
-    addArtistWeight(track.artist, 2);
-    addGenreWeight(track.genre, 2);
-
-    const activeVibe = classifyTrackVibe(track);
-    const isStrictVibeSeed = Boolean(activeVibe && STRICT_ISOLATED_VIBES.has(activeVibe));
-
-    if (!isStrictVibeSeed) {
-      for (const et of engagedTracksRef.current) {
-        if (!et?.title) continue;
-        if (!areTracksTasteCompatible(track, et)) continue;
-        tasteTrackSet.add(et.title.trim());
-        if (tasteTrackSet.size >= 5) break;
-      }
-
-      engagedArtistsRef.current.forEach((score, artistName) => {
-        const sample = engagedArtistSamplesRef.current.get(artistName);
-        if (!sample || !areTracksTasteCompatible(track, sample)) return;
-        addArtistWeight(artistName, score * 2);
-      });
-
-      try {
-        const [favorites, playlists, history] = await Promise.all([
-          dbService.getFavorites().catch(() => [] as Track[]),
-          dbService.getPlaylists().catch(() => []),
-          dbService.getHistory(45).catch(() => [] as { id: string; track: Track; timestamp: number }[]),
-        ]);
-        for (const fav of favorites.slice(0, 24)) {
-          if (!areTracksTasteCompatible(track, fav)) continue;
-          addArtistWeight(fav.artist, 4);
-          addGenreWeight(fav.genre, 2);
-          if (fav.title) tasteTrackSet.add(fav.title.trim());
-        }
-        for (const pl of playlists.slice(0, 6)) {
-          for (const pt of (pl?.tracks || []).slice(0, 12)) {
-            if (!areTracksTasteCompatible(track, pt)) continue;
-            addArtistWeight(pt.artist, 3);
-            addGenreWeight(pt.genre, 2);
-            if (pt.title) tasteTrackSet.add(pt.title.trim());
-          }
-        }
-        history.slice(0, 35).forEach((entry, idx) => {
-          const ht = entry?.track;
-          if (!ht) return;
-          if (!areTracksTasteCompatible(track, ht)) return;
-          addArtistWeight(ht.artist, idx < 10 ? 2 : 1);
-          addGenreWeight(ht.genre, 1);
-          if (idx < 8 && ht.title) tasteTrackSet.add(ht.title.trim());
-        });
-      } catch {}
+    // Always collect compatible tastes (even on strict vibes — areTracksTasteCompatible guards isolation)
+    for (const et of engagedTracksRef.current) {
+      if (!et?.title) continue;
+      if (!areTracksTasteCompatible(track, et)) continue;
+      extraTasteTracks.push(et.title.trim());
+      if (extraTasteTracks.length >= 6) break;
     }
 
-    const topTasteArtists = Array.from(artistWeights.entries())
-      .sort((a, b) => b[1] - a[1])
-      .map(([name]) => name)
-      .slice(0, 7);
-
-    const topTasteGenres = Array.from(genreWeights.entries())
-      .sort((a, b) => b[1] - a[1])
-      .map(([g]) => g)
-      .slice(0, 4);
-
-    const avoidArtists = Array.from(skippedArtistCountsRef.current.entries())
-      .filter(([aKey, cnt]) => cnt >= 1 && aKey !== seedArtistKey)
-      .map(([aKey]) => aKey)
-      .slice(0, 6);
-
-    const excludePool = new Set<string>(recentPlayedTitlesRef.current.slice(0, 35));
-    for (const qTrack of queueRef.current.slice(0, 20)) {
-      if (qTrack?.title) excludePool.add(qTrack.title.trim());
-    }
-    if (track?.title) excludePool.add(track.title.trim());
-
-    const resolvedGenreParam =
-      String(track.genre || '').replace(/\s*flow$/i, '').trim() || activeVibe || '';
-
-    const sessionSeed = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const params = new URLSearchParams({
-      trackTitle: track.title || '',
-      artist: track.artist || '',
-      genre: resolvedGenreParam,
-      language: track.language || '',
-      tasteArtists: topTasteArtists.join(','),
-      tasteGenres: topTasteGenres.join(','),
-      tasteTracks: Array.from(tasteTrackSet).slice(0, 8).join('||'),
-      avoidArtists: avoidArtists.join(','),
-      excludeTitles: Array.from(excludePool).slice(0, 45).join('||'),
-      sessionSeed,
+    engagedArtistsRef.current.forEach((score, artistName) => {
+      const sample = engagedArtistSamplesRef.current.get(artistName);
+      if (!sample || !areTracksTasteCompatible(track, sample)) return;
+      extraTasteArtists.push({ name: artistName, weight: score * 2 });
     });
-    return `/api/recommendations/user-interest?${params.toString()}`;
+
+    try {
+      const [favorites, playlists, history] = await Promise.all([
+        dbService.getFavorites().catch(() => [] as Track[]),
+        dbService.getPlaylists().catch(() => []),
+        dbService.getHistory(45).catch(() => [] as { id: string; track: Track; timestamp: number }[]),
+      ]);
+      for (const fav of favorites.slice(0, 24)) {
+        if (!areTracksTasteCompatible(track, fav)) continue;
+        if (fav.artist) extraTasteArtists.push({ name: fav.artist, weight: 4 });
+        if (fav.genre) extraTasteGenres.push({ name: fav.genre, weight: 2 });
+        if (fav.title) extraTasteTracks.push(fav.title.trim());
+      }
+      for (const pl of playlists.slice(0, 6)) {
+        for (const pt of (pl?.tracks || []).slice(0, 12)) {
+          if (!areTracksTasteCompatible(track, pt)) continue;
+          if (pt.artist) extraTasteArtists.push({ name: pt.artist, weight: 3 });
+          if (pt.genre) extraTasteGenres.push({ name: pt.genre, weight: 2 });
+          if (pt.title) extraTasteTracks.push(pt.title.trim());
+        }
+      }
+      history.slice(0, 35).forEach((entry, idx) => {
+        const ht = entry?.track;
+        if (!ht || !areTracksTasteCompatible(track, ht)) return;
+        if (ht.artist) extraTasteArtists.push({ name: ht.artist, weight: idx < 10 ? 2 : 1 });
+        if (ht.genre) extraTasteGenres.push({ name: ht.genre, weight: 1 });
+        if (idx < 8 && ht.title) extraTasteTracks.push(ht.title.trim());
+      });
+    } catch {}
+
+    const extraAvoidArtistKeys = Array.from(skippedArtistCountsRef.current.entries())
+      .filter(([aKey, cnt]) => cnt >= 2 && aKey !== seedArtistKey)
+      .map(([aKey]) => aKey)
+      .slice(0, 8);
+
+    return buildInterestRequestPayload(getInterestProfile(), track, {
+      mode: autoPlayModeRef.current,
+      anchorTrack: interestAnchorTrackRef.current,
+      queueTracks: queueRef.current,
+      extraTasteArtists,
+      extraTasteGenres,
+      extraTasteTracks,
+      extraAvoidArtistKeys,
+    });
+  };
+
+  const fetchInterestRecommendations = async (track: Track, timeoutMs = 9000): Promise<Response> => {
+    const payload = await buildTastePayload(track);
+    return fetch(resolveApiUrl('/api/recommendations/user-interest'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
   };
 
   const filterUnplayedFreshTracks = (
@@ -1119,16 +1163,23 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       recentPlayedKeys: recentPlayedKeysRef.current,
       recentArtistKeys: recentArtistKeysRef.current,
       skippedArtistCounts: skippedArtistCountsRef.current,
+      dislikedTrackKeys: getDismissedKeysSet(getInterestProfile()),
     });
   };
 
   const orderInterestPoolForDisplay = (pool: Track[], seedTrack?: Track | null): Track[] => {
-    if (pool.length <= 1) return pool;
-    const { nextSong, remaining } = pickRandomizedInterestTrack(pool, seedTrack);
-    return nextSong ? [nextSong, ...remaining] : pool;
+    if (pool.length === 0) return pool;
+    const sequenced = rankAndSequenceRecommendations(pool, seedTrack, getInterestProfile(), {
+      mode: autoPlayModeRef.current,
+      recentArtistKeys: recentArtistKeysRef.current,
+    });
+    if (sequenced.length <= 1) return sequenced;
+    const { nextSong, remaining } = pickRandomizedInterestTrack(sequenced, seedTrack);
+    return nextSong ? [nextSong, ...remaining] : sequenced;
   };
 
   const fetchEmergencyFeedCandidates = async (seedTrack: Track | null | undefined): Promise<Track[]> => {
+    const dislikedKeys = getDismissedKeysSet(getInterestProfile());
     const preferCompatible = (list: Track[]): Track[] => {
       if (list.length === 0) return list;
       const compatible = list.filter((t) => areTracksTasteCompatible(seedTrack, t));
@@ -1144,7 +1195,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const fromFeed = buildEmergencyFeedFallbackCandidates(
           feedData,
           seedTrack,
-          recentPlayedKeysRef.current
+          recentPlayedKeysRef.current,
+          dislikedKeys
         );
         if (fromFeed.length > 0) return preferCompatible(fromFeed);
       }
@@ -1156,7 +1208,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const candidates = buildEmergencyFeedFallbackCandidates(
         { history: histTracks },
         seedTrack,
-        recentPlayedKeysRef.current
+        recentPlayedKeysRef.current,
+        dislikedKeys
       );
       if (candidates.length > 0) return preferCompatible(candidates);
     } catch {}
@@ -1165,7 +1218,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       buildEmergencyFeedFallbackCandidates(
         { queue: queueRef.current },
         seedTrack,
-        recentPlayedKeysRef.current
+        recentPlayedKeysRef.current,
+        dislikedKeys
       )
     );
   };
@@ -1178,10 +1232,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const forceRefresh = Boolean(options?.forceRefresh);
     if (isFetchingInterestRef.current && append && !forceRefresh) return;
     const fetchSeq = append && !forceRefresh ? interestFetchSeqRef.current : ++interestFetchSeqRef.current;
+    const showLoading = !append || forceRefresh;
     isFetchingInterestRef.current = true;
+    if (showLoading) setIsLoadingInterest(true);
     try {
-      const url = await buildTasteQueryUrl(track);
-      const res = await fetch(resolveApiUrl(url), { signal: AbortSignal.timeout(9000) });
+      const res = await fetchInterestRecommendations(track, 9000);
       if (res.ok) {
         const data = await res.json();
         // Discard stale responses if user already switched tracks
@@ -1240,6 +1295,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     } finally {
       isFetchingInterestRef.current = false;
+      if (showLoading && fetchSeq === interestFetchSeqRef.current) {
+        setIsLoadingInterest(false);
+      }
     }
   };
 
@@ -2324,8 +2382,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setQueue([track]);
         setQueueIndex(0);
       }
-      if (source !== 'autoplay' || userInterestUpcomingRef.current.length <= 3) {
-        fetchUserInterestTracks(track, { append: source === 'autoplay' });
+      if (source !== 'autoplay') {
+        interestAnchorTrackRef.current = track;
+        fetchUserInterestTracks(track, { append: false });
+      } else if (userInterestUpcomingRef.current.length <= 3) {
+        fetchUserInterestTracks(track, { append: true });
       }
       return;
     }
@@ -2405,8 +2466,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setQueueIndex(0);
     }
 
-    // Trigger user-interest recommendations: replace on explicit track switch, append when running low during autoplay
+    // Trigger user-interest recommendations: anchor & replace on explicit track switch, append when running low during autoplay
     if (source !== 'autoplay') {
+      interestAnchorTrackRef.current = track;
       fetchUserInterestTracks(track, { append: false });
     } else if (userInterestUpcomingRef.current.length <= 4) {
       fetchUserInterestTracks(track, { append: true });
@@ -2965,6 +3027,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return;
     }
 
+    // Stop cleanly after manual queue ends when user disabled Auto-Play
+    if (options?.fromTrackEnd && !autoPlayEnabledRef.current) {
+      setIsPlaying(false);
+      setIsBuffering(false);
+      return;
+    }
+
     // 3. Auto Radio Autoplay: Pick an unseen, artist-diverse track matching the user's vibe
       if (userInterestUpcomingRef.current.length > 0) {
         const { nextSong, remaining } = pickRandomizedInterestTrack(
@@ -2988,9 +3057,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const cur = currentTrackRef.current;
       if (cur) {
         try {
-          const url = await buildTasteQueryUrl(cur);
-          if (isSupersededAdvance()) return;
-          const res = await fetch(resolveApiUrl(url), { signal: AbortSignal.timeout(8000) });
+          const res = await fetchInterestRecommendations(cur, 8000);
           if (isSupersededAdvance()) return;
           if (res.ok) {
             const data = await res.json();
@@ -3319,6 +3386,103 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const cur = currentTrackRef.current;
     if (!cur) return;
     fetchUserInterestTracks(cur, { append: false, forceRefresh: true });
+  };
+
+  const setAutoPlayEnabled = (enabled: boolean) => {
+    autoPlayEnabledRef.current = enabled;
+    setAutoPlayEnabledState(enabled);
+    saveAutoPlayPreferences({ enabled, mode: autoPlayModeRef.current });
+  };
+
+  const setAutoPlayMode = (mode: AutoPlayMode) => {
+    autoPlayModeRef.current = mode;
+    setAutoPlayModeState(mode);
+    saveAutoPlayPreferences({ enabled: autoPlayEnabledRef.current, mode });
+    const cur = currentTrackRef.current;
+    if (userInterestUpcomingRef.current.length > 0) {
+      const reordered = orderInterestPoolForDisplay(userInterestUpcomingRef.current, cur);
+      userInterestUpcomingRef.current = reordered;
+      setUserInterestUpcoming(reordered);
+    }
+    if (cur) {
+      fetchUserInterestTracks(cur, { append: false, forceRefresh: true });
+    }
+  };
+
+  const dismissRecommendation = (track: Track, scope: 'track' | 'artist' = 'track') => {
+    if (!track) return;
+    const action = scope === 'artist' ? 'dismiss_artist' : 'dislike';
+    commitInterestProfile(recordExplicitFeedback(getInterestProfile(), track, action));
+    const targetTitleKey = normalizeTrackIdentityKey(track.title);
+    const targetArtistKey = getPrimaryArtistKey(track.artist);
+    const filtered = userInterestUpcomingRef.current.filter((t) => {
+      if (!t || t.id === track.id) return false;
+      if (targetTitleKey && normalizeTrackIdentityKey(t.title) === targetTitleKey) return false;
+      if (scope === 'artist' && targetArtistKey && getPrimaryArtistKey(t.artist) === targetArtistKey) {
+        return false;
+      }
+      return true;
+    });
+    userInterestUpcomingRef.current = filtered;
+    setUserInterestUpcoming(filtered);
+    const cur = currentTrackRef.current;
+    if (cur && filtered.length <= 3) {
+      fetchUserInterestTracks(cur, { append: true });
+    }
+  };
+
+  const undoDismissRecommendation = (track: Track) => {
+    if (!track) return;
+    commitInterestProfile(recordExplicitFeedback(getInterestProfile(), track, 'undo_dislike'));
+    const cur = currentTrackRef.current;
+    if (cur && cur.id === track.id) return;
+    const exists = userInterestUpcomingRef.current.some((t) => t.id === track.id);
+    if (!exists) {
+      const next = [track, ...userInterestUpcomingRef.current];
+      userInterestUpcomingRef.current = next;
+      setUserInterestUpcoming(next);
+    }
+  };
+
+  const startInterestRadio = async (seedTrack?: Track | null) => {
+    setAutoPlayEnabled(true);
+    let seed = seedTrack || currentTrackRef.current;
+    if (!seed) {
+      setIsLoadingInterest(true);
+      try {
+        const [favorites, history] = await Promise.all([
+          dbService.getFavorites().catch(() => [] as Track[]),
+          dbService.getHistory(30).catch(() => [] as { id: string; track: Track; timestamp: number }[]),
+        ]);
+        const histTracks = history.map((h) => h?.track).filter(Boolean) as Track[];
+        let feedTracks: Track[] = [];
+        if (favorites.length === 0 && histTracks.length === 0) {
+          const feedRes = await fetch(resolveApiUrl('/api/home/feed'), { signal: AbortSignal.timeout(5000) }).catch(
+            () => null
+          );
+          if (feedRes && feedRes.ok) {
+            const feedData = await feedRes.json();
+            for (const val of Object.values(feedData || {})) {
+              if (Array.isArray(val)) {
+                for (const item of val) {
+                  if (item && typeof item === 'object' && (item as Track).id && (item as Track).title) {
+                    feedTracks.push(item as Track);
+                  }
+                }
+              }
+            }
+          }
+        }
+        seed = pickPersonalizedRadioSeed(getInterestProfile(), favorites, histTracks, feedTracks);
+      } catch {
+        seed = null;
+      } finally {
+        if (!seed) setIsLoadingInterest(false);
+      }
+    }
+    if (!seed) return;
+    interestAnchorTrackRef.current = seed;
+    await playTrack(seed, [seed], 'default');
   };
 
   const switchPlaybackSource = (source: PlaybackSource) => {
@@ -4043,6 +4207,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         crossfadeSeconds,
         userInterestCluster,
         userInterestUpcoming,
+        autoPlayEnabled,
+        autoPlayMode,
+        isLoadingInterest,
+        tasteSummary,
         trackTransitionPhase,
         trackTransitionSeq,
         setSleepTimer,
@@ -4099,6 +4267,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         removeFromQueue,
         clearQueue,
         refreshUserInterestUpcoming,
+        setAutoPlayEnabled,
+        setAutoPlayMode,
+        dismissRecommendation,
+        undoDismissRecommendation,
+        startInterestRadio,
         switchPlaybackSource,
         toggleInPlayerVideo,
         setInPlayerVideoMode,

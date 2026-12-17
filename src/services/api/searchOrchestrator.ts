@@ -520,10 +520,11 @@ export class SearchOrchestrator {
     const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
     const { hasArtistCue } = this.extractArtistSubject(trimmed);
     const looksLikeExplicitClue =
-      /^https?:\/\//i.test(trimmed) ||
+      /https?:\/\/[^\s]+/i.test(trimmed) ||
+      /[\u0900-\u097F]/.test(trimmed) ||
       Boolean(extractCrossoverOperands(trimmed)) ||
-      /^(lyrics?:|what song|which song|who sings|find song|song where|song that|konsa gaana|gaana konsa)/i.test(trimmed) ||
-      /\b(lyrics?|chorus|verse|goes like|movie|film|season|ost|theme|scene|saree|whistl|humming|original|90s|80s|70s)\b/i.test(trimmed);
+      /^(lyrics?:|what song|which song|who sings|find song|song where|song that|konsa gaana|gaana konsa|kaun\s*sa gaana|woh wala|wo wala)/i.test(trimmed) ||
+      /\b(lyrics?|chorus|verse|goes like|movie|film|season|series|kdrama|anime|ost|bgm|theme|scene|saree|whistl|humming|original|ringtone|90s|80s|70s)\b/i.test(trimmed);
     const looksLikeLyricOrPrompt =
       !options?.skipAiDetect &&
       !intent.isCategorySearch &&
@@ -532,7 +533,8 @@ export class SearchOrchestrator {
 
     // 1. Query unified catalog search + merged AI song detection seamlessly
     try {
-      const comprehensivePromise = fetch(`/api/search/comprehensive?q=${encodeURIComponent(query)}`, { signal });
+      const skipParam = options?.skipAiDetect || looksLikeLyricOrPrompt ? '&skipAiDetect=true' : '';
+      const comprehensivePromise = fetch(`/api/search/comprehensive?q=${encodeURIComponent(query)}${skipParam}`, { signal });
       const aiPromise = looksLikeLyricOrPrompt
         ? this.detectWithAi(trimmed, signal)
         : Promise.resolve(null);
@@ -799,13 +801,17 @@ export interface AiDetectionResult {
     heardLyrics?: string;
     matchedLyricSnippet?: string;
     detectedFromMode?: 'lyrics' | 'url' | 'clue' | 'movie' | 'catalog' | 'voice' | 'typo';
+    matchReason?: string;
+    sourceName?: string;
     confidencePercent: number;
     explanation: string;
     searchKeywords: string;
+    alternativeQueries?: string[];
     similarRecommended?: Array<{ title: string; artist: string; reason?: string }>;
   } | null;
   verifiedTrack: Track | null;
   relatedTracks: Track[];
+  alternativeMatches?: Track[];
   provider: string;
   error?: string;
 }

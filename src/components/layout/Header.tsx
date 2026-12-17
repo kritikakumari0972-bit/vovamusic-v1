@@ -6,10 +6,23 @@ import {
   AudioLines,
   Mic,
   MicOff,
+  Clock,
 } from 'lucide-react';
 import { ActiveNavTab } from './Sidebar';
 import { SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
 import { hasNativeVoiceSearch, startNativeVoiceRecognition } from '../../utils/nativeSaveFile';
+import type { SearchQuickPick } from '../../services/ai/searchIntelligence';
+import {
+  normalizeArtworkUrl,
+  getArtistAvatarUrl,
+  generateDistinctiveArtworkUrl,
+} from '../../utils/artworkHelper';
+import {
+  loadRecentSearches,
+  saveRecentSearch,
+  removeRecentSearch,
+  clearRecentSearches,
+} from '../../utils/recentSearches';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -47,7 +60,7 @@ interface SpeechRecognitionInstance {
   abort: () => void;
 }
 
-type VoiceState = 'idle' | 'listening';
+type VoiceState = 'idle' | 'listening' | 'analyzing';
 
 interface HeaderProps {
   activeTab: ActiveNavTab;
@@ -57,20 +70,24 @@ interface HeaderProps {
   onNavigateHome: () => void;
   onSearchSubmit?: (query: string) => void;
   onAiSearch?: (query: string) => void;
+  onOpenArtist?: (artistName: string) => void;
   isAiSearching?: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({
-  activeTab,
   searchQuery = '',
   onSearchQueryChange,
   onOpenSearch,
   onSearchSubmit,
   onAiSearch,
+  onOpenArtist,
   isAiSearching = false,
 }) => {
   const [searchValue, setSearchValue] = useState(searchQuery);
   const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [quickPicks, setQuickPicks] = useState<SearchQuickPick[]>([]);
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
+  const [showRecent, setShowRecent] = useState(false);
   const [isSuggesting, setIsSuggesting] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
@@ -81,6 +98,11 @@ export const Header: React.FC<HeaderProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const mediaChunksRef = useRef<Blob[]>([]);
+  const recordTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recognizeAbortRef = useRef<AbortController | null>(null);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestTranscriptRef = useRef<string>('');
   const voiceCancelledRef = useRef<boolean>(false);
@@ -124,12 +146,16 @@ export const Header: React.FC<HeaderProps> = ({
       suppressSuggestionsRef.current = true;
       cancelPendingSuggestions();
       setSuggestions([]);
+      setQuickPicks([]);
       setShowSuggestions(false);
+      setShowRecent(false);
       setActiveSuggestionIndex(-1);
       if (!cleaned) {
         inputRef.current?.focus();
         return;
       }
+      saveRecentSearch(cleaned);
+      setRecentSearches(loadRecentSearches());
       setVoiceNotice(null);
       setLiveSpeechPreview('');
       setSearchValue(cleaned);
@@ -146,6 +172,22 @@ export const Header: React.FC<HeaderProps> = ({
     [cancelPendingSuggestions, onAiSearch, onOpenSearch, onSearchQueryChange, onSearchSubmit]
   );
 
+  const releaseMediaStream = useCallback(() => {
+    if (recordTimerRef.current) {
+      clearTimeout(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      for (const track of mediaStreamRef.current.getTracks()) {
+        try {
+          track.stop();
+        } catch {}
+      }
+      mediaStreamRef.current = null;
+    }
+    mediaChunksRef.current = [];
+  }, []);
+
   // Clean up mic/timers on unmount
   useEffect(() => {
     return () => {
@@ -153,10 +195,20 @@ export const Header: React.FC<HeaderProps> = ({
       try {
         recognitionRef.current?.abort();
       } catch {}
+      try {
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+          mediaRecorderRef.current.stop();
+        }
+      } catch {}
+      mediaRecorderRef.current = null;
+      releaseMediaStream();
+      try {
+        recognizeAbortRef.current?.abort();
+      } catch {}
       cancelPendingSuggestions();
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     };
-  }, [cancelPendingSuggestions]);
+  }, [cancelPendingSuggestions, releaseMediaStream]);
 
   // Global Ctrl+K / Cmd+K shortcut to focus search bar
   useEffect(() => {
@@ -178,13 +230,22 @@ export const Header: React.FC<HeaderProps> = ({
       return;
     }
     const trimmed = searchValue.trim();
-    if (!trimmed || trimmed.length < 2 || /^https?:\/\//i.test(trimmed)) {
+    if (!trimmed || trimmed.length < 2 || /https?:\/\//i.test(trimmed)) {
       setSuggestions([]);
+      setQuickPicks([]);
       setShowSuggestions(false);
       setIsSuggesting(false);
+      if (!trimmed && document.activeElement === inputRef.current) {
+        const latest = loadRecentSearches();
+        setRecentSearches(latest);
+        setShowRecent(latest.length > 0);
+      } else {
+        setShowRecent(false);
+      }
       return;
     }
 
+    setShowRecent(false);
     const controller = new AbortController();
     suggestAbortRef.current = controller;
     const timer = setTimeout(async () => {
@@ -196,16 +257,23 @@ export const Header: React.FC<HeaderProps> = ({
         });
         if (res.ok && !controller.signal.aborted && !suppressSuggestionsRef.current) {
           const data = await res.json();
+          const nextPicks: SearchQuickPick[] = Array.isArray(data.quickPicks)
+            ? data.quickPicks.slice(0, 3)
+            : [];
+          const nextSugs: string[] = Array.isArray(data.suggestions)
+            ? data.suggestions.slice(0, 7)
+            : [];
           if (
             !controller.signal.aborted &&
             !suppressSuggestionsRef.current &&
-            Array.isArray(data.suggestions) &&
-            data.suggestions.length > 0
+            (nextPicks.length > 0 || nextSugs.length > 0)
           ) {
-            setSuggestions(data.suggestions.slice(0, 7));
+            setQuickPicks(nextPicks);
+            setSuggestions(nextSugs);
             setActiveSuggestionIndex(-1);
             setShowSuggestions(true);
           } else {
+            setQuickPicks([]);
             setSuggestions([]);
             setActiveSuggestionIndex(-1);
             setShowSuggestions(false);
@@ -213,6 +281,7 @@ export const Header: React.FC<HeaderProps> = ({
         }
       } catch {
         if (!controller.signal.aborted) {
+          setQuickPicks([]);
           setSuggestions([]);
           setActiveSuggestionIndex(-1);
           setShowSuggestions(false);
@@ -236,28 +305,182 @@ export const Header: React.FC<HeaderProps> = ({
     const handleClickOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setShowSuggestions(false);
+        setShowRecent(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const stopVoiceCapture = useCallback((cancel = false) => {
-    voiceCancelledRef.current = cancel;
-    if (recognitionRef.current) {
-      try {
-        if (cancel) recognitionRef.current.abort();
-        else recognitionRef.current.stop();
-      } catch {}
+  const stopVoiceCapture = useCallback(
+    (cancel = false) => {
+      voiceCancelledRef.current = cancel;
+      if (recognitionRef.current) {
+        try {
+          if (cancel) recognitionRef.current.abort();
+          else recognitionRef.current.stop();
+        } catch {}
+      }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {}
+      }
+      if (cancel) {
+        mediaRecorderRef.current = null;
+        releaseMediaStream();
+        try {
+          recognizeAbortRef.current?.abort();
+        } catch {}
+        setVoiceState('idle');
+      } else if (!mediaRecorderRef.current) {
+        setVoiceState('idle');
+      }
+    },
+    [releaseMediaStream]
+  );
+
+  const startAudioClipFallback = useCallback(async () => {
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      showTimedVoiceNotice('Voice mic is unavailable in this browser — type or paste lyrics in the search bar.');
+      inputRef.current?.focus();
+      return;
     }
-    setVoiceState('idle');
-  }, []);
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (voiceCancelledRef.current) {
+        for (const t of stream.getTracks()) t.stop();
+        return;
+      }
+      mediaStreamRef.current = stream;
+      mediaChunksRef.current = [];
+
+      const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+      const chosenType = preferredTypes.find((t) => {
+        try {
+          return MediaRecorder.isTypeSupported(t);
+        } catch {
+          return false;
+        }
+      });
+      const recorder = chosenType ? new MediaRecorder(stream, { mimeType: chosenType }) : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev: BlobEvent) => {
+        if (ev.data && ev.data.size > 0) mediaChunksRef.current.push(ev.data);
+      };
+
+      recorder.onstop = () => {
+        const mime = (recorder.mimeType || chosenType || 'audio/webm').split(';')[0] || 'audio/webm';
+        const blob = new Blob(mediaChunksRef.current, { type: mime });
+        mediaRecorderRef.current = null;
+        releaseMediaStream();
+
+        if (voiceCancelledRef.current) {
+          setVoiceState('idle');
+          return;
+        }
+        if (blob.size < 256) {
+          setVoiceState('idle');
+          showTimedVoiceNotice('Recording was too short — tap the mic and sing or speak a few words.');
+          return;
+        }
+
+        setVoiceState('analyzing');
+        const reader = new FileReader();
+        reader.onloadend = async () => {
+          if (voiceCancelledRef.current) {
+            setVoiceState('idle');
+            return;
+          }
+          const resultStr = typeof reader.result === 'string' ? reader.result : '';
+          const commaIdx = resultStr.indexOf(',');
+          const audioBase64 = commaIdx >= 0 ? resultStr.slice(commaIdx + 1) : resultStr;
+          if (!audioBase64) {
+            setVoiceState('idle');
+            showTimedVoiceNotice('Could not read audio clip — try typing lyrics instead.');
+            return;
+          }
+          const controller = new AbortController();
+          recognizeAbortRef.current = controller;
+          try {
+            const res = await fetch('/api/ai/recognize-audio', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ audioBase64, mimeType: mime }),
+              signal: controller.signal,
+            });
+            const data = await res.json().catch(() => null);
+            if (voiceCancelledRef.current || controller.signal.aborted) return;
+            setVoiceState('idle');
+            if (res.ok && data?.success && data?.aiDetection?.searchKeywords) {
+              executeOneClickFinder(String(data.aiDetection.searchKeywords));
+            } else if (res.ok && data?.heardLyrics) {
+              executeOneClickFinder(String(data.heardLyrics));
+            } else {
+              showTimedVoiceNotice(
+                (data && typeof data.error === 'string' && data.error) ||
+                  'Could not recognize that audio clip — try typing lyrics or pasting a song link.'
+              );
+            }
+          } catch {
+            if (!controller.signal.aborted && !voiceCancelledRef.current) {
+              setVoiceState('idle');
+              showTimedVoiceNotice('Audio recognition failed — try typing lyrics in the search bar.');
+            }
+          } finally {
+            if (recognizeAbortRef.current === controller) {
+              recognizeAbortRef.current = null;
+            }
+          }
+        };
+        reader.onerror = () => {
+          setVoiceState('idle');
+          showTimedVoiceNotice('Could not process audio clip — try typing lyrics instead.');
+        };
+        reader.readAsDataURL(blob);
+      };
+
+      recorder.onerror = () => {
+        mediaRecorderRef.current = null;
+        releaseMediaStream();
+        setVoiceState('idle');
+        if (!voiceCancelledRef.current) {
+          showTimedVoiceNotice('Microphone recording failed — type lyrics or paste a song link.');
+        }
+      };
+
+      setVoiceState('listening');
+      recorder.start();
+      recordTimerRef.current = setTimeout(() => {
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+          try {
+            mediaRecorderRef.current.stop();
+          } catch {}
+        }
+      }, 6000);
+    } catch {
+      releaseMediaStream();
+      setVoiceState('idle');
+      showTimedVoiceNotice('Microphone blocked — type or paste lyrics directly in the search bar.');
+    }
+  }, [executeOneClickFinder, releaseMediaStream, showTimedVoiceNotice]);
 
   const startLiveVoiceDetect = useCallback(() => {
+    if (voiceState === 'analyzing') {
+      stopVoiceCapture(true);
+      return;
+    }
     if (voiceState === 'listening') {
       const pending = (liveSpeechPreview || latestTranscriptRef.current).trim();
+      const usingRecorder = Boolean(mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive');
       stopVoiceCapture(false);
-      if (pending) {
+      if (!usingRecorder && pending) {
         latestTranscriptRef.current = '';
         executeOneClickFinder(pending);
       }
@@ -299,8 +522,7 @@ export const Header: React.FC<HeaderProps> = ({
           });
         return;
       }
-      showTimedVoiceNotice('Voice mic is unavailable in this browser — type or paste lyrics in the search bar.');
-      inputRef.current?.focus();
+      void startAudioClipFallback();
       return;
     }
 
@@ -388,6 +610,7 @@ export const Header: React.FC<HeaderProps> = ({
     liveSpeechPreview,
     onSearchQueryChange,
     showTimedVoiceNotice,
+    startAudioClipFallback,
     stopVoiceCapture,
     voiceState,
   ]);
@@ -403,14 +626,34 @@ export const Header: React.FC<HeaderProps> = ({
     executeOneClickFinder(suggestionText);
   };
 
+  const handleSelectQuickPick = (pick: SearchQuickPick) => {
+    if (pick.type === 'artist' && onOpenArtist) {
+      suppressSuggestionsRef.current = true;
+      cancelPendingSuggestions();
+      setSuggestions([]);
+      setQuickPicks([]);
+      setShowRecent(false);
+      saveRecentSearch(pick.title);
+      setRecentSearches(loadRecentSearches());
+      setSearchValue(pick.title);
+      inputRef.current?.blur();
+      if (onSearchQueryChange) onSearchQueryChange(pick.title);
+      onOpenArtist(pick.title);
+      return;
+    }
+    executeOneClickFinder(pick.query || pick.title);
+  };
+
+  const totalDropdownItems = quickPicks.length + suggestions.length;
+
   const handleSubmitSearch = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (
-      showSuggestions &&
-      activeSuggestionIndex >= 0 &&
-      activeSuggestionIndex < suggestions.length
-    ) {
-      executeOneClickFinder(suggestions[activeSuggestionIndex]);
+    if (showSuggestions && activeSuggestionIndex >= 0 && activeSuggestionIndex < totalDropdownItems) {
+      if (activeSuggestionIndex < quickPicks.length) {
+        handleSelectQuickPick(quickPicks[activeSuggestionIndex]);
+      } else {
+        executeOneClickFinder(suggestions[activeSuggestionIndex - quickPicks.length]);
+      }
       return;
     }
     executeOneClickFinder(searchValue);
@@ -429,6 +672,8 @@ export const Header: React.FC<HeaderProps> = ({
           className={`relative flex items-center w-full rounded-2xl bg-[var(--nm-surface-input)] border transition-colors shadow-inner pr-1.5 ${
             voiceState === 'listening'
               ? 'border-rose-400/70 ring-1 ring-rose-400/30'
+              : voiceState === 'analyzing'
+              ? 'border-violet-400/70 ring-1 ring-violet-400/30'
               : 'border-[var(--nm-border)] hover:border-[var(--nm-border-strong)] focus-within:border-violet-400/60'
           }`}
         >
@@ -439,29 +684,37 @@ export const Header: React.FC<HeaderProps> = ({
             value={searchValue}
             onChange={handleChange}
             onKeyDown={(e) => {
-              if (e.key === 'ArrowDown' && showSuggestions && suggestions.length > 0) {
+              if (e.key === 'ArrowDown' && showSuggestions && totalDropdownItems > 0) {
                 e.preventDefault();
-                setActiveSuggestionIndex((prev) => (prev + 1) % suggestions.length);
-              } else if (e.key === 'ArrowUp' && showSuggestions && suggestions.length > 0) {
+                setActiveSuggestionIndex((prev) => (prev + 1) % totalDropdownItems);
+              } else if (e.key === 'ArrowUp' && showSuggestions && totalDropdownItems > 0) {
                 e.preventDefault();
-                setActiveSuggestionIndex((prev) => (prev <= 0 ? suggestions.length - 1 : prev - 1));
+                setActiveSuggestionIndex((prev) => (prev <= 0 ? totalDropdownItems - 1 : prev - 1));
               } else if (e.key === 'Enter') {
                 e.preventDefault();
                 handleSubmitSearch();
               } else if (e.key === 'Escape') {
                 suppressSuggestionsRef.current = true;
                 cancelPendingSuggestions();
-                if (voiceState === 'listening') stopVoiceCapture(true);
+                setShowRecent(false);
+                if (voiceState !== 'idle') stopVoiceCapture(true);
               }
             }}
             onFocus={() => {
-              if (!suppressSuggestionsRef.current && suggestions.length > 0 && voiceState === 'idle') {
+              if (voiceState !== 'idle') return;
+              if (!searchValue.trim()) {
+                const latest = loadRecentSearches();
+                setRecentSearches(latest);
+                if (latest.length > 0) setShowRecent(true);
+              } else if (!suppressSuggestionsRef.current && totalDropdownItems > 0) {
                 setShowSuggestions(true);
               }
             }}
             placeholder={
               voiceState === 'listening'
                 ? 'Listening... Sing lyrics or speak a song clue'
+                : voiceState === 'analyzing'
+                ? 'Analyzing audio clip...'
                 : 'Search songs, lyrics, artists, movie clues, or paste a link...'
             }
             className="w-full min-w-0 bg-transparent px-3 py-2 text-xs md:text-sm text-white placeholder-neutral-400 focus:outline-none"
@@ -474,8 +727,12 @@ export const Header: React.FC<HeaderProps> = ({
                 suppressSuggestionsRef.current = false;
                 setSearchValue('');
                 setSuggestions([]);
+                setQuickPicks([]);
                 setShowSuggestions(false);
                 setActiveSuggestionIndex(-1);
+                const latest = loadRecentSearches();
+                setRecentSearches(latest);
+                setShowRecent(latest.length > 0);
                 inputRef.current?.focus();
               }}
               className="p-1.5 text-neutral-400 hover:text-white transition mr-0.5 shrink-0 cursor-pointer"
@@ -493,16 +750,32 @@ export const Header: React.FC<HeaderProps> = ({
             className={`nm-btn-transport relative p-2 rounded-xl border border-white/10 transition mr-1 shrink-0 cursor-pointer flex items-center justify-center ${
               voiceState === 'listening'
                 ? 'bg-rose-500/20 text-rose-400 border-rose-500/40'
+                : voiceState === 'analyzing'
+                ? 'bg-violet-500/20 text-violet-300 border-violet-500/40'
                 : 'text-neutral-300 hover:text-white'
             }`}
-            title={voiceState === 'listening' ? 'Stop listening & search' : 'Sing or speak lyrics to find song'}
-            aria-label={voiceState === 'listening' ? 'Stop voice search' : 'Start voice song search'}
+            title={
+              voiceState === 'listening'
+                ? 'Stop listening & search'
+                : voiceState === 'analyzing'
+                ? 'Cancel audio recognition'
+                : 'Sing or speak lyrics to find song'
+            }
+            aria-label={
+              voiceState === 'listening'
+                ? 'Stop voice search'
+                : voiceState === 'analyzing'
+                ? 'Cancel audio recognition'
+                : 'Start voice song search'
+            }
           >
             {voiceState === 'listening' ? (
               <>
                 <span aria-hidden="true" className="absolute inset-0 rounded-xl bg-rose-500/25 animate-ping" />
                 <MicOff className="w-4 h-4 relative z-10" />
               </>
+            ) : voiceState === 'analyzing' ? (
+              <SonicBufferingIndicator size="xs" variant="dark" label="Analyzing audio" />
             ) : (
               <Mic className="w-4 h-4" />
             )}
@@ -544,31 +817,146 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         )}
 
-        {/* Search Suggestions Dropdown */}
-        {!voiceNotice && showSuggestions && suggestions.length > 0 && (
+        {/* Search Suggestions & Quick Picks Dropdown */}
+        {!voiceNotice && showSuggestions && totalDropdownItems > 0 && (
           <div className="absolute top-full left-0 right-0 mt-1.5 z-50 bg-[var(--nm-surface-elevated)] border border-[var(--nm-border-strong)] rounded-2xl shadow-2xl overflow-hidden py-1.5">
-            <div className="px-3 py-1 text-[10px] uppercase font-bold text-neutral-400 tracking-wider flex items-center justify-between gap-1.5">
+            {quickPicks.length > 0 && (
+              <div className="pb-1 mb-1 border-b border-white/10">
+                <div className="px-3.5 py-1 text-[10px] uppercase font-bold text-neutral-400 tracking-wider">
+                  Quick Picks
+                </div>
+                {quickPicks.map((pick, idx) => {
+                  const imgSrc =
+                    normalizeArtworkUrl(pick.artworkUrl) ||
+                    (pick.type === 'artist'
+                      ? getArtistAvatarUrl(pick.title)
+                      : generateDistinctiveArtworkUrl(pick.title, pick.subtitle));
+                  return (
+                    <button
+                      key={`${pick.id}-${idx}`}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => handleSelectQuickPick(pick)}
+                      className={`w-full flex items-center gap-3 px-3.5 py-2 text-left transition cursor-pointer ${
+                        idx === activeSuggestionIndex
+                          ? 'bg-white/[0.1] text-white'
+                          : 'text-neutral-200 hover:text-white hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      <img
+                        src={imgSrc}
+                        alt={pick.title}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const fb =
+                            pick.type === 'artist'
+                              ? getArtistAvatarUrl(pick.title)
+                              : generateDistinctiveArtworkUrl(pick.title, pick.subtitle);
+                          if ((e.target as HTMLImageElement).src !== fb) {
+                            (e.target as HTMLImageElement).src = fb;
+                          }
+                        }}
+                        className={`w-9 h-9 object-cover bg-neutral-800 shrink-0 ${
+                          pick.type === 'artist' ? 'rounded-full' : 'rounded-lg'
+                        }`}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs sm:text-sm font-semibold text-white truncate">
+                          {pick.title}
+                        </div>
+                        <div className="text-[11px] text-neutral-400 truncate">
+                          {pick.type === 'artist' ? 'Artist' : pick.subtitle || 'Song'}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {suggestions.length > 0 && (
+              <div>
+                <div className="px-3.5 py-1 text-[10px] uppercase font-bold text-neutral-400 tracking-wider flex items-center justify-between gap-1.5">
+                  <span className="flex items-center gap-1.5">
+                    <TrendingUp className="w-3 h-3 text-neutral-400" />
+                    <span>Search Suggestions</span>
+                  </span>
+                  {isSuggesting && <SonicBufferingIndicator size="xs" variant="dark" label="Updating suggestions" />}
+                </div>
+                {suggestions.map((item, idx) => {
+                  const flatIdx = quickPicks.length + idx;
+                  return (
+                    <button
+                      key={`${item}-${idx}`}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => handleSelectSuggestion(item)}
+                      className={`w-full flex items-center gap-3 px-4 py-2.5 text-left text-xs sm:text-sm transition cursor-pointer ${
+                        flatIdx === activeSuggestionIndex
+                          ? 'bg-white/[0.1] text-white'
+                          : 'text-neutral-200 hover:text-white hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      <Search className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+                      <span className="truncate">{item}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Recent Searches Dropdown */}
+        {!voiceNotice && !showSuggestions && showRecent && !searchValue.trim() && recentSearches.length > 0 && voiceState === 'idle' && (
+          <div className="absolute top-full left-0 right-0 mt-1.5 z-50 bg-[var(--nm-surface-elevated)] border border-[var(--nm-border-strong)] rounded-2xl shadow-2xl overflow-hidden py-1.5">
+            <div className="px-3.5 py-1 text-[10px] uppercase font-bold text-neutral-400 tracking-wider flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5">
-                <TrendingUp className="w-3 h-3 text-neutral-400" />
-                <span>Search Suggestions</span>
+                <Clock className="w-3 h-3 text-neutral-400" />
+                <span>Recent Searches</span>
               </span>
-              {isSuggesting && <SonicBufferingIndicator size="xs" variant="dark" label="Updating suggestions" />}
-            </div>
-            {suggestions.map((item, idx) => (
               <button
-                key={idx}
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => handleSelectSuggestion(item)}
-                className={`w-full flex items-center gap-3 px-4 py-2.5 text-left text-xs sm:text-sm transition cursor-pointer ${
-                  idx === activeSuggestionIndex
-                    ? 'bg-white/[0.1] text-white'
-                    : 'text-neutral-200 hover:text-white hover:bg-white/[0.06]'
-                }`}
+                onClick={() => {
+                  clearRecentSearches();
+                  setRecentSearches([]);
+                  setShowRecent(false);
+                }}
+                className="text-[10px] font-semibold text-neutral-400 hover:text-white transition cursor-pointer"
               >
-                <Search className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
-                <span className="truncate">{item}</span>
+                Clear
               </button>
+            </div>
+            {recentSearches.slice(0, 6).map((term) => (
+              <div
+                key={term}
+                className="flex items-center justify-between gap-1 px-2 hover:bg-white/[0.06] transition"
+              >
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => executeOneClickFinder(term)}
+                  className="flex items-center gap-3 px-2 py-2.5 text-left text-xs sm:text-sm text-neutral-200 hover:text-white min-w-0 flex-1 cursor-pointer"
+                >
+                  <Clock className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+                  <span className="truncate">{term}</span>
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    removeRecentSearch(term);
+                    const next = loadRecentSearches();
+                    setRecentSearches(next);
+                    if (next.length === 0) setShowRecent(false);
+                  }}
+                  aria-label={`Remove ${term} from recent searches`}
+                  className="p-2 text-neutral-500 hover:text-white transition shrink-0 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             ))}
           </div>
         )}

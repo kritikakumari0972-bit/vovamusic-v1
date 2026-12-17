@@ -8,7 +8,7 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import fs from 'fs';
 import CryptoJS from 'crypto-js';
-import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 import {
   measureLyricMatchQualityStrict,
   isEmojiOrStylizedSpamCandidate,
@@ -52,6 +52,16 @@ import {
   cleanNaturalLanguageMusicQueryStrict,
   extractExplicitMovieClueStrict,
 } from './src/services/ai/songDetectorGuardrails.ts';
+import {
+  analyzeMusicQuery,
+  BoundedTtlCache,
+  buildMatchReasonLabel,
+  containsDevanagari,
+  getAudioMimeAllowlist,
+  mergeSearchSuggestions,
+  parseSupportedMusicUrl,
+  transliterateDevanagariToLatin,
+} from './src/services/ai/searchIntelligence.ts';
 
 dotenv.config();
 
@@ -2633,6 +2643,8 @@ interface AiDetectedMusic {
   heardLyrics?: string;
   matchedLyricSnippet?: string;
   detectedFromMode?: 'lyrics' | 'url' | 'clue' | 'movie' | 'catalog' | 'voice' | 'typo';
+  matchReason?: string;
+  sourceName?: string;
   confidencePercent: number;
   explanation: string;
   searchKeywords: string;
@@ -3091,67 +3103,116 @@ async function resolveMusicUrlMetadata(rawInput: string): Promise<{
   sourceName: string;
   youtubeId?: string;
 } | null> {
-  const urlMatch = rawInput.match(/https?:\/\/[^\s]+/i);
-  if (!urlMatch) return null;
-  const rawUrl = urlMatch[0];
+  const parsed = parseSupportedMusicUrl(rawInput);
+  if (!parsed) return null;
 
   try {
-    const u = new URL(rawUrl);
-    const host = u.hostname.toLowerCase();
-
     // 1. YouTube / YouTube Music links via free no-key oEmbed API
-    if (host.includes('youtube.com') || host.includes('youtu.be')) {
-      const videoId = host.includes('youtu.be')
-        ? u.pathname.replace(/^\/+/, '').split('/')[0]
-        : u.searchParams.get('v') || u.pathname.split('/shorts/')[1]?.split('/')[0] || '';
-      const targetUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : rawUrl;
-      const oe = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(targetUrl)}&format=json`, {
-        signal: AbortSignal.timeout(2800),
-      });
+    if (parsed.platform === 'youtube' || parsed.platform === 'youtube_music') {
+      const oe = await fetch(
+        `https://www.youtube.com/oembed?url=${encodeURIComponent(parsed.normalizedUrl)}&format=json`,
+        { signal: AbortSignal.timeout(2800) }
+      );
       if (oe.ok) {
         const data = (await oe.json()) as any;
-        const parsed = cleanYouTubeMusicTitleAndArtist(data?.title || '', data?.author_name || '');
-        if (parsed.title) {
+        const cleaned = cleanYouTubeMusicTitleAndArtist(data?.title || '', data?.author_name || '');
+        if (cleaned.title) {
           return {
-            title: parsed.title,
-            artist: parsed.artist === 'Official Artist' ? '' : parsed.artist,
-            sourceName: 'YouTube Link',
-            youtubeId: videoId || undefined,
+            title: cleaned.title,
+            artist: cleaned.artist === 'Official Artist' ? '' : cleaned.artist,
+            sourceName: parsed.sourceName,
+            youtubeId: parsed.videoId,
           };
         }
       }
+      return null;
     }
 
     // 2. Spotify track/album link via free no-key oEmbed API
-    if (host.includes('spotify.com')) {
-      const oe = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(rawUrl)}`, {
-        signal: AbortSignal.timeout(2800),
-      });
+    if (parsed.platform === 'spotify') {
+      const oe = await fetch(
+        `https://open.spotify.com/oembed?url=${encodeURIComponent(parsed.normalizedUrl)}`,
+        { signal: AbortSignal.timeout(2800) }
+      );
       if (oe.ok) {
         const data = (await oe.json()) as any;
         const title = decodeHtmlEntities(data?.title || '').trim();
         const author = decodeHtmlEntities(data?.author_name || '').trim();
         if (title) {
-          return {
-            title,
-            artist: author,
-            sourceName: 'Spotify Link',
-          };
+          return { title, artist: author, sourceName: 'Spotify' };
         }
       }
+      return null;
     }
 
-    // 3. Apple Music / JioSaavn slug extraction
-    if (host.includes('jiosaavn.com') || host.includes('music.apple.com')) {
-      const segments = u.pathname.split('/').filter(Boolean);
-      const slugSeg = segments.find((s) => s.includes('-') && !/^(?:song|album|us|in|watch)$/i.test(s)) || segments[1] || '';
-      const cleanSlug = decodeURIComponent(slugSeg).replace(/[-_+]+/g, ' ').trim();
-      if (cleanSlug.length >= 2) {
-        return {
-          title: cleanSlug,
-          artist: '',
-          sourceName: host.includes('jiosaavn') ? 'JioSaavn Link' : 'Apple Music Link',
-        };
+    // 3. Deezer direct track lookup API (no key required)
+    if (parsed.platform === 'deezer' && parsed.trackId) {
+      const dz = await fetch(
+        `https://api.deezer.com/track/${encodeURIComponent(parsed.trackId)}`,
+        { signal: AbortSignal.timeout(2400) }
+      );
+      if (dz.ok) {
+        const data = (await dz.json()) as any;
+        const title = decodeHtmlEntities(data?.title || '').trim();
+        const artist = decodeHtmlEntities(data?.artist?.name || '').trim();
+        if (title) {
+          return { title, artist, sourceName: 'Deezer' };
+        }
+      }
+      return null;
+    }
+
+    // 4. Apple Music iTunes lookup by track ID, with slug fallback
+    if (parsed.platform === 'apple_music') {
+      if (parsed.trackId) {
+        const it = await fetch(
+          `https://itunes.apple.com/lookup?id=${encodeURIComponent(parsed.trackId)}&entity=song`,
+          { signal: AbortSignal.timeout(2400) }
+        );
+        if (it.ok) {
+          const data = (await it.json()) as any;
+          const results = Array.isArray(data?.results) ? data.results : [];
+          const hit = results.find((r: any) => r?.wrapperType === 'track') || results[0];
+          const title = decodeHtmlEntities(hit?.trackName || hit?.collectionName || '').trim();
+          const artist = decodeHtmlEntities(hit?.artistName || '').trim();
+          if (title) {
+            return { title, artist, sourceName: 'Apple Music' };
+          }
+        }
+      }
+      if (parsed.slugTitle && parsed.slugTitle.length >= 2) {
+        return { title: parsed.slugTitle, artist: '', sourceName: 'Apple Music' };
+      }
+      return null;
+    }
+
+    // 5. JioSaavn verified slug extraction
+    if (parsed.platform === 'jiosaavn') {
+      if (parsed.slugTitle && parsed.slugTitle.length >= 2) {
+        return { title: parsed.slugTitle, artist: '', sourceName: 'JioSaavn' };
+      }
+      return null;
+    }
+
+    // 6. SoundCloud oEmbed with slug fallback
+    if (parsed.platform === 'soundcloud') {
+      const sc = await fetch(
+        `https://soundcloud.com/oembed?format=json&url=${encodeURIComponent(parsed.normalizedUrl)}`,
+        { signal: AbortSignal.timeout(2500) }
+      );
+      if (sc.ok) {
+        const data = (await sc.json()) as any;
+        const rawTitle = decodeHtmlEntities(data?.title || '').trim();
+        const author = decodeHtmlEntities(data?.author_name || '').trim();
+        if (rawTitle) {
+          const parts = rawTitle.split(/\s+by\s+/i);
+          const title = parts.length >= 2 ? parts.slice(0, -1).join(' by ').trim() : rawTitle;
+          const artist = (parts.length >= 2 ? parts[parts.length - 1].trim() : '') || author;
+          return { title: title || rawTitle, artist, sourceName: 'SoundCloud' };
+        }
+      }
+      if (parsed.slugTitle && parsed.slugTitle.length >= 2) {
+        return { title: parsed.slugTitle, artist: '', sourceName: 'SoundCloud' };
       }
     }
   } catch {}
@@ -3641,39 +3702,44 @@ async function identifySongCluesWithGemini(
   if (!target || target.length < 3) return null;
 
   try {
-    const aiCall = ai.models.generateContent({
+    const aiCall = (ai.interactions as any).create({
       model: 'gemini-4-hydrogen',
-      contents: `Identify the exact real officially released song for this user input.
-User input: "${rawQuery}"
-Cleaned query: "${cleanQuery}"
+      store: false,
+      system_instruction:
+        'You are a high-precision music identification engine covering all decades from 1950s classics to modern hits. Return canonical original studio artists; never hallucinate on gibberish or broad playlist prompts.',
+      input: `Identify the exact real officially released song for this user input.
+User input: "${rawQuery.slice(0, 400)}"
+Cleaned query: "${cleanQuery.slice(0, 400)}"
 
 Rules:
-1. Handle 1960s/1970s/1980s/1990s/2000s classics AND modern hits across Hindi/Bollywood, English, Punjabi, Haryanvi, Ghazal, Sufi, Tamil, Telugu, Spanish, Korean, Japanese.
-2. Recognize partial lyrics (including Hinglish romanized typos like "pehle nasha" -> "Pehla Nasha", "tuje dekha to" -> "Tujhe Dekha To"), mondegreens/misheard lyrics, phonetic spellings, movie/actor/scene clues, and humming syllables.
+1. Handle 1960s/1970s/1980s/1990s/2000s classics AND modern hits across Hindi/Bollywood, English, Punjabi, Haryanvi, Ghazal, Sufi, Tamil, Telugu, Spanish, Korean, Japanese (including Devanagari/Hinglish/romanized lyrics).
+2. Recognize partial lyrics, mondegreens/misheard lyrics, phonetic spellings, movie/actor/scene/anime/game clues, and humming syllables.
 3. For classic 70s/80s/90s/00s songs (e.g. Kumar Sanu, Udit Narayan, Alka Yagnik, Kishore Kumar, Mohammed Rafi, Lata Mangeshkar, Asha Bhosle, Jagjit Singh, Backstreet Boys, Nirvana, Celine Dion, Oasis, George Michael), return the ORIGINAL iconic studio artist, film/album, and release year — NOT 2018+ remakes unless the user explicitly asked for a remake/remix!
 4. If the user asks for an entire movie soundtrack ("animal movie", "mohra songs", "90s movie ddlj songs"), set isMovieQuery=true and list lead songs.
 5. CRITICAL: If the input is a broad playlist/category prompt ("90s sad songs", "best of kumar sanu"), OR nonsense, gibberish, random unrelated words, or you are NOT confident it refers to a specific real song, set identified=false, confidence=0, and candidates=[]. NEVER invent or guess a random song!`,
-      config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        systemInstruction:
-          'You are a high-precision music identification engine covering all decades from 1950s classics to modern hits. Return canonical original studio artists; never hallucinate on gibberish or broad playlist prompts.',
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
+      generation_config: {
+        thinking_level: 'low',
+      },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
           properties: {
-            identified: { type: Type.BOOLEAN },
-            confidence: { type: Type.NUMBER },
-            isMovieQuery: { type: Type.BOOLEAN },
-            explanation: { type: Type.STRING },
+            identified: { type: 'boolean' },
+            confidence: { type: 'number' },
+            isMovieQuery: { type: 'boolean' },
+            explanation: { type: 'string' },
             candidates: {
-              type: Type.ARRAY,
+              type: 'array',
               items: {
-                type: Type.OBJECT,
+                type: 'object',
                 properties: {
-                  title: { type: Type.STRING },
-                  artist: { type: Type.STRING },
-                  albumOrMovie: { type: Type.STRING },
-                  releaseYear: { type: Type.STRING },
+                  title: { type: 'string' },
+                  artist: { type: 'string' },
+                  albumOrMovie: { type: 'string' },
+                  releaseYear: { type: 'string' },
+                  matchedLyricHint: { type: 'string' },
                 },
                 required: ['title', 'artist'],
               },
@@ -3686,17 +3752,19 @@ Rules:
 
     const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs));
     const response = await Promise.race([aiCall, timeout]);
-    if (!response || !(response as any).text) return null;
-    const parsed = JSON.parse(String((response as any).text).trim());
+    const rawOut = response ? String((response as any).output_text ?? (response as any).text ?? '').trim() : '';
+    if (!rawOut) return null;
+    const parsed = JSON.parse(rawOut);
     const candidates = Array.isArray(parsed?.candidates)
       ? parsed.candidates
           .filter((c: any) => c?.title && c?.artist)
-          .slice(0, 3)
+          .slice(0, 4)
           .map((c: any) => ({
             title: String(c.title).trim(),
             artist: dedupeArtistString(String(c.artist).trim()),
             albumOrMovie: c.albumOrMovie ? String(c.albumOrMovie).trim() : undefined,
             releaseYear: c.releaseYear ? String(c.releaseYear).slice(0, 4) : undefined,
+            matchedLyricHint: c.matchedLyricHint ? String(c.matchedLyricHint).trim().slice(0, 140) : undefined,
           }))
       : [];
 
@@ -4111,9 +4179,18 @@ function scoreDetectionCandidate(params: {
 }
 
 async function resolveMusicQueryIntelligently(query: string): Promise<AiDetectedMusic> {
-  const q = query.trim();
-  const clean = cleanNaturalLanguageMusicQuery(q) || q;
-  const eraIntent = detectEraIntent(q);
+  const q = String(query || '').trim().slice(0, 500);
+  const analyzed = analyzeMusicQuery(q);
+  const workingInput = analyzed.hasDevanagari && analyzed.transliterated ? analyzed.transliterated : q;
+  const cleanBase = cleanNaturalLanguageMusicQuery(workingInput) || workingInput;
+  const clean =
+    analyzed.cleaned &&
+    analyzed.cleaned.length >= 2 &&
+    analyzed.cleaned.length < cleanBase.length &&
+    !analyzed.looksLikeUrl
+      ? cleanNaturalLanguageMusicQuery(analyzed.cleaned) || analyzed.cleaned
+      : cleanBase;
+  const eraIntent = detectEraIntent(workingInput);
   const wantsOriginalVersion = eraIntent.wantsOriginalVersion;
   const wantsClassicEra = eraIntent.wantsClassicEra;
   const cleanWithoutOriginal =
@@ -4125,14 +4202,16 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
       : clean;
   const primarySearch = cleanWithoutOriginal.length >= 2 ? cleanWithoutOriginal : clean;
   const phoneticClean = phoneticNormalizePhrase(primarySearch);
-  const clueKeywords = extractClueKeywords(q);
+  const clueKeywords = extractClueKeywords(workingInput);
   const lrcKeywordFallback = extractLrcKeywordFallback(primarySearch);
   const searchWords = primarySearch.split(/\s+/).filter(Boolean);
   const searchTokenCount = searchWords.length;
-  const spacedVariants = generateSpacedQueryVariants(primarySearch);
+  const spacedVariants = Array.from(
+    new Set([...analyzed.spacedVariants, ...generateSpacedQueryVariants(primarySearch)].filter(Boolean))
+  );
   const spacedVariantQuery = spacedVariants[0] || '';
   const crossoverOps = extractCrossoverOperands(primarySearch);
-  const isUrlQuery = /^https?:\/\//i.test(q);
+  const isUrlQuery = analyzed.looksLikeUrl;
   const explicitMovieClue = extractExplicitMovieClue(q);
   const strippedMovieTargetRaw = primarySearch
     .replace(/\b(?:movie\s*songs?|film\s*songs?|songs?\s+(?:of|from|in)\s+(?:movie|film)?|soundtrack|ost|full\s*album)\b/gi, ' ')
@@ -4166,19 +4245,30 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
       similarRecommended: [],
     };
   }
-  const isClueStyle = /\b(?:season|episode|movie|film|series|show|theme|soundtrack|ost|opening|ending|scene|ad|commercial|tiktok|instagram|reels|viral|whistl|humming|sax|intro|beginning|yellow\s*saree|black\s*suit|purple\s*dress|stranger\s*things|wednesday|titanic|peaky|pushpa|rrr|aashiqui|squid\s*game|kantara|ddlj|dilwale|animal|rockstar|friends|bechara|deadpool|bobby\s*deol|original|saturday\s*night|70s|80s|90s|purana|retro|classic|evergreen|srk|shahrukh|shah\s*rukh|salman|aamir|akshay|govinda|raveena|madhuri|kajol|karisma|juhi|kumar\s*sanu|udit|alka|kishore|rafi|lata|asha|jagjit|gulzar|nadeem|jatin|rahman)\b/i.test(
-    q
-  );
+  const isClueStyle =
+    analyzed.looksLikeClue ||
+    /\b(?:season|episode|movie|film|series|show|theme|soundtrack|ost|opening|ending|scene|ad|commercial|tiktok|instagram|reels|viral|whistl|humming|sax|intro|beginning|yellow\s*saree|black\s*suit|purple\s*dress|stranger\s*things|wednesday|titanic|peaky|pushpa|rrr|aashiqui|squid\s*game|kantara|ddlj|dilwale|animal|rockstar|friends|bechara|deadpool|bobby\s*deol|original|saturday\s*night|70s|80s|90s|purana|retro|classic|evergreen|srk|shahrukh|shah\s*rukh|salman|aamir|akshay|govinda|raveena|madhuri|kajol|karisma|juhi|kumar\s*sanu|udit|alka|kishore|rafi|lata|asha|jagjit|gulzar|nadeem|jatin|rahman)\b/i.test(
+      workingInput
+    );
   const isLyricStyle =
     !isUrlQuery &&
     !crossoverOps &&
-    !(isExplicitMovieRequest && !/\b(?:lyrics?|chorus|verse|goes\s+like)\b/i.test(q)) &&
-    (searchTokenCount >= 4 || /\b(?:lyrics?|chorus|verse|goes\s+like)\b/i.test(q));
+    !(isExplicitMovieRequest && !/\b(?:lyrics?|chorus|verse|goes\s+like)\b/i.test(workingInput)) &&
+    (searchTokenCount >= 4 || analyzed.looksLikeLyric || /\b(?:lyrics?|chorus|verse|goes\s+like)\b/i.test(workingInput));
   const shouldQueryLyrics = !isUrlQuery && !crossoverOps && (searchTokenCount >= 3 || isLyricStyle);
 
   const lyricWindowQuery =
     searchTokenCount >= 6
       ? searchWords.slice(Math.max(0, Math.floor((searchTokenCount - 5) / 2)), Math.max(0, Math.floor((searchTokenCount - 5) / 2)) + 5).join(' ')
+      : '';
+  const extraLyricWindowQuery =
+    shouldQueryLyrics
+      ? analyzed.lyricWindows.find(
+          (w) =>
+            w.toLowerCase() !== primarySearch.toLowerCase() &&
+            w.toLowerCase() !== lyricWindowQuery.toLowerCase() &&
+            w.toLowerCase() !== (lrcKeywordFallback || '').toLowerCase()
+        ) || ''
       : '';
 
   interface DetectCandidate {
@@ -4312,6 +4402,8 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
     }
   };
 
+  let shouldRunGemini = false;
+
   try {
     // 0A. Instant URL Identification (YouTube / Spotify / Apple / JioSaavn links)
     if (isUrlQuery) {
@@ -4337,6 +4429,8 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
             releaseYear: topSv?.year ? String(topSv.year) : undefined,
             genre: 'Original Master',
             detectedFromMode: 'url',
+            matchReason: buildMatchReasonLabel('url', urlMeta.sourceName),
+            sourceName: urlMeta.sourceName,
             confidencePercent: 98,
             explanation: `Matched "${resolvedTitle}" by ${resolvedArtist} from ${urlMeta.sourceName}.`,
             searchKeywords: `${resolvedTitle} ${resolvedArtist}`.trim(),
@@ -4348,7 +4442,7 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
 
     // 0B. Instant Semantic Scene / Visual / Non-Lyric Clue Rules
     for (const rule of SEMANTIC_SONG_CLUE_RULES) {
-      if (rule.pattern.test(q) || rule.pattern.test(clean)) {
+      if (rule.pattern.test(workingInput) || rule.pattern.test(clean)) {
         return {
           canonicalTitle: rule.title,
           canonicalArtist: rule.artist,
@@ -4357,6 +4451,7 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
           language: rule.language,
           genre: rule.genre || 'Soundtrack',
           detectedFromMode: 'clue',
+          matchReason: buildMatchReasonLabel('clue'),
           confidencePercent: 98,
           explanation: `Matched "${rule.title}" by ${rule.artist}${rule.album ? ` (${rule.album})` : ''}.`,
           searchKeywords: `${rule.title} ${rule.artist}`,
@@ -4379,10 +4474,22 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
           language: moviePreflight.language,
           genre: 'Soundtrack',
           detectedFromMode: 'movie',
+          matchReason: buildMatchReasonLabel('movie'),
           confidencePercent: 97,
           explanation: `Found ${moviePreflight.tracks.length} original songs from "${moviePreflight.movieTitle}".`,
           searchKeywords: moviePreflight.movieTitle,
-          alternativeQueries: altList.map((a) => `${a.title} ${a.artist}`),
+          alternativeQueries: altList
+            .filter(
+              (a) =>
+                a.title &&
+                !/\b(?:superhit\s+music|t-?series|sony\s+music|zee\s+music|yrf\s+music|tips\s+official|saregama|jukebox|full\s+song|whatsapp\s+status|karaoke|ringtone|mp3|vevo|official\s+channel)\b/i.test(
+                  `${a.title} ${a.artist || ''}`
+                )
+            )
+            .map((a) => {
+              const primary = String(a.artist || '').split(',')[0].trim();
+              return primary ? `${a.title} — ${primary}` : a.title;
+            }),
           similarRecommended: altList,
           movieSoundtrackTracks: moviePreflight.tracks,
         };
@@ -4416,12 +4523,12 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
       searchTokenCount <= 4 &&
       !/\b(?:lyrics?|whistl|humming|dance|saree|entry|scene|original|singer)\b/i.test(q);
 
-    const shouldRunGemini =
+    shouldRunGemini =
       Boolean(ai) &&
       Date.now() >= geminiQuotaExhaustedUntil &&
       !isUrlQuery &&
       !isExplicitMovieRequest &&
-      (isLyricStyle || isClueStyle || searchTokenCount >= 3 || Boolean(spacedVariantQuery));
+      (isLyricStyle || isClueStyle || searchTokenCount >= 2 || Boolean(spacedVariantQuery));
 
     // Stage 1: Fast Parallel Multi-Engine Retrieval + Artist/Movie Disambiguation + Gemini Clue Co-Pilot
     const [
@@ -4435,6 +4542,7 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
       deezerArtistRes,
       lrcRes,
       lrcWindowRes,
+      lrcExtraWindowRes,
       lrcKeywordRes,
       wikiHits,
       ytSug,
@@ -4484,6 +4592,14 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
         ? fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(lyricWindowQuery)}`, {
             headers: lrcHeaders,
             signal: AbortSignal.timeout(2000),
+          })
+            .then((r) => (r.ok ? r.json() : []))
+            .catch(() => [])
+        : Promise.resolve([]),
+      extraLyricWindowQuery
+        ? fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(extraLyricWindowQuery)}`, {
+            headers: lrcHeaders,
+            signal: AbortSignal.timeout(1900),
           })
             .then((r) => (r.ok ? r.json() : []))
             .catch(() => [])
@@ -4606,10 +4722,22 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
           language: movieOstMatch.language,
           genre: 'Soundtrack',
           detectedFromMode: 'movie',
+          matchReason: buildMatchReasonLabel('movie'),
           confidencePercent: 97,
           explanation: `Found ${movieOstMatch.tracks.length} original songs from "${movieOstMatch.movieTitle}".`,
           searchKeywords: movieOstMatch.movieTitle,
-          alternativeQueries: altList.map((a) => `${a.title} ${a.artist}`),
+          alternativeQueries: altList
+            .filter(
+              (a) =>
+                a.title &&
+                !/\b(?:superhit\s+music|t-?series|sony\s+music|zee\s+music|yrf\s+music|tips\s+official|saregama|jukebox|full\s+song|whatsapp\s+status|karaoke|ringtone|mp3|vevo|official\s+channel)\b/i.test(
+                  `${a.title} ${a.artist || ''}`
+                )
+            )
+            .map((a) => {
+              const primary = String(a.artist || '').split(',')[0].trim();
+              return primary ? `${a.title} — ${primary}` : a.title;
+            }),
           similarRecommended: altList,
           movieSoundtrackTracks: movieOstMatch.tracks,
         };
@@ -5257,10 +5385,11 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
     const combinedLrcHits = [
       ...(Array.isArray(lrcRes) ? lrcRes : []),
       ...(Array.isArray(lrcWindowRes) ? lrcWindowRes : []),
+      ...(Array.isArray(lrcExtraWindowRes) ? lrcExtraWindowRes : []),
       ...(Array.isArray(lrcKeywordRes) ? lrcKeywordRes : []),
     ];
     if (combinedLrcHits.length > 0) {
-      for (const lrc of combinedLrcHits.slice(0, 18)) {
+      for (const lrc of combinedLrcHits.slice(0, 24)) {
         if (!lrc?.trackName || !lrc?.artistName || lrc.instrumental) continue;
         const artistClean = dedupeArtistString(lrc.artistName);
         if (isArtistNameStuffedImpostor(lrc.trackName, artistClean, 0, 0)) continue;
@@ -5336,8 +5465,16 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
     })
   );
 
-  // Stage 2 Rescue: If Stage 1 catalog + LRCLIB yielded no winner and Gemini hadn't run (e.g., short 2-word classic clue/typo), ask Gemini & cross-verify once
-  if (!winner && ai && Date.now() >= geminiQuotaExhaustedUntil && !isUrlQuery && searchTokenCount >= 2 && searchTokenCount <= 4) {
+  // Stage 2 Rescue: If Stage 1 catalog + LRCLIB yielded no strong winner and Gemini hadn't already run, ask Gemini & cross-verify once
+  if (
+    (!winner || winner.score < 1650) &&
+    !shouldRunGemini &&
+    ai &&
+    Date.now() >= geminiQuotaExhaustedUntil &&
+    !isUrlQuery &&
+    searchTokenCount >= 1 &&
+    searchTokenCount <= 8
+  ) {
     const rescueClue = await identifySongCluesWithGemini(q, primarySearch, 3000).catch(() => null);
     if (rescueClue?.identified && rescueClue.confidence >= 0.78 && rescueClue.candidates[0]) {
       const topPick = rescueClue.candidates[0];
@@ -5364,6 +5501,7 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
             language: topSv?.language,
             genre: 'Original Master',
             detectedFromMode: isClueStyle ? 'clue' : 'lyrics',
+            matchReason: buildMatchReasonLabel(isClueStyle ? 'clue' : 'lyrics'),
             confidencePercent: Math.min(94, Math.round(rescueClue.confidence * 100)),
             explanation: `${resTitle} by ${resArtist}${resAlbum ? ` (${resAlbum})` : ''}`,
             searchKeywords: `${resTitle} ${resArtist}`.trim(),
@@ -5397,10 +5535,22 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
       genre: winner.genre || 'Original Master',
       matchedLyricSnippet: winner.matchedLyricSnippet,
       detectedFromMode: winner.detectedFromMode,
+      matchReason: buildMatchReasonLabel(winner.detectedFromMode),
       confidencePercent,
       explanation: `${winner.title} by ${cleanArtist}${winner.album ? ` (${winner.album})` : ''}`,
       searchKeywords: `${winner.title} ${cleanArtist}`.trim(),
-      alternativeQueries: altList.map((a) => `${a.title} ${a.artist}`),
+      alternativeQueries: altList
+        .filter(
+          (a) =>
+            a.title &&
+            !/\b(?:superhit\s+music|t-?series|sony\s+music|zee\s+music|yrf\s+music|tips\s+official|saregama|jukebox|full\s+song|whatsapp\s+status|karaoke|ringtone|mp3|vevo|official\s+channel)\b/i.test(
+              `${a.title} ${a.artist || ''}`
+            )
+        )
+        .map((a) => {
+          const primary = String(a.artist || '').split(',')[0].trim();
+          return primary ? `${a.title} — ${primary}` : a.title;
+        }),
       similarRecommended: altList,
       crossoverVideo: winner.crossoverVideo,
     };
@@ -5417,20 +5567,21 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
   };
 }
 
-const aiDetectionCache = new Map<string, { data: AiDetectedMusic; timestamp: number }>();
+const aiDetectionCache = new BoundedTtlCache<string, AiDetectedMusic>(260, 3600000);
 let geminiQuotaExhaustedUntil = 0;
 
 // Grounded Multi-Engine + Gemini 4 Song Detector
 async function runUnlimitedOpenSongDetection(query: string): Promise<AiDetectedMusic> {
-  const normKey = query.toLowerCase().trim();
+  const capped = String(query || '').trim().slice(0, 500);
+  const normKey = capped.toLowerCase();
   const cached = aiDetectionCache.get(normKey);
-  if (cached && Date.now() - cached.timestamp < 3600000) {
-    return cached.data;
+  if (cached) {
+    return cached;
   }
 
-  const detected = await resolveMusicQueryIntelligently(query);
+  const detected = await resolveMusicQueryIntelligently(capped);
   if (detected.canonicalTitle && detected.canonicalArtist && detected.confidencePercent >= 75) {
-    aiDetectionCache.set(normKey, { data: detected, timestamp: Date.now() });
+    aiDetectionCache.set(normKey, detected);
   }
   return detected;
 }
@@ -6113,7 +6264,7 @@ async function verifyAndRankDetectedTracks(aiDetection: AiDetectedMusic, rawQuer
 
 // Multi-Engine + Gemini 4 Song Detecting Endpoint (Strictly Grounded — Zero Fake Detections)
 const handleAiMusicDetect = async (req: Request, res: Response) => {
-  const query = (req.body?.query || (req.query.q as string) || '').trim();
+  const query = String(req.body?.query || (req.query.q as string) || '').trim().slice(0, 500);
   if (!query) {
     res.status(400).json({ error: 'Query required' });
     return;
@@ -6163,12 +6314,42 @@ const handleAiMusicDetect = async (req: Request, res: Response) => {
       aiDetection.explanation = `Matched "${cleanTitle}" by ${cleanArtist}${verifiedTrack.album ? ` (${verifiedTrack.album})` : ''}.`;
     }
 
+    aiDetection.matchReason =
+      aiDetection.matchReason || buildMatchReasonLabel(aiDetection.detectedFromMode, aiDetection.sourceName);
+
+    const verifiedCore = normalizeForComparison(extractCoreSongTitle(verifiedTrack.title || ''));
+    const altQueryCores = (aiDetection.alternativeQueries || [])
+      .map((aq) => normalizeForComparison(aq))
+      .filter(Boolean);
+    const distinctRunners = relatedTracks.filter((tr: any) => {
+      if (!tr?.title || !tr?.id || tr.id === verifiedTrack.id) return false;
+      const c = normalizeForComparison(extractCoreSongTitle(tr.title));
+      return Boolean(c) && c !== verifiedCore;
+    });
+    const prioritizedAlts = [...distinctRunners].sort((a: any, b: any) => {
+      const aNorm = normalizeForComparison(`${a.title} ${a.artist}`);
+      const bNorm = normalizeForComparison(`${b.title} ${b.artist}`);
+      const aHit = altQueryCores.some((qCore) => aNorm.includes(qCore.slice(0, 10))) ? 1 : 0;
+      const bHit = altQueryCores.some((qCore) => bNorm.includes(qCore.slice(0, 10))) ? 1 : 0;
+      return bHit - aHit;
+    });
+    const alternativeMatches: any[] = [];
+    const seenAltCore = new Set<string>();
+    for (const tr of prioritizedAlts) {
+      const c = normalizeForComparison(extractCoreSongTitle(tr.title));
+      if (!c || seenAltCore.has(c)) continue;
+      seenAltCore.add(c);
+      alternativeMatches.push(tr);
+      if (alternativeMatches.length >= 3) break;
+    }
+
     res.json({
       success: true,
       query,
       aiDetection,
       verifiedTrack,
       relatedTracks,
+      alternativeMatches,
       provider: 'Nova Grounded Multi-Catalog & AI Engine',
     });
   } catch (err: any) {
@@ -6179,6 +6360,7 @@ const handleAiMusicDetect = async (req: Request, res: Response) => {
       aiDetection: null,
       verifiedTrack: null,
       relatedTracks: [],
+      alternativeMatches: [],
       error: String(err?.message || 'Detection failed'),
       provider: 'Nova Grounded Multi-Catalog & AI Engine',
     });
@@ -6187,12 +6369,138 @@ const handleAiMusicDetect = async (req: Request, res: Response) => {
 app.post('/api/ai/music-detect', handleAiMusicDetect);
 app.get('/api/ai/music-detect', handleAiMusicDetect);
 
-// Grounded Voice / Spoken-Lyric Song Recognition Endpoint
+// Grounded Voice / Spoken-Lyric / Audio-Clip Song Recognition Endpoint
 app.post('/api/ai/recognize-audio', async (req: Request, res: Response) => {
-  const liveTranscript = typeof req.body?.liveTranscript === 'string' ? req.body.liveTranscript.trim() : '';
-  const queryText = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
-  const textSeed = (queryText || liveTranscript).trim();
+  const liveTranscript = typeof req.body?.liveTranscript === 'string' ? req.body.liveTranscript.trim().slice(0, 500) : '';
+  const queryText = typeof req.body?.query === 'string' ? req.body.query.trim().slice(0, 500) : '';
+  const rawAudioB64 = typeof req.body?.audioBase64 === 'string' ? req.body.audioBase64.trim() : '';
+  const rawMime = typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim() : 'audio/webm';
   const sourcesChecked = ['YouTube Lyrics', 'LRCLIB', 'Deezer', 'JioSaavn', 'iTunes', 'Wikipedia'];
+
+  let textSeed = (queryText || liveTranscript).trim();
+  let heardTranscript = liveTranscript;
+
+  if (rawAudioB64 && !textSeed) {
+    const cleanB64 = rawAudioB64.replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
+    const normalizedMime = rawMime.split(';')[0].trim().toLowerCase();
+    const allowlist = getAudioMimeAllowlist();
+    if (!allowlist.has(normalizedMime)) {
+      res.status(400).json({
+        success: false,
+        error: 'Unsupported audio format. Please record using a standard microphone format or type lyrics.',
+        aiDetection: null,
+        verifiedTrack: null,
+        relatedTracks: [],
+      });
+      return;
+    }
+    if (cleanB64.length > 11_000_000) {
+      res.status(413).json({
+        success: false,
+        error: 'Audio clip is too large (max 8 MB). Please record a shorter clip or type lyrics.',
+        aiDetection: null,
+        verifiedTrack: null,
+        relatedTracks: [],
+      });
+      return;
+    }
+    if (!/^[A-Za-z0-9+/=]+$/.test(cleanB64) || cleanB64.length < 16) {
+      res.status(400).json({
+        success: false,
+        error: 'Invalid audio payload received.',
+        aiDetection: null,
+        verifiedTrack: null,
+        relatedTracks: [],
+      });
+      return;
+    }
+    if (!ai) {
+      res.status(503).json({
+        success: false,
+        error: 'Audio clip recognition requires Gemini to be configured. Use browser speech search or type lyrics instead.',
+        aiDetection: null,
+        verifiedTrack: null,
+        relatedTracks: [],
+      });
+      return;
+    }
+    if (Date.now() < geminiQuotaExhaustedUntil) {
+      res.status(429).json({
+        success: false,
+        error: 'Audio recognition is temporarily unavailable due to quota. Try again shortly or type lyrics.',
+        aiDetection: null,
+        verifiedTrack: null,
+        relatedTracks: [],
+      });
+      return;
+    }
+
+    try {
+      const audioCall = (ai.interactions as any).create({
+        model: 'gemini-4-hydrogen',
+        store: false,
+        generation_config: { thinking_level: 'low' },
+        input: [
+          { type: 'audio', mime_type: normalizedMime, data: cleanB64 },
+          {
+            type: 'text',
+            text: 'Listen to this audio clip (singing, humming, spoken lyrics, or a playing song). Transcribe any audible lyrics or spoken words and, if recognizable, identify the exact song title and original artist. Return JSON only; leave fields empty if only silence or noise.',
+          },
+        ],
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              transcript: { type: 'string' },
+              identifiedTitle: { type: 'string' },
+              identifiedArtist: { type: 'string' },
+              confidence: { type: 'number' },
+            },
+            required: ['transcript', 'confidence'],
+          },
+        },
+      });
+      const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 9000));
+      const audioRes = await Promise.race([audioCall, timeout]);
+      const rawOut = audioRes ? String((audioRes as any).output_text ?? (audioRes as any).text ?? '').trim() : '';
+      if (rawOut) {
+        const parsed = JSON.parse(rawOut);
+        heardTranscript = String(parsed?.transcript || '').trim().slice(0, 400);
+        const idTitle = String(parsed?.identifiedTitle || '').trim();
+        const idArtist = String(parsed?.identifiedArtist || '').trim();
+        const conf = typeof parsed?.confidence === 'number' ? parsed.confidence : 0;
+        if (idTitle && conf >= 0.65) {
+          textSeed = `${idTitle} ${idArtist}`.trim();
+        } else if (heardTranscript) {
+          textSeed = heardTranscript;
+        }
+        sourcesChecked.unshift('Gemini Audio');
+      }
+    } catch (err: any) {
+      const msg = String(err?.message || err || '');
+      if (/429|quota|RESOURCE_EXHAUSTED/i.test(msg)) {
+        geminiQuotaExhaustedUntil = Date.now() + 900000;
+        res.status(429).json({
+          success: false,
+          error: 'Audio recognition quota reached. Please try again shortly.',
+          aiDetection: null,
+          verifiedTrack: null,
+          relatedTracks: [],
+        });
+        return;
+      }
+      res.status(502).json({
+        success: false,
+        error: 'Unable to analyze audio clip right now. Try typing a few lyrics instead.',
+        aiDetection: null,
+        verifiedTrack: null,
+        relatedTracks: [],
+      });
+      return;
+    }
+  }
 
   if (!textSeed) {
     res.status(200).json({
@@ -6236,10 +6544,17 @@ app.post('/api/ai/recognize-audio', async (req: Request, res: Response) => {
       return;
     }
 
+    const enrichedDetection: AiDetectedMusic = {
+      ...aiDetection,
+      detectedFromMode: 'voice',
+      matchReason: buildMatchReasonLabel('voice'),
+      heardLyrics: heardTranscript || aiDetection.heardLyrics,
+    };
+
     res.json({
       success: true,
       query: textSeed,
-      aiDetection,
+      aiDetection: enrichedDetection,
       verifiedTrack,
       relatedTracks,
       engineLabel: 'Nova Grounded Multi-Catalog & AI Engine',
@@ -6315,15 +6630,69 @@ app.post('/api/ai/transcribe-voice', async (req: Request, res: Response) => {
   }
 });
 
-// YouTube Search Suggestions & Typo Autocorrection endpoint
+// Enriched Multi-Source Search Suggestions, Quick-Picks & Typo Autocorrection endpoint
 app.get('/api/search/suggest', async (req: Request, res: Response) => {
-  const query = (req.query.q as string || '').trim();
-  if (!query) {
-    res.json({ query: '', suggestions: [], corrected: null });
+  const query = String(req.query.q || '').trim().slice(0, 180);
+  if (query.length < 2 || /https?:\/\//i.test(query)) {
+    res.json({ query, suggestions: [], quickPicks: [], corrected: null });
     return;
   }
-  const result = await getYouTubeSuggestions(query);
-  res.json({ query, ...result });
+  const lookupQ = containsDevanagari(query) ? transliterateDevanagariToLatin(query) || query : query;
+
+  const [ytRes, saavnAcRes, deezerRes] = await Promise.all([
+    getYouTubeSuggestions(lookupQ).catch(() => ({ suggestions: [] as string[], corrected: null })),
+    fetch(
+      `https://www.jiosaavn.com/api.php?__call=autocomplete.get&_format=json&_marker=0&ctx=web6dot0&query=${encodeURIComponent(lookupQ)}`,
+      { headers: SAAVN_HEADERS, signal: AbortSignal.timeout(1800) }
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null),
+    fetch(`https://api.deezer.com/search/track?q=${encodeURIComponent(lookupQ)}&limit=3`, {
+      signal: AbortSignal.timeout(1800),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null),
+  ]);
+
+  const saavnSongs = Array.isArray((saavnAcRes as any)?.songs?.data)
+    ? (saavnAcRes as any).songs.data
+        .slice(0, 6)
+        .map((s: any) => ({
+          id: s?.id,
+          title: decodeHtmlEntities(String(s?.title || '')),
+          subtitle: decodeHtmlEntities(String(s?.more_info?.singers || s?.description || '')),
+          image: normalizeServerArtworkUrl(String(s?.image || '').replace(/-50x50\./, '-150x150.')),
+        }))
+        .sort((a: any, b: any) => (b.image ? 1 : 0) - (a.image ? 1 : 0))
+    : [];
+
+  const saavnArtists = Array.isArray((saavnAcRes as any)?.artists?.data)
+    ? (saavnAcRes as any).artists.data.slice(0, 2).map((a: any) => ({
+        id: a?.id,
+        title: decodeHtmlEntities(String(a?.title || a?.name || '')),
+        image: normalizeServerArtworkUrl(String(a?.image || '').replace(/-50x50\./, '-150x150.')),
+      }))
+    : [];
+
+  const deezerTracks = Array.isArray((deezerRes as any)?.data)
+    ? (deezerRes as any).data.slice(0, 3).map((d: any) => ({
+        id: d?.id,
+        title: decodeHtmlEntities(String(d?.title || '')),
+        artist: decodeHtmlEntities(String(d?.artist?.name || '')),
+        image: normalizeServerArtworkUrl(String(d?.album?.cover_medium || d?.album?.cover || '')),
+      }))
+    : [];
+
+  const merged = mergeSearchSuggestions({
+    query: lookupQ,
+    ytSuggestions: ytRes.suggestions,
+    ytCorrected: ytRes.corrected,
+    saavnSongs,
+    saavnArtists,
+    deezerTracks,
+  });
+
+  res.json({ query, ...merged });
 });
 
 // JioSaavn Search API endpoint: queries official JioSaavn with direct 320k/160k decrypted CDN stream URLs
@@ -6405,7 +6774,7 @@ app.get('/api/saavn/search', async (req: Request, res: Response) => {
 
 // Comprehensive search endpoint: queries YouTube official videos, JioSaavn (320k master audio), and Apple Music / Deezer
 app.get('/api/search/comprehensive', async (req: Request, res: Response) => {
-  const rawQuery = (req.query.q as string || '').trim();
+  const rawQuery = String(req.query.q || '').trim().slice(0, 500);
   if (!rawQuery) {
     res.json({ query: '', correctedQuery: null, suggestions: [], artists: [], albums: [], tracks: [] });
     return;
@@ -8101,7 +8470,8 @@ app.get('/api/search/comprehensive', async (req: Request, res: Response) => {
       ? !topComprehensiveTrack || !areTitleEquivalent(topComprehensiveTrack.title || '', matchedClueRule.title)
       : (qTokens.length >= 4 || Boolean(crossoverOps) || looksLikeSceneOrClueQuery) && topLacksAuthority;
 
-    if (!isCategorySearch && !explicitMovieIntent && shouldRunClueBridge) {
+    const skipAiDetect = String(req.query.skipAiDetect || '').toLowerCase() === 'true';
+    if (!isCategorySearch && !explicitMovieIntent && !skipAiDetect && shouldRunClueBridge) {
       try {
         const detectedBridge = await Promise.race([
           resolveMusicQueryIntelligently(rawQuery),
@@ -8894,30 +9264,60 @@ app.get('/api/youtube/search', async (req: Request, res: Response) => {
   }
 });
 
-const aiQueueRadioCache = new Map<
+const aiQueueRadioCache = new BoundedTtlCache<
   string,
   {
     clusterName: string;
     detectedLanguage: string;
-    recommendations: Array<{ title: string; artist: string }>;
-    timestamp: number;
+    recommendations: Array<{ title: string; artist: string; reason?: string }>;
   }
->();
+>(220, 1800000);
 
 // AI-Powered Queue Recommendation Engine: Curates real, high-play, vibe-locked tracks without junk/covers/repeats
-app.get('/api/recommendations/user-interest', async (req: Request, res: Response) => {
-  const seedTitle = String(req.query.trackTitle || req.query.title || '').trim();
-  const seedArtist = String(req.query.artist || '').trim();
-  const seedGenre = String(req.query.genre || '').trim();
-  const rawSeedLang = String(req.query.language || '').trim().toLowerCase();
-  const rawTasteArtists = String(req.query.tasteArtists || '').trim();
-  const rawTasteGenres = String(req.query.tasteGenres || '').trim();
-  const rawTasteTracks = String(req.query.tasteTracks || '').trim();
-  const rawAvoidArtists = String(req.query.avoidArtists || '').trim();
-  const rawExcludeTitles = String(req.query.excludeTitles || '').trim();
+const handleUserInterestRecommendations = async (req: Request, res: Response) => {
+  const src: Record<string, unknown> =
+    req.method === 'POST' && req.body && typeof req.body === 'object'
+      ? { ...(req.query as Record<string, unknown>), ...(req.body as Record<string, unknown>) }
+      : (req.query as Record<string, unknown>);
+
+  const readStr = (key: string, maxLen = 160): string => {
+    const val = src[key];
+    return typeof val === 'string' ? val.trim().slice(0, maxLen) : '';
+  };
+
+  const readList = (val: unknown, sep: string, maxItems = 40, maxItemLen = 100): string[] => {
+    const rawItems = Array.isArray(val)
+      ? val.map((item) => (typeof item === 'string' ? item : String(item ?? '')))
+      : typeof val === 'string' && val.trim()
+      ? val.split(sep)
+      : [];
+    return rawItems
+      .map((s) => s.trim().slice(0, maxItemLen))
+      .filter(Boolean)
+      .slice(0, maxItems);
+  };
+
+  const seedTitle = readStr('trackTitle', 160) || readStr('title', 160);
+  const seedArtist = readStr('artist', 160);
+  const seedGenre = readStr('genre', 80);
+  const rawSeedLang = readStr('language', 40).toLowerCase();
+  const rawMode = readStr('mode', 20).toLowerCase();
+  const mode: 'familiar' | 'balanced' | 'discover' =
+    rawMode === 'familiar' || rawMode === 'discover' ? rawMode : 'balanced';
+  const rawTimeOfDay = readStr('timeOfDay', 20).toLowerCase();
+  const timeOfDay: 'morning' | 'afternoon' | 'evening' | 'late_night' | '' =
+    rawTimeOfDay === 'morning' ||
+    rawTimeOfDay === 'afternoon' ||
+    rawTimeOfDay === 'evening' ||
+    rawTimeOfDay === 'late_night'
+      ? rawTimeOfDay
+      : '';
+  const anchorTitle = readStr('anchorTitle', 100);
+  const anchorArtist = readStr('anchorArtist', 100);
+  const rawLimit = Number(src.limit);
+  const limit = Number.isFinite(rawLimit) ? Math.max(12, Math.min(28, Math.round(rawLimit))) : 24;
   const sessionSeed =
-    String(req.query.sessionSeed || '').trim() ||
-    `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    readStr('sessionSeed', 80) || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
   const decodeEntities = (raw: string): string =>
     String(raw || '')
@@ -8935,13 +9335,17 @@ app.get('/api/recommendations/user-interest', async (req: Request, res: Response
         .split(/,|&|\bfeat\.?\b|\bft\.?\b|\bx\b|\bwith\b/i)[0]
         ?.trim() || seedArtist
     );
+    const primaryAnchorArtist = decodeEntities(
+      anchorArtist
+        .split(/,|&|\bfeat\.?\b|\bft\.?\b|\bx\b|\bwith\b/i)[0]
+        ?.trim() || anchorArtist
+    );
 
     const artistLower = seedArtist.toLowerCase();
     const titleLower = cleanSeedTitle.toLowerCase();
     const genreLower = seedGenre.toLowerCase();
 
-    const tasteArtists = rawTasteArtists
-      .split(',')
+    const tasteArtists = readList(src.tasteArtists, ',', 12, 45)
       .map((s) => decodeEntities(s))
       .filter(
         (s) =>
@@ -8949,26 +9353,31 @@ app.get('/api/recommendations/user-interest', async (req: Request, res: Response
           s.length <= 45 &&
           !/^(various artists?|unknown artist|t-?series|zee music|sony music)$/i.test(s)
       )
-      .slice(0, 7);
+      .slice(0, 8);
 
-    const tasteGenres = rawTasteGenres
-      .split(',')
+    const tasteGenres = readList(src.tasteGenres, ',', 8, 45)
       .map((s) => decodeEntities(s))
       .filter((s) => s.length >= 2 && s.length <= 45)
       .slice(0, 4);
 
-    const tasteTracks = rawTasteTracks
-      .split('||')
+    const tasteTracks = readList(src.tasteTracks, '||', 12, 80)
       .map((s) => decodeEntities(s))
       .filter((s) => s.length >= 2 && s.length <= 80)
-      .slice(0, 8);
+      .slice(0, 10);
 
+    const sessionTracks = readList(src.sessionTracks, '||', 6, 100)
+      .map((s) => decodeEntities(s))
+      .filter((s) => s.length >= 2);
+
+    const avoidArtistList = readList(src.avoidArtists, ',', 20, 60).map((s) => decodeEntities(s));
     const avoidArtistKeys = new Set(
-      rawAvoidArtists
-        .split(',')
+      avoidArtistList
         .map((s) => normalizeForComparison(s).replace(/[^a-z0-9]/g, ''))
         .filter((s) => s.length >= 2)
     );
+
+    const dislikedTitles = readList(src.dislikedTitles, '||', 40, 100).map((s) => decodeEntities(s));
+    const excludeTitleList = readList(src.excludeTitles, '||', 80, 100).map((s) => decodeEntities(s));
 
     // Match current playing seed FIRST so switching genres/languages never gets hijacked by older history
     const seedContext = `${artistLower} ${titleLower} ${genreLower} ${rawSeedLang}`;
@@ -8984,11 +9393,8 @@ app.get('/api/recommendations/user-interest', async (req: Request, res: Response
     };
 
     if (cleanSeedTitle) addExcludedTitle(cleanSeedTitle);
-    if (rawExcludeTitles) {
-      for (const item of rawExcludeTitles.split('||')) {
-        addExcludedTitle(item);
-      }
-    }
+    for (const item of excludeTitleList) addExcludedTitle(item);
+    for (const item of dislikedTitles) addExcludedTitle(item);
 
     // Unambiguous devotional terms (safe against artist names like Udit Narayan, Shankar Mahadevan, Devi Sri Prasad)
     const EXPLICIT_DEVOTIONAL_REGEX =
@@ -9501,7 +9907,13 @@ app.get('/api/recommendations/user-interest', async (req: Request, res: Response
       detectEraIntent(`${seedContext} ${rawSeedLang}`).wantsClassicEra;
 
     // Run Seed Lookup + AI Song Curator in parallel so we always know true language, vibe, and curated peer hits
-    const aiCacheKey = `${normalizeForComparison(cleanSeedTitle)}|${normalizeForComparison(primarySeedArtist)}|${normalizeForComparison(seedGenre)}|${seedIsClassic ? 'classic' : 'std'}`;
+    const topTasteKey = tasteArtists
+      .slice(0, 2)
+      .map((t) => normalizePrimaryArtistKey(t))
+      .filter(Boolean)
+      .join(',');
+    const topAvoidKey = Array.from(avoidArtistKeys).sort().slice(0, 2).join(',');
+    const aiCacheKey = `${normalizeForComparison(cleanSeedTitle)}|${normalizeForComparison(primarySeedArtist)}|${normalizeForComparison(seedGenre)}|${seedIsClassic ? 'classic' : 'std'}|${mode}|${topTasteKey}|${topAvoidKey}|${timeOfDay}`;
     const cachedAi = aiQueueRadioCache.get(aiCacheKey);
 
     const seedSaavnLookupPromise = cleanSeedTitle
@@ -9515,18 +9927,18 @@ app.get('/api/recommendations/user-interest', async (req: Request, res: Response
     const fetchAiRadioPlan = async (): Promise<{
       clusterName: string;
       detectedLanguage: string;
-      recommendations: Array<{ title: string; artist: string }>;
+      recommendations: Array<{ title: string; artist: string; reason?: string }>;
     } | null> => {
-      if (cachedAi && Date.now() - cachedAi.timestamp < 1800000) {
+      if (cachedAi) {
         return cachedAi;
       }
-      if (!ai || Date.now() < geminiQuotaExhaustedUntil || !cleanSeedTitle) {
+      if (!ai || Date.now() < geminiQuotaExhaustedUntil || (!cleanSeedTitle && tasteArtists.length === 0)) {
         return null;
       }
       try {
         const tasteNoteParts: string[] = [];
         if (tasteArtists.length > 0) {
-          tasteNoteParts.push(`Listener regularly enjoys peer artists like: ${tasteArtists.slice(0, 5).join(', ')}.`);
+          tasteNoteParts.push(`Listener regularly enjoys peer artists like: ${tasteArtists.slice(0, 6).join(', ')}.`);
         }
         if (tasteTracks.length > 0) {
           tasteNoteParts.push(`Compatible recent favorite tracks: ${tasteTracks.slice(0, 4).join(', ')}.`);
@@ -9534,41 +9946,70 @@ app.get('/api/recommendations/user-interest', async (req: Request, res: Response
         if (tasteGenres.length > 0) {
           tasteNoteParts.push(`Preferred moods/genres: ${tasteGenres.join(', ')}.`);
         }
-        if (avoidArtistKeys.size > 0) {
-          tasteNoteParts.push(`NEVER pick artists from this skipped/avoid list: ${rawAvoidArtists}.`);
+        if (anchorTitle) {
+          tasteNoteParts.push(`Session anchor song: "${anchorTitle}"${anchorArtist ? ` by ${anchorArtist}` : ''} — keep gentle stylistic continuity.`);
         }
+        if (sessionTracks.length > 0) {
+          tasteNoteParts.push(`Recent session flow: ${sessionTracks.slice(0, 5).join(' -> ')}.`);
+        }
+        if (timeOfDay) {
+          tasteNoteParts.push(`Time of day: ${timeOfDay.replace('_', ' ')}.`);
+        }
+        if (avoidArtistList.length > 0) {
+          tasteNoteParts.push(`NEVER pick artists from this skipped/avoid list: ${avoidArtistList.slice(0, 12).join(', ')}.`);
+        }
+        const blockedSample = [...dislikedTitles.slice(0, 10), ...excludeTitleList.slice(0, 12)].slice(0, 18);
+        if (blockedSample.length > 0) {
+          tasteNoteParts.push(`Do NOT repeat these already-played/dismissed titles: ${blockedSample.join(', ')}.`);
+        }
+        const modeRule =
+          mode === 'familiar'
+            ? 'Mode: FAMILIAR — lean toward beloved hits and artists the listener already likes.'
+            : mode === 'discover'
+            ? 'Mode: DISCOVER — introduce fresh peer artists and deeper gems the listener has not overplayed; max 1 song per artist.'
+            : 'Mode: BALANCED — blend favorite-artist comfort with fresh adjacent peer artists.';
         const eraRule = seedIsClassic
-          ? 'CRITICAL ERA LOCK: The seed song is a 1970s/1980s/1990s/early-2000s classic. ALL 12 recommendations MUST be authentic original classics from the 70s/80s/90s/early-2000s in that exact language. ZERO 2016+ remakes (no Tanishk Bagchi, Neha Kakkar, Badshah recreations) and NO modern Punjabi/Haryanvi/Phonk tracks.'
+          ? 'CRITICAL ERA LOCK: The seed song is a 1970s/1980s/1990s/early-2000s classic. ALL recommendations MUST be authentic original classics from the 70s/80s/90s/early-2000s in that exact language. ZERO 2016+ remakes (no Tanishk Bagchi, Neha Kakkar, Badshah recreations) and NO modern Punjabi/Haryanvi/Phonk tracks.'
           : '';
         const tasteNote = tasteNoteParts.length > 0 ? ` ${tasteNoteParts.join(' ')}` : '';
-        const aiCall = ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: `You are an elite music radio curator (like Spotify Radio / Apple Music Autoplay).
-Seed song: "${cleanSeedTitle}" by "${seedArtist || 'Unknown Artist'}"${seedGenre ? ` [Genre: ${seedGenre}]` : ''}.${tasteNote}
+        const seedLine = cleanSeedTitle
+          ? `Seed song: "${cleanSeedTitle}" by "${seedArtist || 'Unknown Artist'}"${seedGenre ? ` [Genre: ${seedGenre}]` : ''}.`
+          : `No specific seed song — build a fresh personalized radio from the listener's tastes${seedGenre ? ` [Genre: ${seedGenre}]` : ''}.`;
 
-Return 12 authentic, iconic, officially-released songs that flow seamlessly after this seed track in Play Queue.
+        const aiCall = (ai.interactions as any).create({
+          model: 'gemini-4-hydrogen',
+          store: false,
+          system_instruction:
+            'Curate cohesive, high-quality official studio songs matching the seed track language, decade/era, scene, and mood. Strictly no slowed/reverb, karaoke, covers, modern remakes of classics, or genre mismatches.',
+          input: `You are an elite music radio curator (like Spotify Radio / Apple Music Autoplay).
+${seedLine} ${modeRule}${tasteNote}
+
+Return 16 authentic, iconic, officially-released songs that flow seamlessly next in Play Queue.
 Rules:
-1. Match the EXACT language, musical scene, tempo/energy, and decade/era of the seed song (e.g. 90s Bollywood -> authentic 90s Bollywood; 90s English -> authentic 80s/90s English hits; Haryanvi -> Haryanvi; Punjabi -> Punjabi; Ghazal/Sufi -> Ghazal/Sufi; South Indian -> Tamil/Telugu; Phonk -> Phonk).
-2. ${eraRule || 'Weave in fitting tracks aligned with the listener’s compatible tastes plus a rich variety of iconic peer artists (zero duplicates of "' + cleanSeedTitle + '").'}
+1. Match the EXACT language, musical scene, tempo/energy, and decade/era of the seed (e.g. 90s Bollywood -> authentic 90s Bollywood; 90s English -> authentic 80s/90s English hits; Haryanvi -> Haryanvi; Punjabi -> Punjabi; Ghazal/Sufi -> Ghazal/Sufi; South Indian -> Tamil/Telugu; Phonk -> Phonk).
+2. ${eraRule || 'Weave in fitting tracks aligned with the listener’s compatible tastes plus a rich variety of iconic peer artists.'}
 3. NEVER pick karaoke, slowed+reverb edits, 8D audio, ringtones, DJ mashups, cover bands, modern remakes of classics, or obscure B-sides.
-4. Provide a concise 3-4 word radio mix title (clusterName) and the primary language word in lowercase (e.g. "hindi", "punjabi", "haryanvi", "english", "tamil", "telugu", "japanese", "korean").`,
-          config: {
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            systemInstruction:
-              'Curate cohesive, high-quality official studio songs matching the seed track language, decade/era, scene, and mood. Strictly no slowed/reverb, karaoke, covers, modern remakes of classics, or genre mismatches.',
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
+4. For each song include a crisp 2-5 word "reason" (e.g. "Similar acoustic mood", "Same late-90s romance", "Peers with Arijit Singh").
+5. Provide a concise 3-4 word radio mix title (clusterName) and the primary language word in lowercase (e.g. "hindi", "punjabi", "haryanvi", "english", "tamil", "telugu", "japanese", "korean").`,
+          generation_config: {
+            thinking_level: 'low',
+          },
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
               properties: {
-                clusterName: { type: Type.STRING },
-                detectedLanguage: { type: Type.STRING },
+                clusterName: { type: 'string' },
+                detectedLanguage: { type: 'string' },
                 recommendations: {
-                  type: Type.ARRAY,
+                  type: 'array',
                   items: {
-                    type: Type.OBJECT,
+                    type: 'object',
                     properties: {
-                      title: { type: Type.STRING },
-                      artist: { type: Type.STRING },
+                      title: { type: 'string' },
+                      artist: { type: 'string' },
+                      reason: { type: 'string' },
                     },
                     required: ['title', 'artist'],
                   },
@@ -9581,9 +10022,11 @@ Rules:
 
         const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 3400));
         const response = await Promise.race([aiCall, timeout]);
-        if (response && (response as any).text) {
-          const text = String((response as any).text).trim();
-          const parsed = JSON.parse(text);
+        const rawText = response
+          ? String((response as any).output_text ?? (response as any).text ?? '').trim()
+          : '';
+        if (rawText) {
+          const parsed = JSON.parse(rawText);
           if (Array.isArray(parsed?.recommendations) && parsed.recommendations.length > 0) {
             const cleanedPlan = {
               clusterName: String(parsed.clusterName || '').trim() || 'Auto Radio',
@@ -9593,9 +10036,9 @@ Rules:
                 .map((r: any) => ({
                   title: String(r.title).trim(),
                   artist: String(r.artist).trim(),
+                  reason: typeof r.reason === 'string' && r.reason.trim() ? r.reason.trim().slice(0, 60) : undefined,
                 }))
-                .slice(0, 12),
-              timestamp: Date.now(),
+                .slice(0, 16),
             };
             aiQueueRadioCache.set(aiCacheKey, cleanedPlan);
             return cleanedPlan;
@@ -9750,7 +10193,28 @@ Rules:
       }
     };
 
-    const vibeSpec: VibeSpec = matchedVibe || getLanguageDefaultSpec(seedLanguage);
+    // Cold-start guard: when no seed track/artist is supplied, infer a welcoming vibe from tastes or time of day
+    if (!matchedVibe && !cleanSeedTitle && !primarySeedArtist) {
+      const tasteHint = [tasteArtists[0] || '', tasteGenres[0] || ''].filter(Boolean).join(' ').trim();
+      if (tasteHint) {
+        matchedVibe = resolveVibeSpec(tasteHint);
+      }
+      if (!matchedVibe) {
+        const slotHint =
+          timeOfDay === 'morning'
+            ? 'hindi chill acoustic'
+            : timeOfDay === 'afternoon'
+            ? 'bollywood pop hits'
+            : timeOfDay === 'evening'
+            ? 'romantic hindi'
+            : timeOfDay === 'late_night'
+            ? 'anuv jain prateek kuhad chill'
+            : 'romantic hindi';
+        matchedVibe = resolveVibeSpec(slotHint);
+      }
+    }
+
+    const vibeSpec: VibeSpec = matchedVibe || getLanguageDefaultSpec(seedLanguage || 'hindi');
     const effectiveLang = seedLanguage || vibeSpec.defaultLang;
 
     const matchesStrictVibeCandidate = (
@@ -9777,7 +10241,11 @@ Rules:
         }
       }
       if (vibeSpec.genreTag === 'Sad') {
-        if (/\b(party|dj\s+mix|club\s+mix|item\s+song|bhangra|saturday\s+saturday|abhi\s+toh\s+party)\b/i.test(hay)) {
+        if (
+          /\b(party|dj\s+mix|club\s+mix|item\s+song|bhangra|saturday\s+saturday|abhi\s+toh\s+party|chammak\s+challo|nashe\s+si\s+chadh|kala\s+chashma|kar\s+gayi\s+chull|badtameez\s+dil|ghungroo|sheila\s+ki\s+jawani|munni\s+badnaam|garmi|aankh\s+marey|saki\s+saki|london\s+thumakda|bom\s+diggy|dj\s+waley\s+babu|lungi\s+dance|gallan\s+goodiyaan|hookah\s+bar|subha\s+hone\s+na\s+de|mangal\s+rang|ramayana|sadda\s+move|sadda\s+dil|sadda\s+haq|ganpati|bappa|morya)\b/i.test(
+            hay
+          )
+        ) {
           return false;
         }
       }
@@ -9939,19 +10407,28 @@ Rules:
     };
 
     const scoredCandidates: ScoredCandidate[] = [];
+    const seedArtistKey = normalizePrimaryArtistKey(primarySeedArtist);
+    const tasteArtistKeySet = new Set(
+      tasteArtists.map((ta) => normalizePrimaryArtistKey(ta)).filter(Boolean)
+    );
 
     const scoreAndCollectSaavnItem = (
       item: any,
       queryHint: string,
       isAiExactPick: boolean,
-      aiTargetArtist = ''
+      aiTargetArtist = '',
+      meta?: {
+        source?: 'graph' | 'related_artist' | 'ai' | 'vibe' | 'taste' | 'album';
+        reason?: string;
+      }
     ) => {
       if (!item || !item.id || !item.title) return;
       const trackId = `saavn-${item.id}`;
       if (seenCandidateIds.has(trackId)) return;
 
       const { title, artist, album } = extractSaavnTrackMetadata(item);
-      const candLang = String(item.language || item.more_info?.language || '').toLowerCase();
+      const rawCandLang = String(item.language || item.more_info?.language || '').trim().toLowerCase();
+      const candLang = rawCandLang && rawCandLang !== 'unknown' ? rawCandLang : '';
       const dur = item.more_info?.duration ? parseInt(item.more_info.duration, 10) : 210;
       const playCount = Number(item.play_count || item.more_info?.play_count || 0);
 
@@ -9972,9 +10449,6 @@ Rules:
       if (!matchesStrictVibeCandidate(title, artist, album, candLang)) return;
 
       const normArtist = normalizeForComparison(artist);
-      const tasteArtistKeys = new Set(
-        tasteArtists.map((ta) => normalizePrimaryArtistKey(ta)).filter(Boolean)
-      );
       const primaryCandArtistKey = normalizePrimaryArtistKey(artist);
       if (primaryCandArtistKey && avoidArtistKeys.has(primaryCandArtistKey)) return;
 
@@ -9991,6 +10465,12 @@ Rules:
           score += 35;
         }
       }
+      if (meta?.source === 'vibe' && vibeSpec.genreTag !== 'Bollywood') {
+        score += 20;
+      }
+      if (meta?.source === 'related_artist' || meta?.source === 'graph') {
+        score += mode === 'familiar' ? 0 : mode === 'discover' ? 14 : 8;
+      }
 
       if (vibeSpec.genreTag === '90s Bollywood') {
         if (isClassicCandArtist) score += 55;
@@ -9998,8 +10478,16 @@ Rules:
         else if (candYear >= 2016 && !isClassicCandArtist) score -= 50;
       }
 
-      if (primaryCandArtistKey && tasteArtistKeys.has(primaryCandArtistKey)) {
-        score += 32;
+      const isTasteArtist = Boolean(primaryCandArtistKey && tasteArtistKeySet.has(primaryCandArtistKey));
+      const isSeedArtist = Boolean(primaryCandArtistKey && seedArtistKey && primaryCandArtistKey === seedArtistKey);
+      if (isTasteArtist) score += 32;
+
+      if (mode === 'familiar') {
+        if (isTasteArtist) score += 48;
+        if (isSeedArtist) score += 28;
+      } else if (mode === 'discover') {
+        if (isTasteArtist || isSeedArtist) score -= 28;
+        if (meta?.source === 'related_artist' || meta?.source === 'graph') score += 16;
       }
 
       if (playCount >= 20_000_000) score += 95;
@@ -10045,11 +10533,15 @@ Rules:
           title,
           artist,
           album,
+          releaseDate: candYear > 1900 ? String(candYear) : undefined,
+          playCount: playCount > 0 ? playCount : undefined,
           durationSeconds: dur > 0 ? dur : 210,
           artworkUrl: artwork,
           highResArtworkUrl: artwork,
           genre: vibeSpec.genreTag,
           language: candLang || effectiveLang,
+          recommendationSource: meta?.source || (isAiExactPick ? 'ai' : 'vibe'),
+          recommendationReason: meta?.reason ? String(meta.reason).slice(0, 60) : undefined,
           primarySource: 'saavn',
           playbackType: 'full',
           hasOfficialVideo: true,
@@ -10070,56 +10562,82 @@ Rules:
       });
     };
 
-    // Resolve AI-curated recommendations FIRST + supplement with curated vibe queries in parallel
-    const aiPicks = seededShuffle(aiPlan?.recommendations || [], `${sessionSeed}:ai`).slice(0, 9);
+    // Resolve AI-curated recommendations FIRST + supplement with curated vibe queries + live Deezer collaborative graph
+    const aiPicks = seededShuffle(aiPlan?.recommendations || [], `${sessionSeed}:ai`).slice(0, 10);
     const aiResolvePromises = aiPicks.map((pick) =>
       fetchSaavnResults(`${pick.title} ${pick.artist}`, 3, 2700)
         .then((items) => ({ pick, items }))
         .catch(() => ({ pick, items: [] as any[] }))
     );
 
-    const extraQueries: string[] = [];
+    const extraQueries: Array<{ q: string; source: 'vibe' | 'taste' }> = [];
     const seenQ = new Set<string>();
-    const addExtraQuery = (q: string) => {
+    const addExtraQuery = (q: string, source: 'vibe' | 'taste' = 'vibe') => {
       const t = q.trim();
       if (!t || seenQ.has(t.toLowerCase())) return;
       seenQ.add(t.toLowerCase());
-      extraQueries.push(t);
+      extraQueries.push({ q: t, source });
     };
 
-    const allowSaavnExtra = effectiveLang !== 'english' && vibeSpec.genreTag !== '90s English' && vibeSpec.genreTag !== 'Anime' && vibeSpec.genreTag !== 'K-Pop';
+    const allowSaavnExtra =
+      effectiveLang !== 'english' &&
+      vibeSpec.genreTag !== '90s English' &&
+      vibeSpec.genreTag !== 'Anime' &&
+      vibeSpec.genreTag !== 'K-Pop';
+
+    const vibeMoodQuerySuffix =
+      vibeSpec.genreTag === 'Sad'
+        ? 'heartbreak sad songs'
+        : vibeSpec.genreTag === 'Romantic'
+        ? 'romantic songs'
+        : vibeSpec.genreTag === 'Party'
+        ? 'party dance songs'
+        : vibeSpec.genreTag === 'Motivational'
+        ? 'motivational workout songs'
+        : vibeSpec.genreTag === 'Chill'
+        ? 'lofi chill songs'
+        : vibeSpec.genreTag === 'Sufi'
+        ? 'sufi songs'
+        : vibeSpec.genreTag === 'Devotional'
+        ? 'bhajan'
+        : vibeSpec.genreTag === '90s Bollywood'
+        ? '90s hits'
+        : 'top songs';
+
     if (allowSaavnExtra) {
-      if (primarySeedArtist && !/unknown/i.test(primarySeedArtist)) {
+      if (primarySeedArtist && !/unknown/i.test(primarySeedArtist) && mode !== 'discover') {
         if (vibeSpec.genreTag === 'Devotional') {
           if (EXCLUSIVE_DEVOTIONAL_ARTIST_REGEX.test(primarySeedArtist)) {
-            addExtraQuery(`${primarySeedArtist} bhajan`);
+            addExtraQuery(`${primarySeedArtist} bhajan`, 'vibe');
           }
         } else {
-          addExtraQuery(`${primarySeedArtist} top songs`);
+          addExtraQuery(`${primarySeedArtist} ${vibeMoodQuerySuffix}`, 'vibe');
         }
       }
 
       for (const vq of seededShuffle(vibeSpec.pool, `${sessionSeed}:pool`).slice(0, 5)) {
-        addExtraQuery(vq);
+        addExtraQuery(vq, 'vibe');
       }
 
-      if (!vibeSpec.strictVibe && tasteArtists.length > 0) {
-        const diffTaste = tasteArtists.filter(
-          (ta) =>
-            normalizeForComparison(ta) !== normalizeForComparison(primarySeedArtist) &&
-            !avoidArtistKeys.has(normalizePrimaryArtistKey(ta))
-        );
+      if (mode !== 'discover' && tasteArtists.length > 0 && vibeSpec.genreTag !== 'Devotional') {
+        const diffTaste = tasteArtists.filter((ta) => {
+          const taKey = normalizePrimaryArtistKey(ta);
+          if (!taKey || taKey === seedArtistKey || avoidArtistKeys.has(taKey)) return false;
+          if (!vibeSpec.strictVibe) return true;
+          if (vibeSpec.genreTag === '90s Bollywood') return isEraAuthenticArtist(ta);
+          return false;
+        });
         if (diffTaste.length > 0) {
           const pickedTaste = seededShuffle(diffTaste, `${sessionSeed}:ta`).slice(0, 2);
-          for (const pt of pickedTaste) addExtraQuery(pt);
+          for (const pt of pickedTaste) addExtraQuery(pt, 'taste');
         }
       }
     }
 
-    const extraFetches = extraQueries.slice(0, 6).map((q) =>
+    const extraFetches = extraQueries.slice(0, 6).map(({ q, source }) =>
       fetchSaavnResults(q, 10, 2900)
-        .then((items) => ({ query: q, items }))
-        .catch(() => ({ query: q, items: [] as any[] }))
+        .then((items) => ({ query: q, source, items }))
+        .catch(() => ({ query: q, source, items: [] as any[] }))
     );
 
     const allowExt =
@@ -10130,33 +10648,50 @@ Rules:
         effectiveLang === 'korean' ||
         vibeSpec.genreTag === 'Punjabi');
 
-    const deezerQueryList: Array<{ q: string; isAi: boolean; targetArtist?: string }> = [];
+    type DeezerQuerySpec = {
+      q: string;
+      isAi: boolean;
+      targetArtist?: string;
+      reason?: string;
+      isGraph?: boolean;
+      seedName?: string;
+      source?: 'graph' | 'related_artist' | 'ai' | 'vibe' | 'taste';
+    };
+
+    const deezerQueryList: DeezerQuerySpec[] = [];
     const seenDzQ = new Set<string>();
-    const pushDzQ = (q: string, isAi = false, targetArtist = '') => {
+    const pushDzQ = (
+      q: string,
+      isAi = false,
+      targetArtist = '',
+      reason?: string,
+      source: 'ai' | 'vibe' | 'taste' = isAi ? 'ai' : 'vibe'
+    ) => {
       const cleaned = q.trim();
       if (!cleaned || seenDzQ.has(cleaned.toLowerCase())) return;
       seenDzQ.add(cleaned.toLowerCase());
-      deezerQueryList.push({ q: cleaned, isAi, targetArtist });
+      deezerQueryList.push({ q: cleaned, isAi, targetArtist, reason, source });
     };
 
     if (allowExt) {
       for (const pick of aiPicks.slice(0, 4)) {
-        pushDzQ(`${pick.title} ${pick.artist}`, true, pick.artist);
+        pushDzQ(`${pick.title} ${pick.artist}`, true, pick.artist, pick.reason, 'ai');
       }
-      if (primarySeedArtist && !/unknown/i.test(primarySeedArtist)) {
-        pushDzQ(primarySeedArtist, false, primarySeedArtist);
+      if (primarySeedArtist && !/unknown/i.test(primarySeedArtist) && mode !== 'discover') {
+        pushDzQ(primarySeedArtist, false, primarySeedArtist, undefined, 'vibe');
       }
       for (const vq of seededShuffle(vibeSpec.pool, `${sessionSeed}:dzpool`).slice(0, 4)) {
-        pushDzQ(vq, false);
+        pushDzQ(vq, false, '', undefined, 'vibe');
       }
-      if (!vibeSpec.strictVibe) {
-        const diffTaste = tasteArtists.filter(
-          (ta) =>
-            normalizeForComparison(ta) !== normalizeForComparison(primarySeedArtist) &&
-            !avoidArtistKeys.has(normalizePrimaryArtistKey(ta))
-        );
+      if (mode !== 'discover' && (!vibeSpec.strictVibe || vibeSpec.genreTag === '90s English')) {
+        const diffTaste = tasteArtists.filter((ta) => {
+          const taKey = normalizePrimaryArtistKey(ta);
+          if (!taKey || taKey === seedArtistKey || avoidArtistKeys.has(taKey)) return false;
+          if (vibeSpec.genreTag === '90s English') return isEraAuthenticArtist(ta);
+          return true;
+        });
         for (const ta of seededShuffle(diffTaste, `${sessionSeed}:dzta`).slice(0, 2)) {
-          pushDzQ(ta, false);
+          pushDzQ(ta, false, ta, undefined, 'taste');
         }
       }
     }
@@ -10184,11 +10719,128 @@ Rules:
           )
         : [];
 
-    const [aiResolvedBatches, extraBatches, deezerBatches, itunesBatches] = await Promise.all([
+    // Live Deezer collaborative graph (related artists + artist radio) in parallel for non-Devotional seeds
+    const graphSeedArtists: string[] = [];
+    const seenGraphKeys = new Set<string>();
+    const addGraphSeed = (name: string) => {
+      const clean = name.trim();
+      if (!clean || clean.length < 2 || /unknown|various/i.test(clean)) return;
+      const key = normalizePrimaryArtistKey(clean);
+      if (!key || seenGraphKeys.has(key) || avoidArtistKeys.has(key)) return;
+      seenGraphKeys.add(key);
+      graphSeedArtists.push(clean);
+    };
+    if (vibeSpec.genreTag !== 'Devotional') {
+      addGraphSeed(primarySeedArtist);
+      if (primaryAnchorArtist) addGraphSeed(primaryAnchorArtist);
+      if (graphSeedArtists.length < 2 && tasteArtists.length > 0 && !vibeSpec.strictVibe) {
+        for (const ta of tasteArtists) {
+          addGraphSeed(ta);
+          if (graphSeedArtists.length >= 2) break;
+        }
+      }
+    }
+
+    const deezerGraphPromise = (async (): Promise<{
+      relatedSaavnBatches: Array<{ seedName: string; relName: string; items: any[] }>;
+      radioBatches: Array<{ seedName: string; items: any[] }>;
+    }> => {
+      if (graphSeedArtists.length === 0) {
+        return { relatedSaavnBatches: [], radioBatches: [] };
+      }
+      const perSeed = await Promise.all(
+        graphSeedArtists.slice(0, 2).map(async (seedName) => {
+          try {
+            const searchRes = await fetch(
+              `https://api.deezer.com/search/artist?q=${encodeURIComponent(seedName)}&limit=1`,
+              { signal: AbortSignal.timeout(1800) }
+            );
+            if (!searchRes.ok) return { seedName, related: [] as string[], radio: [] as any[] };
+            const searchJson: any = await searchRes.json();
+            const artistObj = Array.isArray(searchJson?.data) ? searchJson.data[0] : null;
+            const artistId = artistObj?.id;
+            if (!artistId) return { seedName, related: [] as string[], radio: [] as any[] };
+
+            const [relRes, radRes] = await Promise.all([
+              fetch(`https://api.deezer.com/artist/${encodeURIComponent(String(artistId))}/related?limit=8`, {
+                signal: AbortSignal.timeout(1800),
+              })
+                .then((r) => (r.ok ? r.json() : null))
+                .catch(() => null),
+              allowExt
+                ? fetch(`https://api.deezer.com/artist/${encodeURIComponent(String(artistId))}/radio?limit=16`, {
+                    signal: AbortSignal.timeout(1800),
+                  })
+                    .then((r) => (r.ok ? r.json() : null))
+                    .catch(() => null)
+                : Promise.resolve(null),
+            ]);
+
+            const relatedNames: string[] = (Array.isArray(relRes?.data) ? relRes.data : [])
+              .map((a: any) => String(a?.name || '').trim())
+              .filter((n: string) => {
+                if (n.length < 2) return false;
+                const k = normalizePrimaryArtistKey(n);
+                if (!k || avoidArtistKeys.has(k) || seenGraphKeys.has(k)) return false;
+                if (vibeSpec.genreTag === '90s Bollywood' && REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE.test(n)) {
+                  return false;
+                }
+                return true;
+              });
+
+            const radioItems = Array.isArray(radRes?.data) ? radRes.data : [];
+            return { seedName, related: relatedNames, radio: radioItems };
+          } catch {
+            return { seedName, related: [] as string[], radio: [] as any[] };
+          }
+        })
+      );
+
+      const radioBatches = perSeed
+        .filter((s) => s.radio.length > 0)
+        .map((s) => ({ seedName: s.seedName, items: s.radio }));
+
+      if (!allowSaavnExtra) {
+        return { relatedSaavnBatches: [], radioBatches };
+      }
+
+      const relPairs: Array<{ seedName: string; relName: string }> = [];
+      const seenRel = new Set<string>();
+      for (const s of perSeed) {
+        const ordered =
+          mode === 'discover'
+            ? [
+                ...s.related.filter((n) => !tasteArtistKeySet.has(normalizePrimaryArtistKey(n))),
+                ...s.related.slice(2),
+              ]
+            : s.related;
+        for (const relName of ordered) {
+          const rk = normalizePrimaryArtistKey(relName);
+          if (!rk || seenRel.has(rk)) continue;
+          seenRel.add(rk);
+          relPairs.push({ seedName: s.seedName, relName });
+          if (relPairs.length >= 3) break;
+        }
+        if (relPairs.length >= 3) break;
+      }
+
+      const relatedSaavnBatches = await Promise.all(
+        relPairs.map(({ seedName, relName }) =>
+          fetchSaavnResults(`${relName} ${vibeMoodQuerySuffix}`, 5, 2200)
+            .then((items) => ({ seedName, relName, items }))
+            .catch(() => ({ seedName, relName, items: [] as any[] }))
+        )
+      );
+
+      return { relatedSaavnBatches, radioBatches };
+    })();
+
+    const [aiResolvedBatches, extraBatches, deezerBatches, itunesBatches, deezerGraph] = await Promise.all([
       Promise.all(aiResolvePromises),
       Promise.all(extraFetches),
       Promise.all(deezerFetches),
       Promise.all(itunesFetches),
+      deezerGraphPromise,
     ]);
 
     for (const { pick, items } of aiResolvedBatches) {
@@ -10196,20 +10848,154 @@ Rules:
         (a, b) => Number(b?.play_count || 0) - Number(a?.play_count || 0)
       );
       for (const item of topRanked.slice(0, 2)) {
-        scoreAndCollectSaavnItem(item, `${pick.title} ${pick.artist}`, true, pick.artist);
+        scoreAndCollectSaavnItem(item, `${pick.title} ${pick.artist}`, true, pick.artist, {
+          source: 'ai',
+          reason: pick.reason,
+        });
       }
     }
 
-    for (const { query, items } of extraBatches) {
+    // Collect exact curated mood/taste batches before related-artist expansion so mood hits keep their vibe tag
+    for (const { query, source, items } of extraBatches) {
       for (const item of (items || []).slice(0, 8)) {
-        scoreAndCollectSaavnItem(item, query, false);
+        scoreAndCollectSaavnItem(item, query, false, '', { source });
       }
     }
 
-    // Score & collect high-rank external tracks across parallel Deezer queries
-    const tasteArtistKeySet = new Set(
-      tasteArtists.map((ta) => normalizePrimaryArtistKey(ta)).filter(Boolean)
-    );
+    for (const { seedName, relName, items } of deezerGraph.relatedSaavnBatches) {
+      for (const item of (items || []).slice(0, 5)) {
+        scoreAndCollectSaavnItem(item, relName, false, '', {
+          source: 'related_artist',
+          reason: `Similar to ${seedName}`,
+        });
+      }
+    }
+
+    // Score & collect high-rank external tracks across parallel Deezer queries + collaborative artist radio
+    const scoreAndCollectDeezerItem = (dt: any, spec: DeezerQuerySpec) => {
+      if (!dt?.title || !dt?.artist?.name) return;
+      const title = decodeEntities(String(dt.title));
+      const artist = decodeEntities(String(dt.artist.name));
+      const album = decodeEntities(String(dt.album?.title || ''));
+      const trackId = `deezer-${dt.id}`;
+      if (seenCandidateIds.has(trackId)) return;
+      if (
+        isSameAsExcluded(title) ||
+        seenTitleSet.has(normalizeForComparison(title)) ||
+        isCompilationOrJunkEdit(title, artist, album) ||
+        isJunkMusicText(title, spec.q) ||
+        isJunkMusicText(album, spec.q) ||
+        isFakeCompilationOrBootleg(title, artist, album, spec.q) ||
+        isPlaylistOrCompilationAlbumServer(album, artist, title, spec.q) ||
+        isLiveConcertAlbumServer(album, spec.q) ||
+        isCompilationArtworkUrlServer(dt.album?.cover_xl || dt.album?.cover_big || dt.album?.cover_medium || '') ||
+        !matchesStrictVibeCandidate(title, artist, album, effectiveLang)
+      ) {
+        return;
+      }
+      if (typeof dt.duration === 'number' && (dt.duration < 75 || dt.duration > 540)) return;
+
+      const dzRank = Number(dt.rank || 0);
+      const aKey = normalizePrimaryArtistKey(artist);
+      if (aKey && avoidArtistKeys.has(aKey)) return;
+      let dzScore = 0;
+      if (spec.isAi) {
+        dzScore += 115;
+        if (
+          spec.targetArtist &&
+          normalizeForComparison(artist).includes(normalizeForComparison(spec.targetArtist).slice(0, 6))
+        ) {
+          dzScore += 30;
+        }
+      }
+      if (spec.isGraph) dzScore += mode === 'familiar' ? 24 : 52;
+      if (vibeSpec.genreTag === '90s English' && isEraAuthenticArtist(artist)) {
+        dzScore += 45;
+      }
+
+      const isTasteArtist = Boolean(aKey && tasteArtistKeySet.has(aKey));
+      const isSeedArtist = Boolean(aKey && seedArtistKey && aKey === seedArtistKey);
+      if (isTasteArtist) dzScore += 32;
+
+      if (mode === 'familiar') {
+        if (isTasteArtist) dzScore += 48;
+        if (isSeedArtist) dzScore += 28;
+      } else if (mode === 'discover') {
+        if (isTasteArtist || isSeedArtist) dzScore -= 28;
+        if (spec.isGraph) dzScore += 26;
+      }
+
+      if (dzRank >= 500_000) dzScore += 85;
+      else if (dzRank >= 250_000) dzScore += 60;
+      else if (dzRank >= 90_000) dzScore += 30;
+      else if (dzRank > 0 && dzRank < 35_000) dzScore -= 55;
+
+      dzScore += hashSeedString(`${sessionSeed}:${dt.id}`) % 12;
+      if (dzScore < 10) return;
+
+      markSeenCandidate(trackId, title);
+
+      const artwork = normalizeServerArtworkUrl(
+        dt.album?.cover_xl || dt.album?.cover_big || dt.album?.cover_medium || ''
+      );
+      const audioUrl = `/api/stream/audio?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}`;
+      const rawRelDate = dt.release_date || dt.album?.release_date;
+      scoredCandidates.push({
+        score: dzScore,
+        track: {
+          id: trackId,
+          title,
+          artist,
+          album,
+          releaseDate: rawRelDate ? String(rawRelDate).slice(0, 10) : undefined,
+          rank: dzRank > 0 ? dzRank : undefined,
+          bpm: typeof dt.bpm === 'number' && dt.bpm > 40 ? dt.bpm : undefined,
+          durationSeconds: typeof dt.duration === 'number' && dt.duration > 30 ? dt.duration : 210,
+          artworkUrl: artwork,
+          highResArtworkUrl: artwork,
+          genre: vibeSpec.genreTag,
+          language: effectiveLang,
+          recommendationSource: spec.isGraph ? 'graph' : spec.source || (spec.isAi ? 'ai' : 'vibe'),
+          recommendationReason:
+            spec.reason ||
+            (spec.isGraph && spec.seedName
+              ? aKey && aKey === normalizePrimaryArtistKey(spec.seedName)
+                ? `More from ${artist}`
+                : `Similar to ${spec.seedName}`
+              : undefined),
+          primarySource: 'deezer',
+          playbackType: 'full',
+          hasOfficialVideo: true,
+          youtubeVideoId: findRegistryVideoId(title, artist) || undefined,
+          availableSources: [
+            {
+              provider: 'deezer',
+              providerTrackId: String(dt.id),
+              streamUrl: audioUrl,
+              quality: 'Original Master',
+              format: 'mp3',
+              isFullTrack: true,
+              isDownloadable: true,
+              downloadUrl: audioUrl,
+            },
+          ],
+        },
+      });
+    };
+
+    if (allowExt && Array.isArray(deezerGraph.radioBatches)) {
+      for (const { seedName, items } of deezerGraph.radioBatches) {
+        for (const dt of items.slice(0, 14)) {
+          scoreAndCollectDeezerItem(dt, {
+            q: seedName,
+            isAi: false,
+            isGraph: true,
+            seedName,
+            source: 'graph',
+          });
+        }
+      }
+    }
 
     if (allowExt && Array.isArray(deezerBatches)) {
       for (const { spec, items } of deezerBatches) {
@@ -10217,90 +11003,7 @@ Rules:
           (a: any, b: any) => Number(b?.rank || 0) - Number(a?.rank || 0)
         );
         for (const dt of sortedItems.slice(0, spec.isAi ? 2 : 5)) {
-          if (!dt?.title || !dt?.artist?.name) continue;
-          const title = decodeEntities(String(dt.title));
-          const artist = decodeEntities(String(dt.artist.name));
-          const album = decodeEntities(String(dt.album?.title || ''));
-          const trackId = `deezer-${dt.id}`;
-          if (seenCandidateIds.has(trackId)) continue;
-          if (
-            isSameAsExcluded(title) ||
-            seenTitleSet.has(normalizeForComparison(title)) ||
-            isCompilationOrJunkEdit(title, artist, album) ||
-            isJunkMusicText(title, spec.q) ||
-            isJunkMusicText(album, spec.q) ||
-            isFakeCompilationOrBootleg(title, artist, album, spec.q) ||
-            isPlaylistOrCompilationAlbumServer(album, artist, title, spec.q) ||
-            isLiveConcertAlbumServer(album, spec.q) ||
-            isCompilationArtworkUrlServer(dt.album?.cover_xl || dt.album?.cover_big || dt.album?.cover_medium || '') ||
-            !matchesStrictVibeCandidate(title, artist, album, effectiveLang)
-          ) {
-            continue;
-          }
-          if (typeof dt.duration === 'number' && (dt.duration < 75 || dt.duration > 540)) continue;
-
-          const dzRank = Number(dt.rank || 0);
-          const aKey = normalizePrimaryArtistKey(artist);
-          if (aKey && avoidArtistKeys.has(aKey)) continue;
-          let dzScore = 0;
-          if (spec.isAi) {
-            dzScore += 115;
-            if (
-              spec.targetArtist &&
-              normalizeForComparison(artist).includes(normalizeForComparison(spec.targetArtist).slice(0, 6))
-            ) {
-              dzScore += 30;
-            }
-          }
-          if (vibeSpec.genreTag === '90s English' && isEraAuthenticArtist(artist)) {
-            dzScore += 45;
-          }
-          if (aKey && tasteArtistKeySet.has(aKey)) dzScore += 32;
-
-          if (dzRank >= 500_000) dzScore += 85;
-          else if (dzRank >= 250_000) dzScore += 60;
-          else if (dzRank >= 90_000) dzScore += 30;
-          else if (dzRank > 0 && dzRank < 35_000) dzScore -= 55;
-
-          dzScore += hashSeedString(`${sessionSeed}:${dt.id}`) % 12;
-          if (dzScore < 20) continue;
-
-          markSeenCandidate(trackId, title);
-
-          const artwork = normalizeServerArtworkUrl(
-            dt.album?.cover_xl || dt.album?.cover_big || dt.album?.cover_medium || ''
-          );
-          const audioUrl = `/api/stream/audio?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}`;
-          scoredCandidates.push({
-            score: dzScore,
-            track: {
-              id: trackId,
-              title,
-              artist,
-              album,
-              durationSeconds: typeof dt.duration === 'number' && dt.duration > 30 ? dt.duration : 210,
-              artworkUrl: artwork,
-              highResArtworkUrl: artwork,
-              genre: vibeSpec.genreTag,
-              language: effectiveLang,
-              primarySource: 'deezer',
-              playbackType: 'full',
-              hasOfficialVideo: true,
-              youtubeVideoId: findRegistryVideoId(title, artist) || undefined,
-              availableSources: [
-                {
-                  provider: 'deezer',
-                  providerTrackId: String(dt.id),
-                  streamUrl: audioUrl,
-                  quality: 'Original Master',
-                  format: 'mp3',
-                  isFullTrack: true,
-                  isDownloadable: true,
-                  downloadUrl: audioUrl,
-                },
-              ],
-            },
-          });
+          scoreAndCollectDeezerItem(dt, spec);
         }
       }
     }
@@ -10340,7 +11043,15 @@ Rules:
           if (vibeSpec.genreTag === '90s English' && (isEraAuthenticArtist(artist) || (relYear > 1950 && relYear <= 2005))) {
             itScore += 45;
           }
-          if (aKey && tasteArtistKeySet.has(aKey)) itScore += 30;
+          const isTasteArtist = Boolean(aKey && tasteArtistKeySet.has(aKey));
+          const isSeedArtist = Boolean(aKey && seedArtistKey && aKey === seedArtistKey);
+          if (isTasteArtist) itScore += 30;
+          if (mode === 'familiar') {
+            if (isTasteArtist) itScore += 28;
+            if (isSeedArtist) itScore += 16;
+          } else if (mode === 'discover' && (isTasteArtist || isSeedArtist)) {
+            itScore -= 24;
+          }
           itScore += hashSeedString(`${sessionSeed}:${it.trackId}`) % 12;
 
           markSeenCandidate(trackId, title);
@@ -10359,6 +11070,8 @@ Rules:
               highResArtworkUrl: artwork,
               genre: vibeSpec.genreTag,
               language: effectiveLang,
+              recommendationSource: spec.isAi ? 'ai' : spec.source || 'vibe',
+              recommendationReason: spec.reason,
               primarySource: 'itunes',
               playbackType: 'full',
               hasOfficialVideo: true,
@@ -10381,18 +11094,35 @@ Rules:
       }
     }
 
-    // Sort highest quality + personalized relevance first, then interleave artists round-robin (max 2 per artist, never adjacent repeats)
+    // Sort highest quality + personalized relevance first, then interleave artists and albums cleanly
     scoredCandidates.sort((a, b) => b.score - a.score);
 
     const diverseFinal: any[] = [];
     const artistCount = new Map<string, number>();
-    const maxPerArtist = vibeSpec.genreTag === 'Devotional' ? 3 : 2;
-    const seedArtistKey = normalizePrimaryArtistKey(primarySeedArtist);
+    const maxPerArtist = mode === 'discover' ? 1 : vibeSpec.genreTag === 'Devotional' ? 3 : 2;
     const usedTrackIds = new Set<string>();
+    const getLastAlbumKey = () =>
+      diverseFinal.length > 0 ? normalizeForComparison(diverseFinal[diverseFinal.length - 1].album || '') : '';
+    const getLastArtistKey = () =>
+      diverseFinal.length > 0 ? normalizePrimaryArtistKey(diverseFinal[diverseFinal.length - 1].artist || '') : '';
 
-    // Pass 1: Pick highest-ranked unique primary artists first so tracks vary smoothly
+    // Pass 1: Pick highest-ranked unique primary artists first, deferring back-to-back identical albums
+    const deferredPass1: ScoredCandidate[] = [];
     for (const entry of scoredCandidates) {
-      if (diverseFinal.length >= 20) break;
+      if (diverseFinal.length >= limit) break;
+      const aKey = normalizePrimaryArtistKey(entry.track.artist);
+      if (aKey && (artistCount.get(aKey) || 0) >= 1) continue;
+      const albKey = normalizeForComparison(entry.track.album || '');
+      if (albKey && albKey === getLastAlbumKey() && diverseFinal.length < limit - 2) {
+        deferredPass1.push(entry);
+        continue;
+      }
+      artistCount.set(aKey, 1);
+      usedTrackIds.add(entry.track.id);
+      diverseFinal.push(entry.track);
+    }
+    for (const entry of deferredPass1) {
+      if (diverseFinal.length >= limit) break;
       const aKey = normalizePrimaryArtistKey(entry.track.artist);
       if (aKey && (artistCount.get(aKey) || 0) >= 1) continue;
       artistCount.set(aKey, 1);
@@ -10400,19 +11130,32 @@ Rules:
       diverseFinal.push(entry.track);
     }
 
-    // Pass 2: Top up remaining slots up to per-artist cap while avoiding adjacent same-artist placement
+    // Pass 2: Top up remaining slots up to per-artist cap while avoiding adjacent same-artist/same-album placement
+    const deferredPass2: ScoredCandidate[] = [];
     for (const entry of scoredCandidates) {
-      if (diverseFinal.length >= 20) break;
+      if (diverseFinal.length >= limit) break;
       if (usedTrackIds.has(entry.track.id)) continue;
       const aKey = normalizePrimaryArtistKey(entry.track.artist);
       const count = artistCount.get(aKey) || 0;
-      const cap = aKey && aKey === seedArtistKey ? 2 : maxPerArtist;
+      const cap = mode === 'discover' ? 1 : aKey && aKey === seedArtistKey ? 2 : maxPerArtist;
       if (aKey && count >= cap) continue;
-      const lastKey =
-        diverseFinal.length > 0
-          ? normalizePrimaryArtistKey(diverseFinal[diverseFinal.length - 1].artist)
-          : '';
-      if (aKey && lastKey === aKey && diverseFinal.length < 16) continue;
+      const albKey = normalizeForComparison(entry.track.album || '');
+      if ((aKey && getLastArtistKey() === aKey) || (albKey && albKey === getLastAlbumKey())) {
+        deferredPass2.push(entry);
+        continue;
+      }
+      artistCount.set(aKey, count + 1);
+      usedTrackIds.add(entry.track.id);
+      diverseFinal.push(entry.track);
+    }
+    for (const entry of deferredPass2) {
+      if (diverseFinal.length >= limit) break;
+      if (usedTrackIds.has(entry.track.id)) continue;
+      const aKey = normalizePrimaryArtistKey(entry.track.artist);
+      const count = artistCount.get(aKey) || 0;
+      const cap = mode === 'discover' ? 1 : aKey && aKey === seedArtistKey ? 2 : maxPerArtist;
+      if (aKey && count >= cap) continue;
+      if (aKey && getLastArtistKey() === aKey && diverseFinal.length < Math.max(8, limit - 4)) continue;
       artistCount.set(aKey, count + 1);
       usedTrackIds.add(entry.track.id);
       diverseFinal.push(entry.track);
@@ -10424,12 +11167,16 @@ Rules:
     res.json({
       seed: { title: seedTitle, artist: seedArtist, genre: seedGenre },
       clusterName: aiPlan?.clusterName || vibeSpec.clusterName,
+      mode,
       tracks: diverseFinal,
     });
   } catch (err: any) {
     res.status(500).json({ error: 'Failed to generate user interest flow', tracks: [] });
   }
-});
+};
+
+app.get('/api/recommendations/user-interest', handleUserInterestRecommendations);
+app.post('/api/recommendations/user-interest', handleUserInterestRecommendations);
 
 let homeFeedCache: { data: any; dateKey: string; refreshNonce: number; timestamp: number } | null = null;
 let homeFeedRefreshNonce = 0;
