@@ -512,8 +512,13 @@ export function parseSupportedMusicUrl(rawInput: string): ParsedMusicUrl | null 
 // 4. Query Cleaning, Compound Splitting, Hinglish & Multi-Window Lyric Analysis
 // ============================================================================
 
-const CONVERSATIONAL_PREFIX_RE =
-  /^(?:hey|hi|bro|bhai|yaar|please|pls|plz|(?:can|could)\s+you(?=\s+(?:please|pls|plz|help\s+me|tell\s+me|find\s+(?:the\s+song|this\s+song|that\s+song|a\s+song|me|song|track|gaana|konsa|kaun)|search|identify|detect|play\s+(?:the\s+song|this\s+song|that\s+song|song|gaana)|name\s+the\s+song)\b)|help\s+me(?=\s+(?:find|search|identify|detect|tell|name)\b)|tell\s+me(?=\s+(?:the|which|what|about|this|that)\b)|find\s+me(?=\s+(?:the|this|that|a|some|song|track|gaana|music)\b)|find(?=\s+(?:the\s+song|this\s+song|that\s+song|a\s+song|song|track|gaana|gana|konsa|kaun|out\s+what\s+song|out\s+which\s+song)\b)|search(?:\s+for)?|identify|detect|play(?=\s+(?:the\s+song|this\s+song|that\s+song|song|gaana)\b)|listen\s+to|check\s+out|what(?:'s|\s+is)?(?=\s+(?:the\s+name|this\s+song|that\s+song|the\s+song)\b)|who\s+sings|name\s+of(?:\s+the)?|naam\s+batao?|batao|konsa(?!\s+g(?:aa|a)na\b)|kaun\s*sa(?!\s+g(?:aa|a)na\b)|woh\s+wala|wo\s+wala|vo\s+wala|ye\s+wala|yeh\s+wala)\s+/i;
+const EXPLICIT_SONG_REQUEST_HEAD =
+  '(?:(?:can|could)\\s+you\\s+(?:please\\s+|pls\\s+|plz\\s+)?(?:help\\s+me|tell\\s+me\\s+(?:the\\s+(?:song|track|gaana|name)|which\\s+song|what\\s+song)|find\\s+(?:the\\s+song|this\\s+song|that\\s+song|a\\s+song|me\\s+(?:the|this|that|a)\\s+song|me\\s+song|song|track|gaana|gana|konsa|kaun|out)|search\\s+(?:for\\s+)?(?:the\\s+song|this\\s+song|a\\s+song|song|track|gaana)|identify\\s+(?:the\\s+song|this\\s+song|song|track|gaana)|detect\\s+(?:the\\s+song|this\\s+song|song|track|gaana)|play\\s+(?:the\\s+song|this\\s+song|that\\s+song|song|gaana)|name\\s+(?:the|this|that)\\s+song)|help\\s+me\\s+(?:find|search|identify|detect|tell|name)\\b|tell\\s+me\\s+(?:the\\s+(?:song|track|gaana|name\\s+of\\s+(?:the|this|that)\\s+(?:song|track|gaana))|which\\s+(?:song|gaana)|what\\s+(?:song|gaana))|find\\s+me\\s+(?:(?:the|this|that|a)\\s+)?(?:song|track|gaana|gana)|find\\s+(?:the\\s+song|this\\s+song|that\\s+song|a\\s+song|song|track|gaana|gana|konsa|kaun|out\\s+(?:what|which)\\s+song)|search\\s+(?:for\\s+)?(?:(?:the|this|that|a)\\s+)?(?:song|track|gaana|gana|lyrics?)|identify\\s+(?:(?:the|this|that|a)\\s+)?(?:song|track|gaana|gana)|detect\\s+(?:(?:the|this|that|a)\\s+)?(?:song|track|gaana|gana)|play\\s+(?:(?:the|this|that)\\s+)?(?:song|gaana|gana)|listen\\s+to\\s+(?:the|this|that)\\s+(?:song|track|gaana|gana)|what(?:\'s|\\s+is)?\\s+(?:the\\s+name\\s+of\\s+(?:the|this|that)\\s+(?:song|track|gaana)|(?:this|that|the)\\s+song)|which\\s+(?:song|gaana)\\s+(?:is|goes|has|says)|who\\s+(?:sings|sang)\\b|name\\s+of\\s+(?:the\\s+|this\\s+|that\\s+)?(?:song|track|gaana|gana)|naam\\s+batao?\\b|batao\\s+(?:konsa|kaun\\s*sa|(?:ye|yeh|wo|woh)\\s+gaana|the\\s+song|which\\s+song|what\\s+song)|(?:konsa|kaun\\s*sa)\\s+g(?:aa|a)na|(?:woh|wo|vo|ye|yeh)\\s+wala\\s+(?:song|gaana|gana|track))';
+
+const CONVERSATIONAL_PREFIX_RE = new RegExp(
+  `^(?:(?:hey|hi|bro|bhai|yaar)(?=(?:\\s+(?:hey|hi|bro|bhai|yaar|please|pls|plz))*\\s+${EXPLICIT_SONG_REQUEST_HEAD})|(?:please|pls|plz)(?=(?:\\s+(?:bro|bhai|yaar))*\\s+${EXPLICIT_SONG_REQUEST_HEAD})|(?:can|could)\\s+you(?=\\s+(?:please|pls|plz|help\\s+me|tell\\s+me|find\\s+(?:the\\s+song|this\\s+song|that\\s+song|a\\s+song|me|song|track|gaana|gana|konsa|kaun|out)|search\\s+(?:for\\s+)?(?:the|this|that|a)?\\s*(?:song|track|gaana)|identify|detect|play\\s+(?:the\\s+song|this\\s+song|that\\s+song|song|gaana)|name\\s+(?:the|this|that)\\s+song)\\b)|help\\s+me(?=\\s+(?:find|search|identify|detect|tell|name)\\b)|tell\\s+me(?=\\s+(?:the\\s+(?:song|track|gaana|name)|which\\s+(?:song|gaana)|what\\s+(?:song|gaana))\\b)|find\\s+me(?=\\s+(?:(?:the|this|that|a)\\s+)?(?:song|track|gaana|gana)\\b)|find(?=\\s+(?:the\\s+song|this\\s+song|that\\s+song|a\\s+song|song|track|gaana|gana|konsa|kaun|out\\s+(?:what|which)\\s+song)\\b)|search(?:\\s+for)?(?=\\s+(?:(?:the|this|that|a)\\s+)?(?:song|track|gaana|gana|lyrics?)\\b)|identify(?=\\s+(?:(?:the|this|that|a)\\s+)?(?:song|track|gaana|gana)\\b)|detect(?=\\s+(?:(?:the|this|that|a)\\s+)?(?:song|track|gaana|gana)\\b)|play(?=\\s+(?:the\\s+song|this\\s+song|that\\s+song|song|gaana|gana)\\b)|listen\\s+to(?=\\s+(?:the|this|that)\\s+(?:song|track|gaana|gana)\\b)|what(?:'s|\\s+is)?(?=\\s+(?:the\\s+name\\s+of\\s+(?:the|this|that)\\s+(?:song|track|gaana)|this\\s+song|that\\s+song|the\\s+song)\\b)|who\\s+(?:sings|sang)(?:\\s+(?:the|this|that)\\s+(?:song|track|gaana))?|name\\s+of(?:\\s+(?:the|this|that))?(?=\\s+(?:song|track|gaana|gana)\\b)|naam\\s+batao?|batao(?=\\s+(?:konsa|kaun\\s*sa|(?:ye|yeh|wo|woh)\\s+gaana|the\\s+song|which\\s+song|what\\s+song)\\b)|(?:woh|wo|vo|ye|yeh)\\s+wala(?=\\s+(?:song|gaana|gana|track)\\b))\\s+`,
+  'i'
+);
 
 const LYRIC_INTRODUCER_RE =
   /\b(?:konsa\s+gaana\s+hai(?:\s+jisme(?:\s+bolte\s+hai)?)?|kaun\s*sa\s+gaana\s+hai(?:\s+jisme(?:\s+bolte\s+hai)?)?|jisme\s+bolte\s+hai|jisme|what\s+song\s+(?:is\s+this|goes\s+like|has\s+the\s+lyrics?|says)|which\s+song\s+(?:is\s+this|goes\s+like|has|says)|song\s+(?:that|which)\s+(?:goes\s+like|says)|that\s+song\s+(?:where|with|goes\s+like)|lyrics?\s*[:=-])\b/i;
@@ -600,10 +605,12 @@ export function stripConversationalMusicNoise(raw: string): string {
     .replace(/\s+/g, ' ')
     .trim();
 
-  // Strip up to 4 leading conversational filler prefixes first
-  for (let i = 0; i < 4; i++) {
+  // Strip up to 5 leading conversational filler prefixes only when part of an explicit song request
+  let strippedPrefix = false;
+  for (let i = 0; i < 5; i++) {
     const next = out.replace(CONVERSATIONAL_PREFIX_RE, '').trim();
     if (!next || next === out || next.length < 2) break;
+    strippedPrefix = true;
     out = next;
   }
 
@@ -614,17 +621,25 @@ export function stripConversationalMusicNoise(raw: string): string {
     for (let i = 0; i < 2; i++) {
       const next = out.replace(CONVERSATIONAL_PREFIX_RE, '').trim();
       if (!next || next === out || next.length < 2) break;
+      strippedPrefix = true;
       out = next;
     }
   }
 
-  return out
-    .replace(/^(?:of|for|about|from|song|track|gaana|gana)\s+/i, (m) => {
-      const rest = out.slice(m.length).trim();
-      return rest.length >= 3 ? '' : m;
-    })
-    .replace(/\s+/g, ' ')
-    .trim();
+  // Only remove leftover glue words when a conversational request wrapper was actually stripped first
+  if (strippedPrefix && !hadLyricIntro) {
+    out = out
+      .replace(/^(?:(?:the|this|that)\s+)?(?:song|track|gaana|gana)\s+/i, (m) => {
+        const rest = out.slice(m.length).trim();
+        return rest.length >= 2 ? '' : m;
+      })
+      .replace(/^(?:of|for|about|from)\s+(?:the\s+)?/i, (m) => {
+        const rest = out.slice(m.length).trim();
+        return rest.length >= 3 ? '' : m;
+      });
+  }
+
+  return out.replace(/\s+/g, ' ').trim();
 }
 
 export function expandCompoundMusicTokens(text: string): string[] {

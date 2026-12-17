@@ -384,7 +384,7 @@ function dedupeArtistString(rawArtist: string): string {
   const parts = cleanedRaw
     .split(',')
     .map((p) => stripWebsiteWatermarkTags(p).replace(/\s+/g, ' ').trim())
-    .filter(Boolean);
+    .filter((p) => Boolean(p) && !/^\d+(?:\.\d+)?\s*[kmb]?\s*(?:plays?|views?|streams?|listeners?)$/i.test(p));
   const seen = new Set<string>();
   const unique: string[] = [];
   for (const part of parts) {
@@ -2741,10 +2741,10 @@ function cleanNaturalLanguageMusicQuery(raw: string): string {
   const preCleaned = cleanNaturalLanguageMusicQueryStrict(raw);
   return String(preCleaned || raw || '')
     .replace(
-      /^(?:please\s+|pls\s+)?(?:can\s+(?:you|anyone)\s+|could\s+you\s+|anyone\s+know\s+)?(?:find|play|search\s*(?:for)?|identify|detect|tell\s+me|what\s+is\s+(?:this|that|the)\s+(?:song|track|music|name\s+of\s+(?:this|the)\s+song)|which\s+(?:hindi\s+|punjabi\s+|english\s+)?(?:song|gaana)\s+(?:is\s+this|goes(?:\s+like)?|has\s+(?:the\s+)?lyrics?)|what\s+(?:song|track)\s+(?:is(?:\s+this|\s+that|\s+it)?|goes(?:\s+like)?)|(?:the\s+)?song\s+(?:that\s+)?(?:goes\s*(?:like)?|where|with\s+(?:the\s+)?lyrics?|called|from)|lyrics?\s+(?:of|for|to|:)|who\s+(?:sang|sings)|name\s+the\s+song|gaana\s+konsa\s+hai|konsa\s+gaana\s+hai)\s+/i,
+      /^(?:(?:please|pls|plz)\s+)?(?:(?:can\s+(?:you|anyone)|could\s+you|anyone\s+know)\s+)?(?:(?:find|play|search(?:\s+for)?|identify|detect|tell\s+me)\s+(?:(?:the|this|that|a|me(?:\s+(?:the|this|that|a))?)\s+)?(?:song|track|music|gaana|gana)(?:\s+(?:called|named|by|from|that\s+goes\s+like|goes\s+like))?|find\s+out\s+(?:what|which)\s+song|tell\s+me\s+(?:what|which)\s+(?:song|gaana)|tell\s+me\s+the\s+name\s+of\s+(?:the\s+|this\s+|that\s+)?(?:song|gaana)|what\s+is\s+(?:this|that|the)\s+(?:song|track|music|name\s+of\s+(?:this|the)\s+song)|which\s+(?:hindi\s+|punjabi\s+|english\s+)?(?:song|gaana)\s+(?:is\s+this|goes(?:\s+like)?|has\s+(?:the\s+)?lyrics?)|what\s+(?:song|track)\s+(?:is(?:\s+this|\s+that|\s+it)?|goes(?:\s+like)?)|(?:the\s+)?song\s+(?:that\s+)?(?:goes\s*(?:like)?|where|with\s+(?:the\s+)?lyrics?|called)|lyrics?\s+(?:of|for|to|:)|who\s+(?:sang|sings)(?:\s+(?:the|this|that)\s+(?:song|track|gaana))?|name\s+the\s+song|gaana\s+konsa\s+hai|konsa\s+gaana\s+hai)\s+/i,
       ''
     )
-    .replace(/\b(?:official\s+music\s+video|music\s+video|official\s+video|official\s+audio|full\s+song|lyrics\s+video|song\s+name|please|pls)\b/gi, ' ')
+    .replace(/\b(?:official\s+music\s+video|music\s+video|official\s+video|official\s+audio|full\s+song|lyrics\s+video|song\s+name)\b/gi, ' ')
     .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -2892,21 +2892,57 @@ async function fetchMovieSoundtrackTracks(
     if (!wantsRegional) {
       if (lang === 'hindi' || lang === 'english') s += 220;
     }
-    if (/\b(?:pritam|a\.?\s*r\.?\s*rahman|mithoon|vishal[\s-]*shekhar|shankar[\s-]*ehsaan[\s-]*loy|amit\s+trivedi|anirudh|sachet[\s-]*parampara|hans\s+zimmer|justin\s+hurwitz)\b/i.test(sub)) {
+    if (/\b(?:pritam|a\.?\s*r\.?\s*rahman|mithoon|himesh\s+reshammiya|vishal[\s-]*shekhar|shankar[\s-]*ehsaan[\s-]*loy|amit\s+trivedi|anirudh|sachet[\s-]*parampara|hans\s+zimmer|justin\s+hurwitz)\b/i.test(sub)) {
       s += 280;
     }
     const yr = parseInt(String(a?.year || '0'), 10) || 0;
-    if (yr >= 2024 && !/\b(?:2024|2025|2026)\b/.test(cleanMovie) && saavnAlbums.some((o: any) => o.id !== a.id && cleanTitleForLookup(o.title || '') === tLookup && (parseInt(o.year || '0', 10) || 9999) < yr)) {
+    const explicitYrMatch = movieQuery.match(/\b(19[5-9]\d|20[0-2]\d)\b/);
+    if (explicitYrMatch && yr === parseInt(explicitYrMatch[1], 10)) {
+      s += 900;
+    }
+    if (sc < 4 && yr >= 2024 && !/\b(?:2024|2025|2026)\b/.test(cleanMovie) && saavnAlbums.some((o: any) => o.id !== a.id && cleanTitleForLookup(o.title || '') === tLookup && (parseInt(o.year || '0', 10) || 9999) < yr)) {
       s -= 400;
     }
     s += Math.max(0, 120 - idx * 20);
     return s;
   };
 
-  const bestSvAlb = saavnAlbums
+  const stripOstTitleSuffix = (rawTitle: string) =>
+    decodeHtmlEntities(rawTitle || '')
+      .replace(/[\(\[]\s*(?:original\s*motion\s*picture\s*(?:soundtrack|score)|soundtrack|ost|remastered)(?:\s*[/\-–—]\s*(?:remastered|deluxe|expanded|original\s*motion\s*picture\s*soundtrack))?\s*[\)\]]/gi, '')
+      .replace(/\b(?:original\s*motion\s*picture\s*soundtrack|soundtrack|ost|remastered)\b/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const rankedSvAlbs = saavnAlbums
     .map((a, idx) => ({ a, s: scoreSaavnAlbum(a, idx) }))
     .filter((x) => x.s >= 1650)
-    .sort((x, y) => y.s - x.s)[0]?.a;
+    .sort((x, y) => y.s - x.s);
+  const topSvAlbumCands: any[] = [];
+  const seenSvAlbIds = new Set<string>();
+  for (const entry of rankedSvAlbs) {
+    const idStr = String(entry.a?.id || '');
+    if (!idStr || seenSvAlbIds.has(idStr)) continue;
+    if (topSvAlbumCands.length === 0) {
+      seenSvAlbIds.add(idStr);
+      topSvAlbumCands.push(entry.a);
+      continue;
+    }
+    const sc = parseInt(entry.a?.more_info?.song_count || entry.a?.song_count || '0', 10) || 0;
+    const tA = cleanTitleForLookup(stripOstTitleSuffix(entry.a?.title || ''));
+    const tBase = cleanTitleForLookup(stripOstTitleSuffix(topSvAlbumCands[0]?.title || ''));
+    const yr = String(entry.a?.year || '');
+    const sub = String(entry.a?.subtitle || '').toLowerCase();
+    const isDistinctEraOrComposer = topSvAlbumCands.every(
+      (prev) => String(prev?.year || '') !== yr || String(prev?.subtitle || '').toLowerCase() !== sub
+    );
+    if (sc >= 3 && tA === qLookup && tBase === qLookup && isDistinctEraOrComposer) {
+      seenSvAlbIds.add(idStr);
+      topSvAlbumCands.push(entry.a);
+      if (topSvAlbumCands.length >= 5) break;
+    }
+  }
+  const bestSvAlbInit = topSvAlbumCands[0];
 
   const itunesAlbums = [...(itAlbOstRes?.results || []), ...(itAlbRes?.results || [])];
   const scoreItunesAlbum = (a: any, idx: number) => {
@@ -2927,7 +2963,7 @@ async function fetchMovieSoundtrackTracks(
     else s += Math.round(phraseTokenCoverage(qNorm, tClean || t) * 1100);
     if (/\b(?:original\s*motion\s*picture\s*soundtrack|soundtrack|ost|musical)\b/i.test(t)) s += 1100;
     if (/\bmotion\s*picture\s*score\b/i.test(t) && !wantsScore) s -= 1600;
-    if (/\b(?:pritam|a\.?\s*r\.?\s*rahman|mithoon|vishal[\s-]*shekhar|shankar[\s-]*ehsaan[\s-]*loy|amit\s+trivedi|anirudh|sachet[\s-]*parampara|hans\s+zimmer|justin\s+hurwitz|pasek)\b/i.test(art)) {
+    if (/\b(?:pritam|a\.?\s*r\.?\s*rahman|mithoon|himesh\s+reshammiya|vishal[\s-]*shekhar|shankar[\s-]*ehsaan[\s-]*loy|amit\s+trivedi|anirudh|sachet[\s-]*parampara|hans\s+zimmer|justin\s+hurwitz|pasek)\b/i.test(art)) {
       s += 360;
     }
     if ((a?.trackCount || 0) >= 4) s += 420;
@@ -2941,17 +2977,19 @@ async function fetchMovieSoundtrackTracks(
     .filter((x) => x.s >= 1650)
     .sort((x, y) => y.s - x.s)[0]?.a;
 
-  if (!bestSvAlb && !bestItAlb) return null;
+  if (!bestSvAlbInit && !bestItAlb) return null;
 
-  const [svDetInit, itLook] = await Promise.all([
-    bestSvAlb?.id
-      ? fetch(`https://www.jiosaavn.com/api.php?__call=content.getAlbumDetails&_format=json&cc=in&_marker=0&api_version=4&ctx=web6dot0&albumid=${encodeURIComponent(String(bestSvAlb.id))}`, {
+  const [svDetList, itLook] = await Promise.all([
+    Promise.all(
+      topSvAlbumCands.map((alb) =>
+        fetch(`https://www.jiosaavn.com/api.php?__call=content.getAlbumDetails&_format=json&cc=in&_marker=0&api_version=4&ctx=web6dot0&albumid=${encodeURIComponent(String(alb.id))}`, {
           headers: SAAVN_HEADERS,
-          signal: AbortSignal.timeout(3800),
+          signal: AbortSignal.timeout(3400),
         })
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null)
-      : Promise.resolve(null),
+      )
+    ),
     bestItAlb?.collectionId
       ? fetch(`https://itunes.apple.com/lookup?id=${encodeURIComponent(String(bestItAlb.collectionId))}&entity=song`, {
           signal: AbortSignal.timeout(3800),
@@ -2961,17 +2999,42 @@ async function fetchMovieSoundtrackTracks(
       : Promise.resolve(null),
   ]);
 
-  let svDet = svDetInit;
+  let bestSvAlb = bestSvAlbInit;
+  let svDet = svDetList[0] || null;
+  // When multiple same-title soundtracks exist across decades/re-releases (e.g. Sanam Teri Kasam 1982 vs 2016/2025), pick the dominant-play album unless user asked for an older era
+  const populatedSv = topSvAlbumCands
+    .map((alb, i) => ({
+      alb,
+      det: svDetList[i],
+      maxPlays: Math.max(0, ...(Array.isArray(svDetList[i]?.list) ? svDetList[i].list : []).map((x: any) => parseInt(String(x?.play_count || '0'), 10) || 0)),
+      yr: parseInt(String(svDetList[i]?.year || alb?.year || '0'), 10) || 0,
+      count: Array.isArray(svDetList[i]?.list) ? svDetList[i].list.length : 0,
+    }))
+    .filter((x) => x.count >= 2);
+  if (populatedSv.length >= 2) {
+    const explicitYr = movieQuery.match(/\b(19[5-9]\d|20[0-2]\d)\b/)?.[1];
+    const wantsOldMovie =
+      /\b(?:old|purana|60s|70s|80s|90s|classic|retro|kishore|rafi|lata|asha|r\.?\s*d\.?\s*burman|kumar\s+sanu|udit|nadeem)\b/i.test(movieQuery);
+    const chosen =
+      (explicitYr && populatedSv.find((x) => String(x.yr) === explicitYr)) ||
+      (wantsOldMovie
+        ? [...populatedSv].sort((a, b) => (a.yr || 9999) - (b.yr || 9999) || b.maxPlays - a.maxPlays)[0]
+        : [...populatedSv].sort((a, b) => b.maxPlays - a.maxPlays)[0]);
+    if (chosen) {
+      bestSvAlb = chosen.alb;
+      svDet = chosen.det;
+    }
+  }
+
   const itSongsRaw = (itLook?.results || []).filter((x: any) => x?.wrapperType === 'track' && x?.trackName);
   const svSongsRaw = Array.isArray(svDet?.list) ? svDet.list : [];
+  const svMaxPlaysInitial = Math.max(0, ...svSongsRaw.map((x: any) => parseInt(String(x?.play_count || '0'), 10) || 0));
+  const svTitlesInitial = new Set(svSongsRaw.map((x: any) => cleanTitleForLookup(decodeHtmlEntities(x?.title || ''))).filter(Boolean));
+  const hasSvItOverlap = itSongsRaw.some((x: any) => svTitlesInitial.has(cleanTitleForLookup(decodeHtmlEntities(x?.trackName || ''))));
 
   // Guard against minor regional homonym hijacking flagship Hindi/Hollywood OST (e.g. 2010 Malayalam Cocktail vs 2012 Pritam Cocktail)
   if (svSongsRaw.length > 0 && itSongsRaw.length >= 5) {
-    const svTitles = new Set(svSongsRaw.map((x: any) => cleanTitleForLookup(decodeHtmlEntities(x?.title || ''))).filter(Boolean));
-    const itTitles = itSongsRaw.map((x: any) => cleanTitleForLookup(decodeHtmlEntities(x?.trackName || ''))).filter(Boolean);
-    const hasTitleOverlap = itTitles.some((t: string) => svTitles.has(t));
-    const svMaxPlays = Math.max(0, ...svSongsRaw.map((x: any) => parseInt(String(x?.play_count || '0'), 10) || 0));
-    if (!hasTitleOverlap && svMaxPlays < 2_000_000) {
+    if (!hasSvItOverlap && svMaxPlaysInitial < 2_000_000) {
       const itFirstComposer = decodeHtmlEntities(String(bestItAlb?.artistName || '')).split(/[,&]/)[0].trim();
       let refinedSvDet: any = null;
       if (itFirstComposer && itFirstComposer.length >= 3) {
@@ -3052,7 +3115,9 @@ async function fetchMovieSoundtrackTracks(
     });
   }
 
-  for (const item of itSongsRaw) {
+  const includeItunesTracks =
+    !svDet || !Array.isArray(svDet.list) || svDet.list.length === 0 || hasSvItOverlap || svMaxPlaysInitial < 2_000_000;
+  for (const item of includeItunesTracks ? itSongsRaw : []) {
     const title = decodeHtmlEntities(item.trackName).trim();
     const artist = dedupeArtistString(decodeHtmlEntities(item.artistName || ''));
     const album = decodeHtmlEntities(item.collectionName || bestItAlb?.collectionName || cleanMovie).trim();
@@ -3089,6 +3154,21 @@ async function fetchMovieSoundtrackTracks(
 
   if (tracks.length === 0) return null;
   tracks.sort((a, b) => (b.playCount || 0) - (a.playCount || 0));
+  // Promote the soundtrack's non-variant title track (e.g. Sanam Teri Kasam, Kabhi Khushi Kabhie Gham, Woh Lamhe Woh Baatein) to index 0
+  const titleTrackIdx = tracks.findIndex((t) => {
+    if (extractTrackVariantTag(t.title)) return false;
+    const tl = cleanTitleForLookup(t.title);
+    const tc = extractCoreSongTitle(t.title);
+    const isExact = Boolean((qLookup && tl === qLookup) || (qNorm && tc === qNorm));
+    const isPrefixTitle = Boolean(
+      qNorm && qNorm.split(' ').length >= 2 && (tc.startsWith(`${qNorm} `) || tl.startsWith(`${qLookup} `))
+    );
+    return (isExact || isPrefixTitle) && ((t.playCount || 0) >= 300_000 || tracks[0].playCount === undefined);
+  });
+  if (titleTrackIdx > 0) {
+    const [leadTitleTrack] = tracks.splice(titleTrackIdx, 1);
+    tracks.unshift(leadTitleTrack);
+  }
   return {
     movieTitle: decodeHtmlEntities(svDet?.title || bestItAlb?.collectionName || bestSvAlb?.title || cleanMovie),
     albumYear: String(svDet?.year || bestItAlb?.releaseDate || bestSvAlb?.year || '').slice(0, 4) || undefined,
@@ -3273,7 +3353,7 @@ function parseYtmArtistAndAlbumFromMeta(metaText: string, trackTitle = ''): { ar
     if (/^\d{1,2}:\d{2}(?::\d{2})?$/.test(p)) continue;
     if (/^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\s+\d+/i.test(p)) continue;
     if (/^(?:19|20)\d{2}$/.test(p)) continue;
-    if (/\bviews?\b/i.test(p)) {
+    if (/\b(?:views?|plays?|streams?)\b/i.test(p)) {
       views = Math.max(views, parseYouTubeViewCount(p));
       continue;
     }
@@ -3291,6 +3371,7 @@ function parseYtmArtistAndAlbumFromMeta(metaText: string, trackTitle = ''): { ar
   const cleanArtistSegs: string[] = [];
   for (const seg of rawArtistSegs) {
     if (/^(?:19|20)\d{2}$/.test(seg)) continue;
+    if (/^\d+(?:\.\d+)?\s*[kmb]?\s*(?:plays?|views?|streams?|listeners?)$/i.test(seg)) continue;
     if (/\s+[-–—]\s+/.test(seg) && titleNorm) {
       const [lhs, rhs] = seg.split(/\s+[-–—]\s+/).map((x) => x.trim());
       if (cleanTitleForLookup(rhs) === titleNorm || cleanTitleForLookup(lhs) === titleNorm) {
@@ -4347,7 +4428,10 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
       if (!existing.album && incoming.album) existing.album = incoming.album;
       if (!existing.releaseYear && incoming.releaseYear) existing.releaseYear = incoming.releaseYear;
       if (!existing.language && incoming.language) existing.language = incoming.language;
-      if (!existing.matchedLyricSnippet && incoming.matchedLyricSnippet) {
+      const existingIsExactPrimary =
+        !isLyricStyle &&
+        (areTitleEquivalent(existing.title, primarySearch) || areTitleEquivalent(existing.title, workingInput));
+      if (!existing.matchedLyricSnippet && incoming.matchedLyricSnippet && !existingIsExactPrimary) {
         existing.matchedLyricSnippet = incoming.matchedLyricSnippet;
       }
       if (incoming.lyricsMatched) existing.lyricsMatched = true;
@@ -4355,7 +4439,11 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
       if ((incoming.lyricRatio || 0) > existing.lyricRatio) existing.lyricRatio = incoming.lyricRatio || 0;
       if (incoming.ytSnippetMatched) existing.ytSnippetMatched = true;
       if (incoming.geminiGrounded) existing.geminiGrounded = true;
-      if (incoming.detectedFromMode === 'lyrics' || incoming.detectedFromMode === 'clue' || incoming.detectedFromMode === 'movie') {
+      if (
+        (incoming.detectedFromMode === 'lyrics' && !existingIsExactPrimary) ||
+        incoming.detectedFromMode === 'clue' ||
+        incoming.detectedFromMode === 'movie'
+      ) {
         existing.detectedFromMode = incoming.detectedFromMode;
       }
       const incomingAddsRemixCredit = /\b(?:dj|chetas|lofi|slowed|reverb|mashup|remix|bootleg)\b/i.test(cleanA);
@@ -4745,12 +4833,42 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
     }
 
     // Stage 1.5: Autocomplete Spell Correction + Clue + Compound-Word Expansion
-    const ytSugHint = extractBestYouTubeAutocompleteHint(primarySearch, ytSug.suggestions);
-    const expansionQuery =
-      ytSug.corrected && normalizeForComparison(ytSug.corrected) !== normalizeForComparison(primarySearch)
-        ? ytSug.corrected
-        : ytSugHint || (isClueStyle && clueKeywords && clueKeywords !== normalizeForComparison(primarySearch) ? clueKeywords : '');
-    detectedCleanQuery = ytSug.corrected || primarySearch;
+    const primaryNorm = normalizeForComparison(primarySearch);
+    const primaryLookup = cleanTitleForLookup(primarySearch);
+    const isShortOrNumericPrimary = primaryNorm.length <= 3 || /^\d+$/.test(primaryNorm);
+    const matchesPrimaryTitle = (candTitle?: string) => {
+      if (!candTitle || !primaryLookup) return false;
+      return (
+        areTitleEquivalent(candTitle, primarySearch) ||
+        cleanTitleForLookup(candTitle) === primaryLookup ||
+        extractCoreSongTitle(candTitle) === primaryNorm
+      );
+    };
+    const stage1HasExactPrimaryHit = Boolean(
+      primaryLookup &&
+        (ytmHits.some((y) => y.isOfficialSong && matchesPrimaryTitle(y.title)) ||
+          (Array.isArray(deezerRes?.data) &&
+            deezerRes.data.some(
+              (d: any) => matchesPrimaryTitle(d?.title) && normalizeEffectiveDeezerRank(d?.rank) >= 120_000
+            )) ||
+          (Array.isArray(saavnRaw) &&
+            saavnRaw.some(
+              (s: any) => matchesPrimaryTitle(s?.title) && (parseInt(s?.play_count || '0', 10) || 0) >= 80_000
+            )))
+    );
+    const rawYtCorrected =
+      ytSug.corrected && normalizeForComparison(ytSug.corrected) !== primaryNorm ? ytSug.corrected : null;
+    // Never overwrite a short/numeric exact title ("505" -> "50/50") or an already-verified Stage 1 exact catalog hit
+    const effectiveTypoCorrection =
+      rawYtCorrected && !isShortOrNumericPrimary && !stage1HasExactPrimaryHit ? rawYtCorrected : null;
+    const ytSugHint =
+      stage1HasExactPrimaryHit && !isClueStyle && !isLyricStyle
+        ? ''
+        : extractBestYouTubeAutocompleteHint(primarySearch, ytSug.suggestions);
+    const expansionQuery = effectiveTypoCorrection
+      ? effectiveTypoCorrection
+      : ytSugHint || (isClueStyle && clueKeywords && clueKeywords !== primaryNorm ? clueKeywords : '');
+    detectedCleanQuery = effectiveTypoCorrection || primarySearch;
 
     let correctedSaavn: any[] = [];
     let correctedDeezer: any[] = [];
@@ -4875,12 +4993,12 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
       }
     }
 
-    const qCleanTitleLookup = cleanTitleForLookup(ytSug.corrected || primarySearch);
-    const qClassicKeyLookup = canonicalClassicTitleKey(ytSug.corrected || primarySearch);
+    const qCleanTitleLookup = cleanTitleForLookup(effectiveTypoCorrection || primarySearch);
+    const qClassicKeyLookup = canonicalClassicTitleKey(effectiveTypoCorrection || primarySearch);
     const matchesCatalogTitle = (candTitle?: string) => {
       if (!candTitle) return false;
       return (
-        areTitleEquivalent(candTitle, ytSug.corrected || primarySearch) ||
+        areTitleEquivalent(candTitle, effectiveTypoCorrection || primarySearch) ||
         areTitleEquivalent(candTitle, primarySearch) ||
         (Boolean(qClassicKeyLookup) && canonicalClassicTitleKey(candTitle) === qClassicKeyLookup)
       );
@@ -4908,7 +5026,7 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
         album: ytm.album,
         ytSnippetMatched: snippetMatched,
         rawQuery: q,
-        cleanQuery: ytSug.corrected || primarySearch,
+        cleanQuery: effectiveTypoCorrection || primarySearch,
         ytmPos: ytm.rankIndex,
         ytmIsCard: ytm.isCard,
         ytmOfficialSong: ytm.isOfficialSong,
@@ -5212,7 +5330,7 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
               ? 'clue'
               : isLyricStyle && (seed.ytSnippetMatched || seed.geminiConfidence)
               ? 'lyrics'
-              : ytSug.corrected
+              : effectiveTypoCorrection
               ? 'typo'
               : 'catalog',
             score: score + consensusBonus,
@@ -5253,7 +5371,7 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
         album,
         releaseYear: relYear,
         rawQuery: q,
-        cleanQuery: ytSug.corrected || primarySearch,
+        cleanQuery: effectiveTypoCorrection || primarySearch,
         playCount: plays,
         hasRegistry: Boolean(findRegistryVideoId(title, artist)),
         exactTitleExistsElsewhere: hasExactCatalogHit,
@@ -5269,7 +5387,7 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
           language: item.language,
           releaseYear: relYear,
           lyricsMatched: false,
-          detectedFromMode: isClueStyle ? 'clue' : ytSug.corrected ? 'typo' : 'catalog',
+          detectedFromMode: isClueStyle ? 'clue' : effectiveTypoCorrection ? 'typo' : 'catalog',
           score: score + (plays >= 200_000 ? 120 : 0),
           playCount: plays,
           sourceTag: 'saavn',
@@ -5293,7 +5411,7 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
         album,
         releaseYear: item.releaseDate ? item.releaseDate.slice(0, 4) : undefined,
         rawQuery: q,
-        cleanQuery: ytSug.corrected || primarySearch,
+        cleanQuery: effectiveTypoCorrection || primarySearch,
         itunesPos: Math.min(idx, 7),
         hasRegistry: Boolean(findRegistryVideoId(title, artist)),
         exactTitleExistsElsewhere: hasExactCatalogHit,
@@ -5308,7 +5426,7 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
           genre: item.primaryGenreName || 'Pop',
           releaseYear: item.releaseDate ? item.releaseDate.slice(0, 4) : undefined,
           lyricsMatched: false,
-          detectedFromMode: isClueStyle ? 'clue' : ytSug.corrected ? 'typo' : 'catalog',
+          detectedFromMode: isClueStyle ? 'clue' : effectiveTypoCorrection ? 'typo' : 'catalog',
           score,
           sourceTag: 'itunes',
         });
@@ -5329,7 +5447,7 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
         artist,
         album,
         rawQuery: q,
-        cleanQuery: ytSug.corrected || primarySearch,
+        cleanQuery: effectiveTypoCorrection || primarySearch,
         deezerRank: dzRank,
         hasRegistry: Boolean(findRegistryVideoId(title, artist)),
         exactTitleExistsElsewhere: hasExactCatalogHit,
@@ -5343,7 +5461,7 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
           album,
           genre: 'Original Master',
           lyricsMatched: false,
-          detectedFromMode: ytSug.corrected ? 'typo' : 'catalog',
+          detectedFromMode: effectiveTypoCorrection ? 'typo' : 'catalog',
           score,
           deezerRank: dzRank,
           sourceTag: 'deezer',
@@ -5360,7 +5478,7 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
         artist: artistClean,
         album: mb.album || '',
         rawQuery: q,
-        cleanQuery: ytSug.corrected || primarySearch,
+        cleanQuery: effectiveTypoCorrection || primarySearch,
         hasRegistry: Boolean(findRegistryVideoId(mb.title, artistClean)),
         exactTitleExistsElsewhere: hasExactCatalogHit,
         unrequestedFeatVariant: hasUnrequestedFeatVariant(mb.title, q),
@@ -5453,6 +5571,25 @@ async function resolveMusicQueryIntelligently(query: string): Promise<AiDetected
         cand.score -= 2200;
       } else if ((cPlays >= 1_000_000 || cRank >= 650_000 || cIsClassicAuthentic) && !extractTrackVariantTag(cand.title)) {
         cand.score += 1200;
+      }
+    }
+    // Also stop an obscure short-title track (e.g. "Woh Lamhe" 83K, "Kahani Suno" 52K) from beating an iconic prefix-extended original ("Woh Lamhe Woh Baatein" 49M, "Kahani Suno 2.0")
+    if (cLookup && cLookup.split(' ').length >= 2 && !cIsCanon && cPlays < 150_000 && cRank < 200_000) {
+      const megaPrefixSibling = candidateList.find((other) => {
+        if (other === cand || extractTrackVariantTag(other.title)) return false;
+        const oLookup = cleanTitleForLookup(other.title);
+        if (!oLookup || !oLookup.startsWith(`${cLookup} `)) return false;
+        const oPlays = other.playCount || 0;
+        const oRank = normalizeEffectiveDeezerRank(other.deezerRank);
+        return (
+          oPlays >= 5_000_000 ||
+          oRank >= 700_000 ||
+          (cPlays < 100_000 && cRank < 80_000 && oRank >= 240_000)
+        );
+      });
+      if (megaPrefixSibling) {
+        cand.score -= 1600;
+        megaPrefixSibling.score += 900;
       }
     }
   }

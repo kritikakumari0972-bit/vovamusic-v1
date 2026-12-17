@@ -576,15 +576,32 @@ export class SearchOrchestrator {
       }
 
       // Automatic fallback AI detection when catalog search returns no results or only obscure low-play single-source matches
+      const qCoreNorm = MatchingEngine.extractCoreTitle(trimmed);
+      const isDirectExactTrack = (tr: Track) => {
+        const tCore = MatchingEngine.extractCoreTitle(tr.title);
+        if (!qCoreNorm || !tCore) return false;
+        if (
+          tCore === qCoreNorm ||
+          (MatchingEngine.phraseTokenCoverage(qCoreNorm, tCore) >= 0.85 &&
+            MatchingEngine.phraseTokenCoverage(tCore, qCoreNorm) >= 0.72)
+        ) {
+          return true;
+        }
+        const comb = `${tCore} ${MatchingEngine.normalize(tr.artist)}`;
+        return (
+          wordCount >= 2 &&
+          MatchingEngine.phraseTokenCoverage(tCore, qCoreNorm) >= 0.8 &&
+          MatchingEngine.phraseTokenCoverage(qCoreNorm, comb) >= 0.85
+        );
+      };
       const hasStrongCatalogHit = rawTracks.slice(0, 5).some((tr) => {
-        const comb = `${MatchingEngine.extractCoreTitle(tr.title)} ${MatchingEngine.normalize(tr.artist)}`;
         const effRank = normalizeEffectiveDeezerRank(tr.rank);
         const sourcesCount = new Set((tr.availableSources || []).map((s) => s.provider)).size;
         const hasPop =
-          (tr.playCount || 0) >= 100000 ||
-          effRank >= 350000 ||
-          (sourcesCount >= 2 && (effRank >= 120000 || (tr.playCount || 0) >= 20000));
-        return hasPop && MatchingEngine.phraseTokenCoverage(trimmed, comb) >= 0.7;
+          (tr.playCount || 0) >= 30_000 ||
+          effRank >= 120_000 ||
+          (sourcesCount >= 2 && (effRank >= 80_000 || (tr.playCount || 0) >= 15_000));
+        return hasPop && isDirectExactTrack(tr);
       });
       if (
         !options?.skipAiDetect &&
@@ -597,10 +614,18 @@ export class SearchOrchestrator {
         aiResult = await this.detectWithAi(trimmed, signal);
       }
 
+      const aiConflictsWithDirectCatalog = Boolean(
+        hasStrongCatalogHit &&
+          !looksLikeExplicitClue &&
+          wordCount <= 6 &&
+          aiResult?.verifiedTrack &&
+          !isDirectExactTrack(aiResult.verifiedTrack)
+      );
       const aiHasValidMatch = Boolean(
         aiResult?.success &&
           aiResult?.verifiedTrack &&
-          (aiResult?.aiDetection?.confidencePercent || 0) >= 75
+          (aiResult?.aiDetection?.confidencePercent || 0) >= 75 &&
+          !aiConflictsWithDirectCatalog
       );
       const aiArtistNames: string[] = [];
       if (aiHasValidMatch && aiResult) {
@@ -669,7 +694,7 @@ export class SearchOrchestrator {
         const detMode = aiResult.aiDetection?.detectedFromMode;
         const mustPinDetectedTop =
           detMode === 'url' ||
-          detMode === 'typo' ||
+          (detMode === 'typo' && !hasStrongCatalogHit) ||
           isExplicitCrossoverOrEditQuery(trimmed) ||
           ((detMode === 'lyrics' || detMode === 'clue') && (!hasStrongCatalogHit || looksLikeExplicitClue));
         const vIdx = finalTracks.findIndex(

@@ -18,7 +18,6 @@ import {
   Layers,
   Check,
   ThumbsDown,
-  Radio,
 } from 'lucide-react';
 import { usePlayer } from '../../services/player/playerContext';
 import { AutoPlayMode, getPrimaryArtistLabel } from '../../services/player/userInterestEngine';
@@ -66,7 +65,6 @@ export const QueueDrawer: React.FC = () => {
     toggleShuffle,
     currentTrack,
     isPlaying,
-    userInterestCluster,
     userInterestUpcoming,
     autoPlayEnabled,
     setAutoPlayEnabled,
@@ -428,11 +426,11 @@ export const QueueDrawer: React.FC = () => {
               </div>
 
               {upcomingQueueEntries.length === 0 ? (
-                <div className="text-center py-5 px-4 rounded-2xl bg-white/[0.02] border border-white/5 text-neutral-400 text-xs">
-                  {currentTrack
-                    ? 'No manual queue tracks after this song. Personalized auto-play picks will continue automatically below.'
-                    : 'Your playback queue is empty. Play any song or pick a suggestion below.'}
-                </div>
+                currentTrack && autoPlayEnabled && userInterestUpcoming.length > 0 ? null : (
+                  <div className="text-center py-4 px-4 rounded-2xl bg-white/[0.02] border border-white/5 text-neutral-400 text-xs">
+                    Queue is empty
+                  </div>
+                )
               ) : (
                 upcomingQueueEntries.map(({ track, actualIndex }, displayIdx) => {
                   const isFav = favoriteIds.has(track.id);
@@ -610,11 +608,7 @@ export const QueueDrawer: React.FC = () => {
                 ))}
               </div>
 
-              {userInterestCluster && (
-                <p className="text-[11px] text-neutral-400 px-1 truncate">
-                  {userInterestCluster}
-                </p>
-              )}
+
 
               {dismissNotice && (
                 <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/[0.05] border border-white/10 text-[11px] text-neutral-200">
@@ -652,23 +646,21 @@ export const QueueDrawer: React.FC = () => {
 
               {!autoPlayEnabled ? (
                 <p className="text-xs text-neutral-400 px-2 py-3 rounded-xl bg-white/[0.02] border border-white/5 text-center">
-                  Auto-play is paused. Turn it on to keep similar songs playing.
+                  Auto-play is off
                 </p>
               ) : userInterestUpcoming.length === 0 ? (
-                <div className="text-center py-5 px-4 rounded-2xl bg-white/[0.02] border border-white/5 space-y-2.5">
+                <div className="text-center py-4 px-4 rounded-2xl bg-white/[0.02] border border-white/5 space-y-2.5">
                   <p className="text-xs text-neutral-400">
-                    {isLoadingInterest
-                      ? 'Building recommendations for your taste...'
-                      : 'Start a personalized mix that adapts to what you play.'}
+                    {isLoadingInterest ? 'Loading...' : 'No upcoming tracks'}
                   </p>
                   {!isLoadingInterest && (
                     <button
                       type="button"
                       onClick={() => void startInterestRadio()}
-                      className="nm-btn-cta inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] text-xs font-bold cursor-pointer"
+                      className="nm-btn-cta inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] text-xs font-bold cursor-pointer"
                     >
-                      <Radio className="w-3.5 h-3.5" />
-                      <span>Start Interest Radio</span>
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>Play</span>
                     </button>
                   )}
                 </div>
@@ -708,11 +700,6 @@ export const QueueDrawer: React.FC = () => {
                               {track.title}
                             </h5>
                             <p className="text-[11px] text-neutral-400 truncate">{track.artist}</p>
-                            {track.recommendationReason && (
-                              <p className="text-[10px] text-violet-300/80 truncate mt-0.5">
-                                {track.recommendationReason}
-                              </p>
-                            )}
                           </div>
                         </button>
 

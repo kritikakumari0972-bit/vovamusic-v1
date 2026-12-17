@@ -73,12 +73,40 @@ describe('searchIntelligence', () => {
     expect(stripConversationalMusicNoise('bro please find konsa gaana hai channa mereya')).toBe(
       'channa mereya'
     );
+    expect(stripConversationalMusicNoise('please find the song kesariya')).toBe('kesariya');
+    expect(stripConversationalMusicNoise('hey bro play the song tum hi ho')).toBe('tum hi ho');
     expect(stripConversationalMusicNoise('what song goes like could you find a way')).toBe(
       'could you find a way'
     );
     expect(stripConversationalMusicNoise('could you find a way to let me down slowly')).toBe(
       'could you find a way to let me down slowly'
     );
+    for (const exactTitle of [
+      'Play Date',
+      'Play With Fire',
+      'Play Hard',
+      'Hey Ya',
+      'Hey Brother',
+      'Hey Jude',
+      'Please Please Please',
+      'Please Forgive Me',
+      'Please Dont Go',
+      'From The Start',
+      'For A Reason',
+      'Of All Time',
+      'About Damn Time',
+      'Song 2',
+      'Listen To Your Heart',
+      'Tell Me Why',
+      'Find Your Love',
+      'Search & Rescue',
+      'Batao Yaad Hai',
+      'Bhai Mere Bhai',
+      'Yaar Tera Superstar',
+      'Name Of Love',
+    ]) {
+      expect(stripConversationalMusicNoise(exactTitle)).toBe(exactTitle);
+    }
     expect(expandCompoundMusicTokens('tumhiho')).toContain('tum hi ho');
     expect(expandCompoundMusicTokens('blindinglights')).toContain('blinding lights');
     expect(expandCompoundMusicTokens('kesariya')).toEqual([]);

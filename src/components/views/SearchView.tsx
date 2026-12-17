@@ -13,15 +13,12 @@ import {
   Play,
   CheckCircle2,
   ArrowRight,
-  Radio,
-  Plus,
   Clock,
   X
 } from 'lucide-react';
 import { Track, Artist, Album, SearchIntent } from '../../types/music';
-import { SearchEngine, type AiDetectionResult } from '../../services/api/searchEngine';
+import { SearchEngine } from '../../services/api/searchEngine';
 import { MatchingEngine } from '../../services/api/matchingEngine';
-import { buildMatchReasonLabel } from '../../services/ai/searchIntelligence';
 import {
   loadRecentSearches,
   saveRecentSearch,
@@ -64,20 +61,18 @@ export const SearchView: React.FC<SearchViewProps> = ({
   onOpenAlbum,
   onQueryChange
 }) => {
-  const { playTrack, addToQueue, startInterestRadio } = usePlayer();
+  const { playTrack } = usePlayer();
   const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState<Track[]>([]);
   const [artists, setArtists] = useState<Artist[]>([]);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [detectedIntent, setDetectedIntent] = useState<SearchIntent | null>(null);
-  const [aiMatch, setAiMatch] = useState<AiDetectionResult | null>(null);
   const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
   const [loading, setLoading] = useState(false);
   const [, setLoadingMode] = useState<'standard' | 'ai'>('standard');
   const [activeTab, setActiveTab] = useState<'all' | 'songs' | 'artists' | 'albums'>('all');
   const [selectedTrackForPlaylist, setSelectedTrackForPlaylist] = useState<Track | null>(null);
   const [searched, setSearched] = useState(false);
-  const [matchedLyricSnippet, setMatchedLyricSnippet] = useState<string | null>(null);
 
   // Suggested popular searches & natural category queries
   const suggestedQueries = [
@@ -121,17 +116,12 @@ export const SearchView: React.FC<SearchViewProps> = ({
     setLoading(true);
     setLoadingMode('standard');
     setSearched(true);
-    setAiMatch(null);
-    setMatchedLyricSnippet(null);
     setActiveTab('all');
     if (onAiSearchingChange) onAiSearchingChange(false);
 
     try {
       const data = await SearchEngine.searchComprehensive(q, controller.signal);
       setDetectedIntent(data.intent);
-      const validAi = data.aiResult?.success && data.aiResult?.verifiedTrack ? data.aiResult : null;
-      setAiMatch(validAi);
-      setMatchedLyricSnippet(validAi?.aiDetection?.matchedLyricSnippet || null);
       setArtists(data.artists);
       const primaryArtLow = (data.intent?.detectedPrimaryArtist?.name || data.artists?.[0]?.name || '').trim().toLowerCase();
       setAlbums(
@@ -209,20 +199,22 @@ export const SearchView: React.FC<SearchViewProps> = ({
     setLoading(true);
     setLoadingMode('ai');
     setSearched(true);
-    setAiMatch(null);
-    setMatchedLyricSnippet(null);
     setActiveTab('all');
     if (onAiSearchingChange) onAiSearchingChange(true);
 
     const preIntent = SearchEngine.parseIntent(q);
     const wordCount = q.split(/\s+/).filter(Boolean).length;
+    const hasExplicitNonTitleCue =
+      /https?:\/\//i.test(q) ||
+      /[\u0900-\u097F]/.test(q) ||
+      /\s+x\s+/i.test(q) ||
+      /^(?:lyrics?:|what\s+song|which\s+song|who\s+sings|who\s+sang|find\s+(?:the\s+|this\s+|that\s+|a\s+|me\s+)?song|play\s+(?:the\s+|this\s+|that\s+)?song|song\s+(?:where|that|which)|konsa\s+gaana|kaun\s*sa\s+gaana)/i.test(q) ||
+      /\b(?:movie\s*songs?|film\s*songs?|soundtrack|ost|full\s*album|lyrics?:?|goes\s+like|whistl\w*|humm(?:ing|ed)?|saree|scene|entry\s+song|season\s+\d|episode\s+\d)\b/i.test(q);
     const isUrlOrClueOrLyric =
       !preIntent.isCategorySearch &&
-      (/https?:\/\//i.test(q) ||
-        /[\u0900-\u097F]/.test(q) ||
-        wordCount >= 3 ||
-        /^(?:lyrics?:|what song|who sings|find song|song where|song that)/i.test(q) ||
-        /\b(?:season|movie|film|series|show|theme|soundtrack|lyrics?|goes\s+like|whistling|humming|saree|rain|scene|entry)\b/i.test(q));
+      (hasExplicitNonTitleCue ||
+        wordCount >= 5 ||
+        /\b(?:movie|film|series|show|theme|rain)\b/i.test(q));
 
     try {
       const [aiSettled, catalogSettled] = await Promise.allSettled([
@@ -238,15 +230,43 @@ export const SearchView: React.FC<SearchViewProps> = ({
       let catalogData = catalogSettled.status === 'fulfilled' ? catalogSettled.value : null;
 
       const isCat = Boolean(preIntent.isCategorySearch || catalogData?.intent?.isCategorySearch);
+      // Never let AI detection hijack a strong exact song-title (or title+artist) match already returned by catalog search
+      const qCoreNorm = MatchingEngine.extractCoreTitle(q);
+      const isTrackExactForQuery = (t: Track) => {
+        const tCore = MatchingEngine.extractCoreTitle(t.title);
+        if (!qCoreNorm || !tCore) return false;
+        if (
+          tCore === qCoreNorm ||
+          (MatchingEngine.phraseTokenCoverage(qCoreNorm, tCore) >= 0.85 &&
+            MatchingEngine.phraseTokenCoverage(tCore, qCoreNorm) >= 0.72)
+        ) {
+          return true;
+        }
+        const comb = `${tCore} ${MatchingEngine.normalize(t.artist)}`;
+        return (
+          wordCount >= 2 &&
+          MatchingEngine.phraseTokenCoverage(tCore, qCoreNorm) >= 0.8 &&
+          MatchingEngine.phraseTokenCoverage(qCoreNorm, comb) >= 0.85
+        );
+      };
+      const isTrackAuthoritative = (t: Track) => {
+        const rawRank = Number(t.rank || 0);
+        const effRank = rawRank === 100000 ? 0 : rawRank;
+        const srcCount = new Set((t.availableSources || []).map((s) => s.provider)).size;
+        return (t.playCount || 0) >= 30_000 || effRank >= 120_000 || srcCount >= 2;
+      };
+      const strongDirectCatalogTrack =
+        !isCat && !hasExplicitNonTitleCue && wordCount <= 6
+          ? (catalogData?.tracks || []).slice(0, 3).find((t) => isTrackExactForQuery(t) && isTrackAuthoritative(t))
+          : undefined;
+      const aiDiffersFromDirectQuery = Boolean(
+        strongDirectCatalogTrack && aiRes?.verifiedTrack && !isTrackExactForQuery(aiRes.verifiedTrack)
+      );
       const aiHasValidMatch = Boolean(
         aiRes?.success &&
           aiRes?.verifiedTrack &&
-          (aiRes?.aiDetection?.confidencePercent || 0) >= 75
-      );
-      setMatchedLyricSnippet(
-        aiHasValidMatch && aiRes?.aiDetection?.matchedLyricSnippet
-          ? String(aiRes.aiDetection.matchedLyricSnippet)
-          : null
+          (aiRes?.aiDetection?.confidencePercent || 0) >= 75 &&
+          !aiDiffersFromDirectQuery
       );
       const aiDetMode = aiHasValidMatch ? aiRes?.aiDetection?.detectedFromMode : undefined;
       const primaryCatArtist = catalogData?.intent?.detectedPrimaryArtist?.name || '';
@@ -271,7 +291,6 @@ export const SearchView: React.FC<SearchViewProps> = ({
           catalogData?.intent?.isArtistQuery &&
           queryMatchesPrimaryArtist
       );
-      setAiMatch(aiHasValidMatch && !isCat && !isDirectArtistSearch ? aiRes : null);
       const detectedTitle =
         !isCat && !isDirectArtistSearch && aiHasValidMatch ? aiRes?.aiDetection?.canonicalTitle?.trim() || '' : '';
       const detectedArtist =
@@ -352,7 +371,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
         (t.availableSources?.length || 0) >= 2;
       const cleanedNonSpam = dedupedTracks.filter(
         (t) =>
-          (aiRes?.verifiedTrack && (t.id === aiRes.verifiedTrack.id || MatchingEngine.isSameRecording(t, aiRes.verifiedTrack, canonicalKeywords || q))) ||
+          (aiHasValidMatch && aiRes?.verifiedTrack && (t.id === aiRes.verifiedTrack.id || MatchingEngine.isSameRecording(t, aiRes.verifiedTrack, canonicalKeywords || q))) ||
           isStrongOriginalOrCatalog(t)
       );
       const orderedPool = cleanedNonSpam.length >= 2 ? cleanedNonSpam : dedupedTracks;
@@ -543,8 +562,6 @@ export const SearchView: React.FC<SearchViewProps> = ({
       setArtists([]);
       setAlbums([]);
       setDetectedIntent(null);
-      setAiMatch(null);
-      setMatchedLyricSnippet(null);
       setRecentSearches(loadRecentSearches());
       return;
     }
@@ -556,21 +573,6 @@ export const SearchView: React.FC<SearchViewProps> = ({
     if (onQueryChange) onQueryChange(q);
     handleAiSearch(q);
   };
-
-  const cluePrompts = [
-    'tu safar mera hai tu hi meri manzil',
-    'yellow saree rain song',
-    'could you find a way to let me down slowly',
-  ];
-
-  const matchLabel = aiMatch?.aiDetection
-    ? aiMatch.aiDetection.matchReason ||
-      buildMatchReasonLabel(aiMatch.aiDetection.detectedFromMode, aiMatch.aiDetection.sourceName)
-    : 'Top Result';
-  const matchConfidence =
-    aiMatch?.aiDetection && typeof aiMatch.aiDetection.confidencePercent === 'number'
-      ? Math.round(aiMatch.aiDetection.confidencePercent)
-      : null;
 
   return (
     <div className="space-y-6 pb-28 md:pb-24 max-w-6xl mx-auto">
@@ -650,29 +652,10 @@ export const SearchView: React.FC<SearchViewProps> = ({
             </div>
           </div>
 
-          <div className="space-y-2.5">
-            <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-neutral-400">
-              <Search className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Try a Lyric or Clue</span>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {cluePrompts.map((prompt) => (
-                <button
-                  key={prompt}
-                  type="button"
-                  onClick={() => selectQuery(prompt)}
-                  className="nm-btn-glass px-3.5 py-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/10 hover:border-emerald-500/35 text-xs text-neutral-300 hover:text-white transition cursor-pointer text-left"
-                >
-                  &ldquo;{prompt}&rdquo;
-                </button>
-              ))}
-            </div>
-          </div>
-
           <div className="pt-1 space-y-2.5">
             <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-neutral-400">
               <Flame className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Explore Categories & Moods</span>
+              <span>Categories</span>
             </div>
             <div className="flex flex-wrap gap-2">
               {categoryFilters.map((cat) => (
@@ -700,7 +683,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                 activeTab === 'all' ? 'nm-keep-white nm-btn-accent bg-violet-600 text-white shadow-md' : 'nm-btn-glass text-neutral-300 hover:text-white bg-white/5 border border-white/10'
               }`}
             >
-              All Results
+              All
             </button>
             <button
               onClick={() => setActiveTab('songs')}
@@ -744,32 +727,23 @@ export const SearchView: React.FC<SearchViewProps> = ({
         />
       )}
 
-      {/* Query Resolution & Matched Lyric Caption */}
+      {/* Query Resolution Caption */}
       {!loading &&
         searched &&
-        ((detectedIntent?.correctedQuery && detectedIntent.correctedQuery.toLowerCase() !== query.toLowerCase()) ||
-          (matchedLyricSnippet && results.length === 0)) && (
-          <div className="flex flex-col gap-1.5 px-4 py-2.5 rounded-xl bg-white/[0.03] border border-white/10 text-xs sm:text-sm text-neutral-300">
-            {detectedIntent?.correctedQuery && detectedIntent.correctedQuery.toLowerCase() !== query.toLowerCase() && (
-              <div className="flex items-center gap-2.5">
-                <Search className="w-4 h-4 text-neutral-400 shrink-0" />
-                <span>
-                  Showing results for{' '}
-                  <button
-                    type="button"
-                    onClick={() => selectQuery(detectedIntent.correctedQuery!.replace(/\s+—\s+/g, ' '))}
-                    className="font-semibold text-white hover:underline cursor-pointer"
-                  >
-                    {detectedIntent.correctedQuery}
-                  </button>
-                </span>
-              </div>
-            )}
-            {matchedLyricSnippet && results.length === 0 && (
-              <div className="text-[11px] sm:text-xs text-cyan-200 italic pl-6">
-                Matched lyric: &ldquo;{matchedLyricSnippet}&rdquo;
-              </div>
-            )}
+        detectedIntent?.correctedQuery &&
+        detectedIntent.correctedQuery.toLowerCase() !== query.toLowerCase() && (
+          <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-white/[0.03] border border-white/10 text-xs sm:text-sm text-neutral-300">
+            <Search className="w-4 h-4 text-neutral-400 shrink-0" />
+            <span>
+              Showing results for{' '}
+              <button
+                type="button"
+                onClick={() => selectQuery(detectedIntent.correctedQuery!.replace(/\s+—\s+/g, ' '))}
+                className="font-semibold text-white hover:underline cursor-pointer"
+              >
+                {detectedIntent.correctedQuery}
+              </button>
+            </span>
           </div>
         )}
 
@@ -819,17 +793,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                         </div>
                       </button>
 
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
-                          <span className="font-bold uppercase tracking-wider text-violet-300">
-                            {matchLabel}
-                          </span>
-                          {matchConfidence !== null && (
-                            <span className="text-neutral-400 tabular-nums">
-                              · {matchConfidence}% match
-                            </span>
-                          )}
-                        </div>
+                      <div className="min-w-0 flex-1 space-y-1">
                         <button
                           type="button"
                           onClick={() =>
@@ -857,11 +821,6 @@ export const SearchView: React.FC<SearchViewProps> = ({
                           </button>
                           {results[0].album ? ` · ${results[0].album}` : ''}
                         </p>
-                        {matchedLyricSnippet && (
-                          <p className="text-[11px] sm:text-xs text-cyan-200/90 italic line-clamp-2 pt-0.5">
-                            &ldquo;{matchedLyricSnippet}&rdquo;
-                          </p>
-                        )}
                       </div>
                     </div>
 
@@ -875,77 +834,13 @@ export const SearchView: React.FC<SearchViewProps> = ({
                             detectedIntent?.isCategorySearch ? 'default' : 'search'
                           )
                         }
-                        className="nm-btn-cta flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] font-bold text-xs shadow-lg transition hover:scale-[1.02] cursor-pointer"
+                        className="nm-btn-cta flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] font-bold text-xs shadow-lg transition hover:scale-[1.02] cursor-pointer"
                       >
                         <Play className="w-3.5 h-3.5 fill-current" />
                         <span>Play</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => void startInterestRadio(results[0])}
-                        className="nm-btn-glass flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-xs font-semibold text-white transition cursor-pointer whitespace-nowrap"
-                      >
-                        <Radio className="w-3.5 h-3.5 text-violet-300" />
-                        <span>Start Radio</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => addToQueue(results[0])}
-                        className="nm-btn-glass flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-neutral-200 hover:text-white transition cursor-pointer whitespace-nowrap"
-                        aria-label={`Add ${results[0].title} to queue`}
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span className="hidden md:inline">Add to Queue</span>
-                      </button>
                     </div>
                   </div>
-
-                  {aiMatch?.alternativeMatches && aiMatch.alternativeMatches.length > 0 ? (
-                    <div className="flex flex-wrap items-center gap-2 px-1 text-xs">
-                      <span className="text-neutral-400">Or did you mean:</span>
-                      {aiMatch.alternativeMatches.slice(0, 3).map((alt, idx) => {
-                        const primaryAltArtist = (alt.artist || '').split(',')[0].trim();
-                        return (
-                          <button
-                            key={`${alt.id}-${idx}`}
-                            type="button"
-                            onClick={() =>
-                              selectQuery(primaryAltArtist ? `${alt.title} ${primaryAltArtist}` : alt.title)
-                            }
-                            className="px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] border border-white/10 text-neutral-200 hover:text-white transition cursor-pointer truncate max-w-[240px]"
-                          >
-                            {alt.title}
-                            {primaryAltArtist ? ` — ${primaryAltArtist}` : ''}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : aiMatch?.aiDetection?.alternativeQueries && aiMatch.aiDetection.alternativeQueries.length > 0 ? (() => {
-                    const cleanAlts = aiMatch.aiDetection.alternativeQueries
-                      .filter(
-                        (altQ) =>
-                          !/\b(?:superhit\s+music|t-?series|sony\s+music|zee\s+music|yrf\s+music|tips\s+official|saregama|jukebox|full\s+song|whatsapp\s+status|karaoke|ringtone|mp3|vevo|official\s+channel)\b/i.test(
-                            altQ
-                          )
-                      )
-                      .slice(0, 3);
-                    if (cleanAlts.length === 0) return null;
-                    return (
-                      <div className="flex flex-wrap items-center gap-2 px-1 text-xs">
-                        <span className="text-neutral-400">Or did you mean:</span>
-                        {cleanAlts.map((altQ, idx) => (
-                          <button
-                            key={`${altQ}-${idx}`}
-                            type="button"
-                            onClick={() => selectQuery(altQ.replace(/\s*[—–]\s*/g, ' ').trim())}
-                            className="px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] border border-white/10 text-neutral-200 hover:text-white transition cursor-pointer truncate max-w-[260px]"
-                          >
-                            {altQ}
-                          </button>
-                        ))}
-                      </div>
-                    );
-                  })() : null}
                 </div>
               )}
 
@@ -954,7 +849,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                   <AlertCircle className="w-8 h-8 text-neutral-500 mx-auto" />
                   <h4 className="font-bold text-white text-sm">No Songs Found</h4>
                   <p className="text-xs text-neutral-400">
-                    Try a lyric line, artist name, movie clue, or paste a Spotify or YouTube link.
+                    Try a different title, artist, or lyric.
                   </p>
                   {detectedIntent?.suggestions && detectedIntent.suggestions.length > 0 && (
                     <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
@@ -971,20 +866,20 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     </div>
                   )}
                 </div>
-              ) : (
+              ) : results.length > 1 ? (
                 <div className="space-y-1">
-                  {(results.length > 1 ? results.slice(1) : results).map((track, idx) => (
+                  {results.slice(1).map((track, idx) => (
                     <TrackRow
                       key={`${track.id}-${idx}`}
                       track={track}
-                      index={results.length > 1 ? idx + 1 : idx}
+                      index={idx + 1}
                       onPlayQueue={detectedIntent?.isCategorySearch ? results : [track]}
                       onOpenAddToPlaylist={(t) => setSelectedTrackForPlaylist(t)}
                       onOpenArtist={onOpenArtist}
                     />
                   ))}
                 </div>
-              )}
+              ) : null}
             </section>
           )}
 
@@ -1121,9 +1016,6 @@ export const SearchView: React.FC<SearchViewProps> = ({
                   <Users className="w-4 h-4 text-violet-400" />
                   <span>Artists</span>
                 </h3>
-                <span className="text-xs text-neutral-400 tabular-nums">
-                  {artists.length} {artists.length === 1 ? 'artist' : 'artists'} found
-                </span>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">

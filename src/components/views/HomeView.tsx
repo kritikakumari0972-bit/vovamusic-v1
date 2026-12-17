@@ -816,17 +816,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
           <div className="min-w-0">
             <h2 className="text-xs sm:text-sm font-bold text-white truncate">For You Radio</h2>
-            <p className="text-[11px] text-neutral-400 truncate">
-              {tasteSummary.topArtists.length > 0
-                ? `${tasteSummary.topArtists.join(', ')} · ${
-                    autoPlayMode === 'familiar'
-                      ? 'Familiar'
-                      : autoPlayMode === 'discover'
-                      ? 'Discover'
-                      : 'Balanced'
-                  }`
-                : 'Adapts to what you play & skip'}
-            </p>
+            {tasteSummary.topArtists.length > 0 && (
+              <p className="text-[11px] text-neutral-400 truncate">
+                {`${tasteSummary.topArtists.join(', ')} · ${
+                  autoPlayMode === 'familiar'
+                    ? 'Familiar'
+                    : autoPlayMode === 'discover'
+                    ? 'Discover'
+                    : 'Balanced'
+                }`}
+              </p>
+            )}
           </div>
         </div>
         <button
@@ -840,7 +840,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           ) : (
             <Play className="w-3.5 h-3.5 fill-current" />
           )}
-          <span>Play Radio</span>
+          <span>Play</span>
         </button>
       </div>
 

@@ -1900,6 +1900,7 @@ export async function handleApkStandaloneApi(
         [
           semanticMatch ? `${semanticMatch.title} ${semanticMatch.artist}` : '',
           canonicalHint,
+          !parsedUrl && workingQuery.split(/\s+/).filter(Boolean).length <= 6 ? workingQuery : '',
           cleanedNl,
           ...analyzed.spacedVariants,
           ...generateSpacedQueryVariants(cleanedNl),
@@ -1910,7 +1911,7 @@ export async function handleApkStandaloneApi(
     // 3. Multi-source catalog + LRCLIB search in parallel
     const wordCount = workingQuery.split(/\s+/).filter(Boolean).length;
     const shouldCheckLyrics =
-      wordCount >= 3 ||
+      wordCount >= 4 ||
       /\b(lyrics?|line|goes\s+like|sung\s+by|humming)\b/i.test(workingQuery);
 
     const [catalogBatches, lrcSettled] = await Promise.all([
