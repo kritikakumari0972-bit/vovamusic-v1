@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { ExternalLink, Play, Pause, Loader2, AlertCircle } from 'lucide-react';
 import { ExternalVideoController } from '../../services/player/playerContext';
 import { openExternalLink } from '../../utils/nativeSaveFile';
+import { isValidYouTubeVideoId } from '../../utils/officialVideoMatcher';
 
 interface RealYouTubeVideoPlayerProps {
   trackId: string;
@@ -30,12 +31,14 @@ declare global {
         element: HTMLElement | string,
         options: {
           videoId: string;
+          host?: string;
           width?: string | number;
           height?: string | number;
           playerVars?: Record<string, string | number>;
           events?: {
             onReady?: (event: { target: YTPlayerInstance }) => void;
             onStateChange?: (event: { data: number; target: YTPlayerInstance }) => void;
+            onApiChange?: (event: { target: YTPlayerInstance }) => void;
             onError?: (event: { data: number }) => void;
           };
         }
@@ -64,7 +67,25 @@ interface YTPlayerInstance {
   getCurrentTime: () => number;
   getDuration: () => number;
   getPlayerState: () => number;
+  unloadModule?: (moduleName: string) => void;
+  setOption?: (moduleName: string, option: string, value: unknown) => void;
   destroy: () => void;
+}
+
+function disableYouTubeCaptions(yt: YTPlayerInstance | null | undefined) {
+  if (!yt) return;
+  try {
+    yt.setOption?.('captions', 'track', {});
+  } catch {}
+  try {
+    yt.setOption?.('cc', 'track', {});
+  } catch {}
+  try {
+    yt.unloadModule?.('captions');
+  } catch {}
+  try {
+    yt.unloadModule?.('cc');
+  } catch {}
 }
 
 let ytApiPromise: Promise<void> | null = null;
@@ -211,6 +232,14 @@ export const RealYouTubeVideoPlayer: React.FC<RealYouTubeVideoPlayerProps> = ({
     setIsReady(false);
     setEmbedErrorCode(null);
 
+    const safeVideoId = isValidYouTubeVideoId(videoId) ? videoId.trim() : '';
+    if (!safeVideoId) {
+      setEmbedErrorCode(2);
+      callbacksRef.current.onStateBufferingChange(false);
+      callbacksRef.current.onRegisterController(null);
+      return;
+    }
+
     // Pause background MP3 stream immediately so only the official YouTube music video audio plays
     callbacksRef.current.onSuspendAudio(true, undefined, trackId);
 
@@ -218,23 +247,25 @@ export const RealYouTubeVideoPlayer: React.FC<RealYouTubeVideoPlayerProps> = ({
       .then(() => {
         if (cancelled || !containerRef.current || !window.YT?.Player) return;
 
-        containerRef.current.innerHTML = '';
+        containerRef.current.replaceChildren();
         const mountNode = document.createElement('div');
         mountNode.className = 'w-full h-full';
         containerRef.current.appendChild(mountNode);
 
         const player = new window.YT.Player(mountNode, {
-          videoId,
+          videoId: safeVideoId,
+          host: 'https://www.youtube-nocookie.com',
           width: '100%',
           height: '100%',
           playerVars: {
             autoplay: isPlayingRef.current ? 1 : 0,
             controls: 0,
             disablekb: 1,
-            modestbranding: 1,
+            fs: 0,
             rel: 0,
             iv_load_policy: 3,
             cc_load_policy: 0,
+            hl: 'en',
             playsinline: 1,
             enablejsapi: 1,
             origin: window.location.origin,
@@ -247,6 +278,7 @@ export const RealYouTubeVideoPlayer: React.FC<RealYouTubeVideoPlayerProps> = ({
               setIsReady(true);
               callbacksRef.current.onStateBufferingChange(false);
 
+              disableYouTubeCaptions(yt);
               applyVolume(yt, volumeRef.current, isMutedRef.current);
               try {
                 yt.setPlaybackRate(speedRef.current);
@@ -328,10 +360,16 @@ export const RealYouTubeVideoPlayer: React.FC<RealYouTubeVideoPlayerProps> = ({
                 } catch {}
               }, 250);
             },
+            onApiChange: (ev) => {
+              if (!cancelled) {
+                disableYouTubeCaptions(ev.target);
+              }
+            },
             onStateChange: (ev) => {
               if (cancelled) return;
               const state = ev.data;
               if (state === 1) {
+                disableYouTubeCaptions(ev.target);
                 callbacksRef.current.onStateBufferingChange(false);
                 callbacksRef.current.onStatePlayingChange(true);
                 const d = ev.target.getDuration?.() || 0;
@@ -353,6 +391,18 @@ export const RealYouTubeVideoPlayer: React.FC<RealYouTubeVideoPlayerProps> = ({
             onError: (ev) => {
               if (cancelled) return;
               const code = typeof ev?.data === 'number' ? ev.data : 150;
+              if (pollTimer !== null) {
+                window.clearInterval(pollTimer);
+                pollTimer = null;
+              }
+              if (playerRef.current) {
+                try {
+                  playerRef.current.destroy();
+                } catch {}
+                playerRef.current = null;
+              }
+              containerRef.current?.replaceChildren();
+              setIsReady(false);
               setEmbedErrorCode(code);
               callbacksRef.current.onStateBufferingChange(false);
               callbacksRef.current.onRegisterController(null);
@@ -362,9 +412,15 @@ export const RealYouTubeVideoPlayer: React.FC<RealYouTubeVideoPlayerProps> = ({
           },
         });
         playerRef.current = player;
+        const iframe = containerRef.current?.querySelector('iframe');
+        if (iframe) {
+          iframe.referrerPolicy = 'strict-origin-when-cross-origin';
+        }
       })
       .catch(() => {
         if (!cancelled) {
+          containerRef.current?.replaceChildren();
+          setIsReady(false);
           setEmbedErrorCode(500);
           callbacksRef.current.onRegisterController(null);
           callbacksRef.current.onSuspendAudio(false, lastKnownTimeRef.current, trackId);
@@ -410,87 +466,93 @@ export const RealYouTubeVideoPlayer: React.FC<RealYouTubeVideoPlayerProps> = ({
     }
   }, [playbackSpeed, isReady]);
 
-  if (embedErrorCode !== null) {
-    const watchUrl = `https://www.youtube.com/watch?v=${videoId}`;
-    return (
-      <div className="w-full h-full flex flex-col items-center justify-center bg-[#080a14] text-center px-6 py-4 gap-3">
-        <div className="w-11 h-11 rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-300">
-          <AlertCircle className="w-5 h-5" />
-        </div>
-        <div className="space-y-1 max-w-md">
-          <p className="text-sm font-bold text-white">
-            Embedded YouTube Playback Restricted ({embedErrorCode})
-          </p>
-          <p className="text-xs text-neutral-400">
-            The copyright owner disabled third-party embedded playback for "{title}" by {artist}. Audio playback continues uninterrupted.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-          <a
-            href={watchUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => {
-              e.preventDefault();
-              openExternalLink(watchUrl);
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span>Watch on YouTube</span>
-          </a>
-          {onSwitchToArtwork && (
-            <button
-              type="button"
-              onClick={onSwitchToArtwork}
-              className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-neutral-200 text-xs font-semibold transition cursor-pointer"
-            >
-              Back to Artwork
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
+  const safeWatchId = isValidYouTubeVideoId(videoId) ? videoId.trim() : '';
+  const watchUrl = safeWatchId ? `https://www.youtube.com/watch?v=${safeWatchId}` : '';
 
   return (
     <div className="relative w-full h-full bg-black overflow-hidden">
-      {/* Live Official YouTube Video Frame */}
+      {/* Live Official YouTube Video Frame (kept mounted so React never reconciles the imperative iframe) */}
       <div
         ref={containerRef}
-        className="w-full h-full [&>iframe]:w-full [&>iframe]:h-full [&>iframe]:border-0"
+        className={
+          embedErrorCode !== null
+            ? 'hidden'
+            : 'w-full h-full [&>iframe]:w-full [&>iframe]:h-full [&>iframe]:border-0'
+        }
       />
 
-      {/* Loading shimmer before YouTube player finishes initializing */}
-      {!isReady && (
-        <div className="absolute inset-0 z-10 bg-[#070912]/90 flex flex-col items-center justify-center gap-2.5 pointer-events-none">
+      {/* Loading spinner before YouTube player finishes initializing */}
+      {embedErrorCode === null && !isReady && (
+        <div className="absolute inset-0 z-10 bg-[#070912]/90 flex items-center justify-center pointer-events-none">
           <Loader2 className="w-7 h-7 text-cyan-400 animate-spin" />
-          <span className="text-xs font-semibold text-neutral-200">
-            Loading YouTube video...
-          </span>
         </div>
       )}
 
       {/* Clean full-surface play/pause overlay wired directly to master controls */}
-      <div
-        onClick={onTogglePlayPause}
-        className="absolute inset-0 z-20 cursor-pointer flex items-center justify-center group/ytoverlay"
-        title={isPlaying ? 'Click to Pause' : 'Click to Play'}
-      >
+      {embedErrorCode === null && (
         <div
-          className={`p-4 rounded-full bg-black/65 text-white transition-all border border-white/15 ${
-            isPlaying
-              ? 'opacity-0 group-hover/ytoverlay:opacity-90 scale-90 group-hover/ytoverlay:scale-100'
-              : 'opacity-95 scale-100'
-          }`}
+          onClick={onTogglePlayPause}
+          className="absolute inset-0 z-20 cursor-pointer flex items-center justify-center group/ytoverlay"
+          title={isPlaying ? 'Click to Pause' : 'Click to Play'}
         >
-          {isPlaying ? (
-            <Pause className="w-8 h-8 fill-white" />
-          ) : (
-            <Play className="w-8 h-8 fill-white translate-x-0.5" />
-          )}
+          <div
+            className={`p-4 rounded-full bg-black/65 text-white transition-all border border-white/15 ${
+              isPlaying
+                ? 'opacity-0 group-hover/ytoverlay:opacity-90 scale-90 group-hover/ytoverlay:scale-100'
+                : 'opacity-95 scale-100'
+            }`}
+          >
+            {isPlaying ? (
+              <Pause className="w-8 h-8 fill-white" />
+            ) : (
+              <Play className="w-8 h-8 fill-white translate-x-0.5" />
+            )}
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* Clean fallback overlay when an official video cannot be embedded */}
+      {embedErrorCode !== null && (
+        <div className="absolute inset-0 z-30 w-full h-full flex flex-col items-center justify-center bg-[#080a14] text-center px-6 py-4 gap-3">
+          <div className="w-11 h-11 rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-300">
+            <AlertCircle className="w-5 h-5" />
+          </div>
+          <div className="space-y-1 max-w-md">
+            <p className="text-sm font-bold text-white">
+              Video unavailable here
+            </p>
+            <p className="text-xs text-neutral-400">
+              Embedded playback is restricted for "{title}" by {artist}. Audio continues uninterrupted.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            {watchUrl && (
+              <a
+                href={watchUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => {
+                  e.preventDefault();
+                  openExternalLink(watchUrl);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Watch on YouTube</span>
+              </a>
+            )}
+            {onSwitchToArtwork && (
+              <button
+                type="button"
+                onClick={onSwitchToArtwork}
+                className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-neutral-200 text-xs font-semibold transition cursor-pointer"
+              >
+                Back to Artwork
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

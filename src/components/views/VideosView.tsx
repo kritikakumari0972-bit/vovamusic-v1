@@ -17,6 +17,7 @@ import { YouTubeService, YouTubeVideoResult } from '../../services/api/youtubeSe
 import { generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
 import { SonicFetchingAnimation, SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
 import { openExternalLink } from '../../utils/nativeSaveFile';
+import { isSafeMediaOrLinkUrl, isValidYouTubeVideoId } from '../../utils/officialVideoMatcher';
 
 export const VideosView: React.FC = () => {
   const { playTrack, setInPlayerVideoMode, setShowFullPlayer, downloadOpenVideo, downloadProgressMap } = usePlayer();
@@ -45,7 +46,7 @@ export const VideosView: React.FC = () => {
   const popularOfficialYouTubeVideos = [
     { videoId: 'dUaCEs3HfdI', title: 'Buzz', artist: 'Aastha Gill, Badshah', duration: '3:14', thumbnail: 'https://img.youtube.com/vi/dUaCEs3HfdI/hqdefault.jpg' },
     { videoId: 'BddP6PYo2gs', title: 'Kesariya', artist: 'Arijit Singh, Pritam', duration: '4:28', thumbnail: 'https://img.youtube.com/vi/BddP6PYo2gs/hqdefault.jpg' },
-    { videoId: 'VAdGW7QDJUI', title: 'Chaleya', artist: 'Arijit Singh, Shilpa Rao, Anirudh', duration: '3:20', thumbnail: 'https://img.youtube.com/vi/VAdGW7QDJUI/hqdefault.jpg' },
+    { videoId: 'VAdGW7QDJiU', title: 'Chaleya', artist: 'Arijit Singh, Shilpa Rao, Anirudh', duration: '3:08', thumbnail: 'https://i.ytimg.com/vi/VAdGW7QDJiU/hqdefault.jpg' },
     { videoId: 'ElZfdU54Cp8', title: 'Apna Bana Le', artist: 'Arijit Singh, Sachin-Jigar', duration: '4:21', thumbnail: 'https://img.youtube.com/vi/ElZfdU54Cp8/hqdefault.jpg' },
     { videoId: 'IJq0yyWug1k', title: 'Tum Hi Ho', artist: 'Arijit Singh', duration: '4:22', thumbnail: 'https://img.youtube.com/vi/IJq0yyWug1k/hqdefault.jpg' },
     { videoId: '5Eqb_-j3FDA', title: 'Pasoori', artist: 'Ali Sethi, Shae Gill', duration: '3:44', thumbnail: 'https://img.youtube.com/vi/5Eqb_-j3FDA/hqdefault.jpg' },
@@ -303,7 +304,7 @@ export const VideosView: React.FC = () => {
               </button>
             )}
 
-            {activeDownloadError.youtubeUrl && (
+            {isSafeMediaOrLinkUrl(activeDownloadError.youtubeUrl) && (
               <a
                 href={activeDownloadError.youtubeUrl}
                 target="_blank"
@@ -460,9 +461,9 @@ export const VideosView: React.FC = () => {
                       <span>Watch</span>
                     </button>
 
-                    {downloadState?.status === 'completed' && (downloadState.blobUrl || downloadState.downloadUrl) ? (
+                    {downloadState?.status === 'completed' && isSafeMediaOrLinkUrl(downloadState.blobUrl || downloadState.downloadUrl) ? (
                       <a
-                        href={downloadState.blobUrl || downloadState.downloadUrl}
+                        href={(downloadState.blobUrl || downloadState.downloadUrl)!}
                         download={downloadState.filename || `${video.artist} - ${video.title} (Official Video).mp4`}
                         onClick={(e) => e.stopPropagation()}
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border-emerald-500/30"
@@ -632,9 +633,9 @@ export const VideosView: React.FC = () => {
                     </span>
 
                     <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                      {dlState?.status === 'completed' && (dlState.blobUrl || dlState.downloadUrl) ? (
+                      {dlState?.status === 'completed' && isSafeMediaOrLinkUrl(dlState.blobUrl || dlState.downloadUrl) ? (
                         <a
-                          href={dlState.blobUrl || dlState.downloadUrl}
+                          href={(dlState.blobUrl || dlState.downloadUrl)!}
                           download={dlState.filename || `${cleanArtist} - ${cleanTitle || video.title} (Official Video).mp4`}
                           onClick={(e) => e.stopPropagation()}
                           className="p-1.5 px-2.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 transition flex items-center gap-1 text-[11px] font-semibold"
@@ -655,15 +656,17 @@ export const VideosView: React.FC = () => {
                         </button>
                       )}
 
-                      <a
-                        href={`https://www.youtube.com/watch?v=${video.videoId}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="p-1.5 rounded-lg bg-white/5 hover:bg-red-500/20 text-neutral-300 hover:text-red-400 transition"
-                        title="Watch on YouTube"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
+                      {isValidYouTubeVideoId(video.videoId) && (
+                        <a
+                          href={`https://www.youtube.com/watch?v=${video.videoId}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="p-1.5 rounded-lg bg-white/5 hover:bg-red-500/20 text-neutral-300 hover:text-red-400 transition"
+                          title="Watch on YouTube"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
                     </div>
                   </div>
                 </div>

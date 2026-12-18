@@ -11,6 +11,16 @@ import {
   normalizeArtworkUrl,
 } from './artworkHelper';
 import {
+  extractPrimaryArtistForQuery,
+  findVerifiedOfficialVideo,
+  isDisallowedVideoTitle,
+  isThirdPartyUnofficialChannel,
+  isTrustedOfficialMusicChannel,
+  isValidYouTubeVideoId,
+  parseYouTubeViewCount,
+  scoreOfficialVideoCandidate,
+} from './officialVideoMatcher';
+import {
   areTracksTasteCompatible,
   classifyTrackVibe,
   getVibeClusterDisplayName,
@@ -1110,7 +1120,7 @@ async function handleLyrics(params: URLSearchParams): Promise<Response> {
   return jsonResponse({ error: 'Lyrics not found' }, 404);
 }
 
-async function searchYouTubeHtml(query: string): Promise<any[]> {
+async function searchYouTubeHtml(query: string, limit = 18): Promise<any[]> {
   const q = query.trim();
   if (!q) return [];
   try {
@@ -1130,32 +1140,80 @@ async function searchYouTubeHtml(query: string): Promise<any[]> {
             json?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer
               ?.contents || [];
           const out: any[] = [];
+          const seen = new Set<string>();
           for (const sec of sections) {
             const items = sec?.itemSectionRenderer?.contents || [];
             for (const item of items) {
               const v = item?.videoRenderer;
-              if (!v?.videoId) continue;
+              const vid = String(v?.videoId || '').trim();
+              if (!v || !isValidYouTubeVideoId(vid) || seen.has(vid)) continue;
+              const badges = Array.isArray(v.badges) ? v.badges : [];
+              const isLive =
+                Boolean(v.upcomingEventData) ||
+                badges.some((b: any) =>
+                  /LIVE|PREMIERE/i.test(String(b?.metadataBadgeRenderer?.style || b?.metadataBadgeRenderer?.label || ''))
+                );
+              if (isLive) continue;
+              const lengthText = String(v.lengthText?.simpleText || '').trim();
+              if (!lengthText) continue;
+              const parts = lengthText.split(':').map(Number);
+              if (parts.some((n) => !Number.isFinite(n))) continue;
+              let durationSeconds = 0;
+              if (parts.length === 2) durationSeconds = parts[0] * 60 + parts[1];
+              else if (parts.length === 3) durationSeconds = parts[0] * 3600 + parts[1] * 60 + parts[2];
+              else continue;
+              if (durationSeconds < 60 || durationSeconds > 900) continue;
+
               const title =
-                v.title?.runs?.map((r: any) => r.text).join('') || 'YouTube Video';
-              const channel =
-                v.ownerText?.runs?.[0]?.text || v.longBylineText?.runs?.[0]?.text || 'YouTube';
-              const lengthText = v.lengthText?.simpleText || '';
-              let durationSeconds = 210;
-              if (lengthText && /^\d+:\d{2}$/.test(lengthText)) {
-                const [m, s] = lengthText.split(':').map(Number);
-                durationSeconds = m * 60 + s;
-              }
+                v.title?.runs?.map((r: any) => String(r?.text || '')).join('').trim() || '';
+              if (!title) continue;
+              const channel = String(
+                v.ownerText?.runs?.[0]?.text || v.longBylineText?.runs?.[0]?.text || ''
+              ).trim();
+              const ownerBadges = Array.isArray(v.ownerBadges) ? v.ownerBadges : [];
+              const isVerifiedArtist = ownerBadges.some(
+                (b: any) => b?.metadataBadgeRenderer?.style === 'BADGE_STYLE_TYPE_VERIFIED_ARTIST'
+              );
+              const isVerified =
+                isVerifiedArtist ||
+                ownerBadges.some(
+                  (b: any) => b?.metadataBadgeRenderer?.style === 'BADGE_STYLE_TYPE_VERIFIED'
+                );
+              const snippetText = Array.isArray(v.detailedMetadataSnippets)
+                ? v.detailedMetadataSnippets
+                    .flatMap((s: any) => s?.snippetText?.runs || [])
+                    .map((r: any) => String(r?.text || ''))
+                    .join(' ')
+                : '';
+              const isTopic =
+                /-\s*topic$/i.test(channel) ||
+                /provided\s+to\s+youtube|auto-generated\s+by\s+youtube/i.test(snippetText);
+              const views = String(v.viewCountText?.simpleText || v.shortViewCountText?.simpleText || '').trim();
+              const viewCount = parseYouTubeViewCount(views);
+              const publishedTimeText = String(v.publishedTimeText?.simpleText || '').trim();
+              const isOfficial = !isTopic && (isVerifiedArtist || isTrustedOfficialMusicChannel(channel));
+
+              seen.add(vid);
               out.push({
-                id: `youtube-${v.videoId}`,
-                youtubeVideoId: v.videoId,
+                id: `youtube-${vid}`,
+                youtubeVideoId: vid,
                 title,
-                artist: channel,
-                artworkUrl: `https://img.youtube.com/vi/${v.videoId}/hqdefault.jpg`,
+                rawTitle: title,
+                channel,
+                artist: channel || 'YouTube',
+                artworkUrl: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
                 durationSeconds,
+                views,
+                viewCount,
+                isOfficial,
+                isVerifiedArtist,
+                isVerified,
+                isTopic,
+                publishedTimeText,
               });
-              if (out.length >= 10) break;
+              if (out.length >= limit) break;
             }
-            if (out.length >= 10) break;
+            if (out.length >= limit) break;
           }
           if (out.length > 0) return out;
         }
@@ -1784,16 +1842,69 @@ export async function handleApkStandaloneApi(
   }
 
   if (pathname === '/api/youtube/search') {
-    const q = params.get('q') || '';
-    const results = await searchYouTubeHtml(q);
-    return jsonResponse({ results });
+    const q = (params.get('q') || '').trim().slice(0, 200);
+    if (!q) return jsonResponse({ results: [] });
+    const raw = await searchYouTubeHtml(/\b(?:official|video|mv)\b/i.test(q) ? q : `${q} official music video`, 18);
+    const filtered = raw
+      .filter((item) => {
+        if (!item || !isValidYouTubeVideoId(item.youtubeVideoId) || item.isTopic) return false;
+        if (isThirdPartyUnofficialChannel(item.channel || '')) return false;
+        if (isDisallowedVideoTitle(item.rawTitle || item.title || '', q)) return false;
+        return Boolean(item.isOfficial || (item.isVerified && (item.viewCount || 0) >= 250_000));
+      })
+      .sort((a, b) => {
+        const diff = Number(Boolean(b.isOfficial)) - Number(Boolean(a.isOfficial));
+        if (diff !== 0) return diff;
+        return (b.viewCount || 0) - (a.viewCount || 0);
+      })
+      .slice(0, 8);
+    return jsonResponse({ results: filtered });
   }
 
   if (pathname === '/api/youtube/resolve') {
-    const title = params.get('title') || '';
-    const artist = params.get('artist') || '';
-    const results = await searchYouTubeHtml(`${title} ${artist} official music video`.trim());
-    return jsonResponse({ videoId: results[0]?.youtubeVideoId || null });
+    const title = (params.get('title') || '').trim().slice(0, 200);
+    const artist = (params.get('artist') || '').trim().slice(0, 200);
+    const album = (params.get('album') || '').trim().slice(0, 200);
+    const durRaw = parseInt(params.get('duration') || '', 10);
+    const durationSeconds = Number.isFinite(durRaw) && durRaw > 0 && durRaw <= 3600 ? durRaw : undefined;
+    if (!title) return jsonResponse({ videoId: null }, 400);
+
+    const regHit = findVerifiedOfficialVideo(title, artist);
+    if (regHit && isValidYouTubeVideoId(regHit.videoId)) {
+      return jsonResponse({ videoId: regHit.videoId });
+    }
+
+    const primaryArtist = extractPrimaryArtistForQuery(artist);
+    const queries = Array.from(
+      new Set(
+        [
+          `${title} ${primaryArtist} official music video`.trim(),
+          `${title} ${primaryArtist} full video`.trim(),
+        ].filter(Boolean)
+      )
+    );
+    let bestId: string | null = null;
+    let bestScore = -1;
+    const seen = new Set<string>();
+    for (const q of queries) {
+      const results = await searchYouTubeHtml(q, 18);
+      for (const cand of results) {
+        if (!cand?.youtubeVideoId || seen.has(cand.youtubeVideoId)) continue;
+        seen.add(cand.youtubeVideoId);
+        const ev = scoreOfficialVideoCandidate(cand, {
+          title,
+          artist,
+          album: album || undefined,
+          durationSeconds,
+        });
+        if (ev.score > bestScore) {
+          bestScore = ev.score;
+          bestId = cand.youtubeVideoId;
+        }
+      }
+      if (bestId && bestScore >= 780) break;
+    }
+    return jsonResponse({ videoId: bestId && bestScore >= 420 ? bestId : null });
   }
 
   if (pathname === '/api/youtube/cookies/status') {

@@ -142,9 +142,16 @@ export interface Playlist {
   smartLimit?: number;
 }
 
+export interface LyricWord {
+  timeMs: number;
+  endMs?: number;
+  text: string;
+}
+
 export interface LyricLine {
   timeMs: number;
   text: string;
+  words?: LyricWord[];
 }
 
 export interface LyricsData {

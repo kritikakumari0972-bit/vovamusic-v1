@@ -484,6 +484,87 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   animation: lyricsContentReveal 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+.lyrics-scroll-mask {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 13%, #000 81%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 13%, #000 81%, transparent 100%);
+}
+
+.lyrics-scroll-mask::-webkit-scrollbar {
+  display: none;
+}
+
+/* 60fps word-by-word luminous fill (extra vertical/inline padding keeps Devanagari matras & serif swashes unclipped) */
+.lyrics-word-sweep {
+  display: inline-block;
+  padding-block: 0.14em;
+  margin-block: -0.14em;
+  padding-inline: 0.05em;
+  margin-inline: -0.025em;
+  background-image: linear-gradient(
+    90deg,
+    #ffffff 0%,
+    #ffffff var(--ly-p, -20%),
+    color-mix(in srgb, #ffffff 52%, var(--nm-ly-tint, #ffffff) 48%) calc(var(--ly-p, -20%) + 7%),
+    rgba(255, 255, 255, 0.36) calc(var(--ly-p, -20%) + 16%),
+    rgba(255, 255, 255, 0.36) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  will-change: transform;
+}
+
+.lyrics-line-row {
+  transition:
+    transform 0.42s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.36s cubic-bezier(0.16, 1, 0.3, 1),
+    filter 0.36s cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 0.2s ease;
+  will-change: transform, opacity;
+}
+
+.lyrics-line-row:hover,
+.lyrics-line-row:focus-visible {
+  filter: blur(0px) !important;
+  opacity: 0.94 !important;
+}
+
+.lyrics-line-active-glow {
+  text-shadow: 0 0 28px rgba(var(--nm-ly-rgb, 255, 255, 255), 0.32);
+}
+
+@keyframes lyricsFocusEnter {
+  from {
+    opacity: 0.25;
+    transform: translate3d(0, 12px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.lyrics-focus-enter {
+  animation: lyricsFocusEnter 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.lyrics-interlude-dot {
+  will-change: transform, opacity;
+  transition: background-color 0.25s ease;
+}
+
+@media (forced-colors: active), (prefers-contrast: more) {
+  .lyrics-word-sweep {
+    background-image: none;
+    color: #ffffff;
+    -webkit-text-fill-color: #ffffff;
+  }
+}
+
 @keyframes miniPlayerDockReveal {
   from {
     opacity: 0;
@@ -587,6 +668,7 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   .lyrics-cadence-bar,
   .lyrics-shimmer-glint,
   .lyrics-reveal,
+  .lyrics-focus-enter,
   .single-line-sweep,
   .sonic-enter,
   .mini-player-enter,
@@ -970,6 +1052,10 @@ html[data-nm-reduced-fx="true"] *::before,
 html[data-nm-reduced-fx="true"] *::after {
   animation-duration: 0.01ms !important;
   transition-duration: 0.08s !important;
+}
+
+html[data-nm-reduced-fx="true"] .lyrics-line-row {
+  filter: none !important;
 }
 
 /* Tactile Studio Hardware & Smoked Crystal Button Texture System */

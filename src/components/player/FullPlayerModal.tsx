@@ -54,6 +54,7 @@ import { useTrackBannerPalette } from '../../hooks/useTrackBannerPalette';
 import { SONG_ENDING_TRANSITION_MS } from '../../services/player/trackTransition';
 import { computeFlowOffsets } from '../../services/player/flowingBarMath';
 import { shareTextNativeOrClipboard } from '../../utils/nativeSaveFile';
+import { isSafeMediaOrLinkUrl, isValidYouTubeVideoId } from '../../utils/officialVideoMatcher';
 
 const SPEED_OPTIONS = [0.75, 1.0, 1.25, 1.5];
 
@@ -285,9 +286,11 @@ export const FullPlayerModal: React.FC = () => {
     togglePlayPause();
   };
 
-  const resolvedYoutubeId = activeVideoId || currentTrack?.youtubeVideoId || null;
+  const rawYoutubeId = activeVideoId || currentTrack?.youtubeVideoId || '';
+  const resolvedYoutubeId = isValidYouTubeVideoId(rawYoutubeId) ? rawYoutubeId.trim() : null;
   const hasNativeVideo = Boolean(
     currentTrack?.videoUrl &&
+      isSafeMediaOrLinkUrl(currentTrack.videoUrl) &&
       (currentTrack.videoUrl.startsWith('blob:') ||
         (/\.mp4(\?|$)/i.test(currentTrack.videoUrl) && !currentTrack.videoUrl.includes('/api/stream/video')))
   );
@@ -326,11 +329,26 @@ export const FullPlayerModal: React.FC = () => {
       },
     });
 
+    const disableNativeTextTracks = () => {
+      try {
+        for (let i = 0; i < vid.textTracks.length; i++) {
+          vid.textTracks[i].mode = 'disabled';
+        }
+      } catch {}
+    };
+    disableNativeTextTracks();
+    try {
+      vid.textTracks.addEventListener?.('addtrack', disableNativeTextTracks);
+    } catch {}
+
     vid.muted = isMuted;
     vid.volume = isMuted ? 0 : volume;
     vid.playbackRate = playbackSpeed;
 
     return () => {
+      try {
+        vid.textTracks.removeEventListener?.('addtrack', disableNativeTextTracks);
+      } catch {}
       try {
         if (isFinite(vid.currentTime)) lastVidTime = vid.currentTime;
       } catch {}
@@ -677,9 +695,9 @@ export const FullPlayerModal: React.FC = () => {
               } rounded-2xl overflow-hidden bg-black relative flex items-center justify-center transition-shadow duration-500`}
             >
               <div className="absolute top-3 right-3 z-30 flex items-center gap-2">
-                {videoDownloadState?.status === 'completed' && (videoDownloadState.blobUrl || videoDownloadState.downloadUrl) ? (
+                {videoDownloadState?.status === 'completed' && isSafeMediaOrLinkUrl(videoDownloadState.blobUrl || videoDownloadState.downloadUrl) ? (
                   <a
-                    href={videoDownloadState.blobUrl || videoDownloadState.downloadUrl}
+                    href={(videoDownloadState.blobUrl || videoDownloadState.downloadUrl)!}
                     download={videoDownloadState.filename || `${currentTrack.title} (Official Video).mp4`}
                     onClick={(e) => e.stopPropagation()}
                     className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/35 text-xs font-semibold transition cursor-pointer"
@@ -734,9 +752,17 @@ export const FullPlayerModal: React.FC = () => {
                     src={resolveApiUrl(currentTrack.videoUrl || '')}
                     autoPlay={isPlaying}
                     muted={isMuted}
+                    controls={false}
+                    controlsList="nodownload noplaybackrate"
+                    disablePictureInPicture
                     playsInline
                     onLoadedMetadata={(e) => {
                       const vid = e.currentTarget;
+                      try {
+                        for (let i = 0; i < vid.textTracks.length; i++) {
+                          vid.textTracks[i].mode = 'disabled';
+                        }
+                      } catch {}
                       vid.playbackRate = playbackSpeedRef.current;
                       vid.muted = isMuted;
                       vid.volume = isMuted ? 0 : volume;
@@ -1229,9 +1255,9 @@ export const FullPlayerModal: React.FC = () => {
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {(videoDownloadState.blobUrl || videoDownloadState.downloadUrl) && (
+                    {isSafeMediaOrLinkUrl(videoDownloadState.blobUrl || videoDownloadState.downloadUrl) && (
                       <a
-                        href={videoDownloadState.blobUrl || videoDownloadState.downloadUrl}
+                        href={(videoDownloadState.blobUrl || videoDownloadState.downloadUrl)!}
                         download={videoDownloadState.filename || `${currentTrack.title} (Official Video).mp4`}
                         className="px-2.5 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-black font-bold text-[11px] transition whitespace-nowrap"
                       >
@@ -1289,7 +1315,7 @@ export const FullPlayerModal: React.FC = () => {
                       </button>
                     )}
 
-                    {videoDownloadState.youtubeUrl && (
+                    {isSafeMediaOrLinkUrl(videoDownloadState.youtubeUrl) && (
                       <a
                         href={videoDownloadState.youtubeUrl}
                         target="_blank"

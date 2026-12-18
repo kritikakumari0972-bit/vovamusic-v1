@@ -37,6 +37,8 @@ export const MiniPlayer: React.FC = () => {
     nextTrack,
     previousTrack,
     setShowFullPlayer,
+    showLyricsModal,
+    setShowLyricsModal,
     setShowQueueDrawer,
     setShowEqualizerModal,
     eqEnabled,
@@ -407,6 +409,26 @@ export const MiniPlayer: React.FC = () => {
               />
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setShowLyricsModal(!showLyricsModal)}
+            className={`nm-btn-glass w-9 h-9 flex items-center justify-center rounded-xl border hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 cursor-pointer ${
+              showLyricsModal
+                ? 'text-cyan-300 border-cyan-400/40 bg-cyan-400/10'
+                : 'text-neutral-200 hover:text-white border-white/12'
+            }`}
+            title="Lyrics (L)"
+            aria-label="Open Lyrics"
+            aria-pressed={showLyricsModal}
+          >
+            <svg viewBox="0 0 24 24" fill="none" className="w-4 h-4 shrink-0" aria-hidden="true">
+              <path d="M4 7h9M4 12h6.5M4 17h8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              <path d="M16.5 15.5V7.75l4-1.25v7.25" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+              <circle cx="14.75" cy="16" r="2" fill="currentColor" />
+              <circle cx="18.75" cy="14.25" r="1.75" fill="currentColor" />
+            </svg>
+          </button>
 
           <button
             type="button"

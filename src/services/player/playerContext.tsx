@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useRef, useCallb
 import { Track, RepeatMode, PlaybackSource, DownloadedItem } from '../../types/music';
 import { dbService } from '../storage/indexedDbService';
 import { YouTubeService } from '../api/youtubeService';
+import { findVerifiedOfficialVideo, isValidYouTubeVideoId } from '../../utils/officialVideoMatcher';
 import {
   classifyTrackVibe,
   STRICT_ISOLATED_VIBES,
@@ -2478,14 +2479,21 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     triggerStartingTransition();
     setDuration(track.durationSeconds || 0);
     setCurrentTime(0);
-    setActiveVideoId(track.youtubeVideoId || null);
+    const verifiedReg = findVerifiedOfficialVideo(track.title, track.artist);
+    const initialVideoId =
+      verifiedReg?.videoId ||
+      (isValidYouTubeVideoId(track.youtubeVideoId) ? track.youtubeVideoId.trim() : null);
+    setActiveVideoId(initialVideoId);
 
     // Resolve verified official YouTube music video ID in background (strict title+artist match)
-    if (!track.youtubeVideoId) {
+    if (!initialVideoId) {
       setIsVideoResolving(true);
-      YouTubeService.resolveVideoId(track.title, track.artist)
+      YouTubeService.resolveVideoId(track.title, track.artist, {
+        durationSeconds: track.durationSeconds,
+        album: track.album,
+      })
         .then((vid) => {
-          if (playbackSessionIdRef.current === sessionId && vid) {
+          if (playbackSessionIdRef.current === sessionId && isValidYouTubeVideoId(vid)) {
             setActiveVideoId(vid);
           }
         })

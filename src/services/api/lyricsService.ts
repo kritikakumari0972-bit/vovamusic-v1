@@ -1,5 +1,6 @@
 import { LyricsData, LyricLine } from '../../types/music';
 import { dbService } from '../storage/indexedDbService';
+import { parseEnhancedLrcWords } from '../../utils/lyricsEngine';
 
 const WATERMARK_LINE_REGEX = /(?:lyrics?\s*(?:powered|provided|licensed)\s*by|musixmatch|lrclib|genius\.com|azlyrics|lyricsmint|all\s*rights\s*reserved|www\.[a-z0-9.-]+\.[a-z]{2,})/i;
 
@@ -57,10 +58,12 @@ export class LyricsService {
             ? parseInt(rawFrac, 10) * 10
             : parseInt(rawFrac.slice(0, 3), 10);
         const timeMs = Math.max(0, minutes * 60000 + seconds * 1000 + fraction + offsetMs);
+        const words = parseEnhancedLrcWords(trimmed, timeMs, offsetMs);
 
         result.push({
           timeMs,
           text: cleanedText || '♪ ♪ ♪',
+          ...(words ? { words } : {}),
         });
       }
     }
