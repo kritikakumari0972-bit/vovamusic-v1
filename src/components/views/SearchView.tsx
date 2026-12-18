@@ -3,8 +3,6 @@ import {
   Search,
   Sparkles, 
   Music, 
-  Disc, 
-  Users, 
   AlertCircle,
   Flame,
   PartyPopper,
@@ -14,7 +12,11 @@ import {
   CheckCircle2,
   ArrowRight,
   Clock,
-  X
+  X,
+  Zap,
+  Disc3,
+  ListPlus,
+  TrendingUp,
 } from 'lucide-react';
 import { Track, Artist, Album, SearchIntent } from '../../types/music';
 import { SearchEngine } from '../../services/api/searchEngine';
@@ -88,13 +90,62 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
   // Quick Category & Intent Filters
   const categoryFilters = [
-    { label: 'Bollywood Hits', query: 'latest popular Bollywood songs' },
-    { label: 'Devotional & Bhajans', query: 'Hanuman Chalisa peaceful morning bhajans' },
-    { label: 'Romantic Hindi', query: 'romantic Hindi love songs' },
-    { label: 'Punjabi Hits', query: 'Punjabi dance hits' },
-    { label: 'Superhit Party', query: 'superhit party dance songs' },
-    { label: 'English Pop', query: 'top hits pop' },
-    { label: 'Sad & Lofi', query: 'sad emotional heartbreak songs' },
+    {
+      label: 'Bollywood Hits',
+      subtitle: 'Chart-topping Hindi releases',
+      query: 'latest popular Bollywood songs',
+      icon: Flame,
+      gradient: 'from-rose-700/85 via-orange-700/70 to-amber-900/90',
+    },
+    {
+      label: 'Punjabi Hits',
+      subtitle: 'Bhangra & urban anthems',
+      query: 'Punjabi dance hits',
+      icon: Zap,
+      gradient: 'from-amber-600/85 via-orange-700/70 to-red-900/90',
+    },
+    {
+      label: 'Romantic Hindi',
+      subtitle: 'Love ballads & soft duets',
+      query: 'romantic Hindi love songs',
+      icon: Heart,
+      gradient: 'from-pink-700/85 via-rose-700/70 to-fuchsia-950/90',
+    },
+    {
+      label: 'Devotional & Bhajans',
+      subtitle: 'Aarti, chalisa & chants',
+      query: 'Hanuman Chalisa peaceful morning bhajans',
+      icon: Sparkles,
+      gradient: 'from-yellow-700/80 via-amber-800/75 to-stone-900/95',
+    },
+    {
+      label: 'Superhit Party',
+      subtitle: 'Dance floor & club energy',
+      query: 'superhit party dance songs',
+      icon: PartyPopper,
+      gradient: 'from-fuchsia-700/85 via-purple-700/75 to-indigo-950/95',
+    },
+    {
+      label: 'English Pop',
+      subtitle: 'Global hits & radio favorites',
+      query: 'top hits pop',
+      icon: Music,
+      gradient: 'from-sky-700/85 via-blue-800/75 to-indigo-950/95',
+    },
+    {
+      label: 'Sad & Lo-fi',
+      subtitle: 'Late night & mellow moods',
+      query: 'sad emotional heartbreak songs',
+      icon: Moon,
+      gradient: 'from-indigo-700/85 via-slate-800/80 to-zinc-950/95',
+    },
+    {
+      label: '90s Classics',
+      subtitle: 'Timeless evergreen melodies',
+      query: '90s evergreen Bollywood hits Kumar Sanu',
+      icon: Disc3,
+      gradient: 'from-emerald-700/80 via-teal-800/75 to-slate-950/95',
+    },
   ];
 
   const searchAbortRef = useRef<AbortController | null>(null);
@@ -574,41 +625,54 @@ export const SearchView: React.FC<SearchViewProps> = ({
     handleAiSearch(q);
   };
 
+  const playTopTrack = (track: Track) =>
+    playTrack(
+      track,
+      detectedIntent?.isCategorySearch ? results : [track],
+      detectedIntent?.isCategorySearch ? 'default' : 'search'
+    );
+
   return (
-    <div className="space-y-6 pb-28 md:pb-24 max-w-6xl mx-auto">
-      {/* Quick Category, Recent & Trending Chips when no active search */}
+    <div className="space-y-6 pb-10 max-w-6xl mx-auto">
+      {/* Idle Discovery State: Recent, Trending & Browse All */}
       {!searched && (
-        <div className="space-y-5 pt-2">
+        <div className="space-y-8 pt-1">
+          <div className="space-y-1">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">Search</h1>
+            <p className="text-sm text-neutral-400">
+              Find songs, artists, albums, or jump straight into a mood.
+            </p>
+          </div>
+
           {recentSearches.length > 0 && (
-            <div className="space-y-2.5">
+            <section className="space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-neutral-400">
-                  <Clock className="w-3.5 h-3.5 text-neutral-400" />
-                  <span>Recent Searches</span>
-                </div>
+                <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-neutral-400" />
+                  <span>Recent searches</span>
+                </h2>
                 <button
                   type="button"
                   onClick={() => {
                     clearRecentSearches();
                     setRecentSearches([]);
                   }}
-                  className="text-xs font-semibold text-neutral-400 hover:text-white transition cursor-pointer"
+                  className="text-xs font-medium text-neutral-400 hover:text-white transition cursor-pointer"
                 >
-                  Clear
+                  Clear all
                 </button>
               </div>
               <div className="flex flex-wrap gap-2">
-                {recentSearches.slice(0, 6).map((term) => (
+                {recentSearches.slice(0, 8).map((term) => (
                   <div
                     key={term}
-                    className="nm-btn-glass flex items-center rounded-xl bg-white/[0.04] border border-white/10 hover:border-violet-500/35 overflow-hidden"
+                    className="inline-flex items-center rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] transition overflow-hidden"
                   >
                     <button
                       type="button"
                       onClick={() => selectQuery(term)}
-                      className="flex items-center gap-2 pl-3.5 pr-2 py-2 text-xs font-medium text-neutral-300 hover:text-white transition cursor-pointer"
+                      className="flex items-center gap-2 pl-3.5 pr-2 py-2 text-xs font-medium text-neutral-200 hover:text-white transition cursor-pointer"
                     >
-                      <Clock className="w-3 h-3 text-neutral-400 shrink-0" />
                       <span className="max-w-[220px] truncate">{term}</span>
                     </button>
                     <button
@@ -620,20 +684,19 @@ export const SearchView: React.FC<SearchViewProps> = ({
                       aria-label={`Remove ${term} from recent searches`}
                       className="pr-2.5 pl-1 py-2 text-neutral-500 hover:text-white transition cursor-pointer"
                     >
-                      <X className="w-3 h-3" />
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 ))}
               </div>
-            </div>
+            </section>
           )}
 
-          <div className="space-y-2.5">
-            <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-neutral-400">
-              <Sparkles className="w-3.5 h-3.5 text-violet-400" />
-              <span>Trending Searches</span>
-            </div>
-
+          <section className="space-y-3">
+            <h2 className="text-sm font-bold text-white flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-[var(--nm-accent-primary)]" />
+              <span>Trending now</span>
+            </h2>
             <div className="flex flex-wrap gap-2">
               {suggestedQueries.map((item) => {
                 const Icon = item.icon;
@@ -642,82 +705,100 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     key={item.label}
                     type="button"
                     onClick={() => selectQuery(item.label)}
-                    className="nm-btn-glass flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 hover:border-violet-500/35 text-xs font-medium text-neutral-300 hover:text-white transition cursor-pointer"
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] hover:border-white/20 text-xs font-medium text-neutral-200 hover:text-white transition whitespace-nowrap cursor-pointer"
                   >
-                    <Icon className="w-3.5 h-3.5 text-violet-400" />
+                    <Icon className="w-3.5 h-3.5 text-neutral-400" />
                     <span>{item.label}</span>
                   </button>
                 );
               })}
             </div>
-          </div>
+          </section>
 
-          <div className="pt-1 space-y-2.5">
-            <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-neutral-400">
-              <Flame className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Categories</span>
+          <section className="space-y-3.5">
+            <h2 className="text-base font-bold text-white tracking-tight">Browse all</h2>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
+              {categoryFilters.map((cat) => {
+                const Icon = cat.icon;
+                return (
+                  <button
+                    key={cat.label}
+                    type="button"
+                    onClick={() => selectQuery(cat.query)}
+                    className="nm-keep-dark group relative isolate overflow-hidden h-28 sm:h-32 rounded-2xl bg-[#0d0e1a] border border-white/10 hover:border-white/25 p-4 sm:p-5 text-left flex flex-col justify-between transition-all duration-200 hover:brightness-110 active:scale-[0.985] cursor-pointer"
+                  >
+                    <div
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute inset-0 bg-gradient-to-br ${cat.gradient}`}
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-white/[0.06]"
+                    />
+                    <Icon
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -right-3 -bottom-3 w-20 h-20 text-white/[0.15] -rotate-12 group-hover:scale-110 group-hover:-rotate-6 transition-transform duration-300"
+                    />
+                    <div className="relative z-10 pr-8">
+                      <div className="text-[15px] sm:text-base font-extrabold text-white leading-snug tracking-tight">
+                        {cat.label}
+                      </div>
+                      <p className="text-xs text-white/75 mt-1 line-clamp-1">{cat.subtitle}</p>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
-            <div className="flex flex-wrap gap-2">
-              {categoryFilters.map((cat) => (
-                <button
-                  key={cat.label}
-                  type="button"
-                  onClick={() => selectQuery(cat.query)}
-                  className="nm-btn-glass px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-violet-600/20 hover:border-violet-500/40 border border-white/10 text-xs text-neutral-300 hover:text-white transition cursor-pointer"
-                >
-                  {cat.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          </section>
         </div>
       )}
 
-      {/* Filter Tabs when search results exist */}
+      {/* Clean Underline Result Tabs */}
       {searched && (
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-3 rounded-2xl bg-white/[0.02] border border-white/5">
-          <div className="flex items-center gap-2 text-xs overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0">
-            <button
-              onClick={() => setActiveTab('all')}
-              className={`px-3.5 py-1.5 rounded-xl font-semibold transition shrink-0 cursor-pointer ${
-                activeTab === 'all' ? 'nm-keep-white nm-btn-accent bg-violet-600 text-white shadow-md' : 'nm-btn-glass text-neutral-300 hover:text-white bg-white/5 border border-white/10'
-              }`}
-            >
-              All
-            </button>
-            <button
-              onClick={() => setActiveTab('songs')}
-              className={`px-3.5 py-1.5 rounded-xl font-semibold transition shrink-0 cursor-pointer ${
-                activeTab === 'songs' ? 'nm-keep-white nm-btn-accent bg-violet-600 text-white shadow-md' : 'nm-btn-glass text-neutral-300 hover:text-white bg-white/5 border border-white/10'
-              }`}
-            >
-              Songs ({results.length})
-            </button>
-            {albums.length > 0 && (
+        <div
+          role="tablist"
+          aria-label="Search result filters"
+          className="flex items-center gap-1 border-b border-[var(--nm-border)] overflow-x-auto scrollbar-none"
+        >
+          {(
+            [
+              { id: 'all' as const, label: 'All', count: null },
+              { id: 'songs' as const, label: 'Songs', count: results.length },
+              ...(albums.length > 0 ? [{ id: 'albums' as const, label: 'Albums', count: albums.length }] : []),
+              ...(artists.length > 0 ? [{ id: 'artists' as const, label: 'Artists', count: artists.length }] : []),
+            ] as Array<{ id: 'all' | 'songs' | 'albums' | 'artists'; label: string; count: number | null }>
+          ).map((tab) => {
+            const active = activeTab === tab.id;
+            return (
               <button
-                onClick={() => setActiveTab('albums')}
-                className={`px-3.5 py-1.5 rounded-xl font-semibold transition shrink-0 cursor-pointer ${
-                  activeTab === 'albums' ? 'nm-keep-white nm-btn-accent bg-violet-600 text-white shadow-md' : 'nm-btn-glass text-neutral-300 hover:text-white bg-white/5 border border-white/10'
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveTab(tab.id)}
+                className={`relative inline-flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  active ? 'text-white' : 'text-neutral-400 hover:text-white'
                 }`}
               >
-                Albums ({albums.length})
+                <span>{tab.label}</span>
+                {tab.count !== null && (
+                  <span className={`text-xs tabular-nums ${active ? 'text-neutral-300' : 'text-neutral-500'}`}>
+                    {tab.count}
+                  </span>
+                )}
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-2 right-2 bottom-0 h-0.5 rounded-full bg-[var(--nm-accent-primary)]"
+                  />
+                )}
               </button>
-            )}
-            {artists.length > 0 && (
-              <button
-                onClick={() => setActiveTab('artists')}
-                className={`px-3.5 py-1.5 rounded-xl font-semibold transition shrink-0 cursor-pointer ${
-                  activeTab === 'artists' ? 'nm-keep-white nm-btn-accent bg-violet-600 text-white shadow-md' : 'nm-btn-glass text-neutral-300 hover:text-white bg-white/5 border border-white/10'
-                }`}
-              >
-                Artists ({artists.length})
-              </button>
-            )}
-          </div>
+            );
+          })}
         </div>
       )}
 
-      {/* Unique Sonic Fetching Animation during searches */}
+      {/* Fetching Animation */}
       {loading && (
         <SonicFetchingAnimation
           mode="search"
@@ -732,8 +813,8 @@ export const SearchView: React.FC<SearchViewProps> = ({
         searched &&
         detectedIntent?.correctedQuery &&
         detectedIntent.correctedQuery.toLowerCase() !== query.toLowerCase() && (
-          <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-white/[0.03] border border-white/10 text-xs sm:text-sm text-neutral-300">
-            <Search className="w-4 h-4 text-neutral-400 shrink-0" />
+          <div className="flex items-center gap-2 text-xs sm:text-sm text-neutral-400">
+            <Search className="w-3.5 h-3.5 shrink-0" />
             <span>
               Showing results for{' '}
               <button
@@ -749,107 +830,16 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
       {/* Results Content */}
       {!loading && searched && (
-        <div className="space-y-8 sonic-enter">
-          {/* Songs Section (Always shown first at top) */}
+        <div className="space-y-9 sonic-enter">
+          {/* Songs Section — Spotlight Split on All tab, Full List on Songs tab */}
           {(activeTab === 'songs' || activeTab === 'all') && (
-            <section className="space-y-3">
-              <div className="flex items-center justify-between px-1">
-                <h3 className="text-base font-bold text-white flex items-center gap-2">
-                  <Music className="w-4 h-4 text-emerald-400" />
-                  <span>Songs</span>
-                </h3>
-              </div>
-
-              {results.length > 0 && (
-                <div className="mb-3 space-y-2.5">
-                  <div className="p-4 rounded-3xl bg-gradient-to-r from-violet-950/40 via-neutral-900/40 to-black/40 border border-violet-500/20 hover:border-violet-500/40 transition flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                    <div className="flex items-center gap-4 min-w-0 flex-1 w-full">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          playTrack(
-                            results[0],
-                            detectedIntent?.isCategorySearch ? results : [results[0]],
-                            detectedIntent?.isCategorySearch ? 'default' : 'search'
-                          )
-                        }
-                        aria-label={`Play ${results[0].title}`}
-                        className="group relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden bg-neutral-900 shrink-0 shadow-lg cursor-pointer"
-                      >
-                        <img
-                          src={getTrackArtwork(results[0])}
-                          alt={results[0].title}
-                          referrerPolicy="no-referrer"
-                          onError={(e) => {
-                            const fb = generateDistinctiveArtworkUrl(results[0].title, results[0].artist);
-                            if ((e.target as HTMLImageElement).src !== fb) {
-                              (e.target as HTMLImageElement).src = fb;
-                            }
-                          }}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
-                        <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                          <Play className="w-8 h-8 fill-white text-white translate-x-0.5" />
-                        </div>
-                      </button>
-
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            playTrack(
-                              results[0],
-                              detectedIntent?.isCategorySearch ? results : [results[0]],
-                              detectedIntent?.isCategorySearch ? 'default' : 'search'
-                            )
-                          }
-                          className="block max-w-full text-left text-base sm:text-lg font-bold text-white truncate hover:text-violet-300 transition cursor-pointer"
-                        >
-                          {results[0].title}
-                        </button>
-                        <p className="text-xs sm:text-sm text-neutral-400 truncate">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (onOpenArtist) {
-                                onOpenArtist(results[0].artist.split(',')[0].trim());
-                              }
-                            }}
-                            className="hover:text-cyan-300 hover:underline transition text-left cursor-pointer"
-                          >
-                            {results[0].artist}
-                          </button>
-                          {results[0].album ? ` · ${results[0].album}` : ''}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 self-stretch sm:self-center justify-end shrink-0">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          playTrack(
-                            results[0],
-                            detectedIntent?.isCategorySearch ? results : [results[0]],
-                            detectedIntent?.isCategorySearch ? 'default' : 'search'
-                          )
-                        }
-                        className="nm-btn-cta flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] font-bold text-xs shadow-lg transition hover:scale-[1.02] cursor-pointer"
-                      >
-                        <Play className="w-3.5 h-3.5 fill-current" />
-                        <span>Play</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-
+            <section className="space-y-4">
               {results.length === 0 ? (
-                <div className="text-center py-16 bg-white/[0.01] rounded-3xl border border-white/5 p-6 max-w-md mx-auto space-y-3">
-                  <AlertCircle className="w-8 h-8 text-neutral-500 mx-auto" />
-                  <h4 className="font-bold text-white text-sm">No Songs Found</h4>
+                <div className="text-center py-16 rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] p-6 max-w-md mx-auto space-y-3">
+                  <AlertCircle className="w-7 h-7 text-neutral-500 mx-auto" />
+                  <h2 className="font-bold text-white text-base">No songs found</h2>
                   <p className="text-xs text-neutral-400">
-                    Try a different title, artist, or lyric.
+                    Try a different title, artist name, or lyric line.
                   </p>
                   {detectedIntent?.suggestions && detectedIntent.suggestions.length > 0 && (
                     <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
@@ -858,7 +848,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                           key={sug}
                           type="button"
                           onClick={() => selectQuery(sug)}
-                          className="px-3 py-1.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs text-neutral-200 hover:text-white transition cursor-pointer"
+                          className="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs text-neutral-200 hover:text-white transition cursor-pointer"
                         >
                           {sug}
                         </button>
@@ -866,72 +856,206 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     </div>
                   )}
                 </div>
-              ) : results.length > 1 ? (
-                <div className="space-y-1">
-                  {results.slice(1).map((track, idx) => (
-                    <TrackRow
-                      key={`${track.id}-${idx}`}
-                      track={track}
-                      index={idx + 1}
-                      onPlayQueue={detectedIntent?.isCategorySearch ? results : [track]}
-                      onOpenAddToPlaylist={(t) => setSelectedTrackForPlaylist(t)}
-                      onOpenArtist={onOpenArtist}
-                    />
-                  ))}
+              ) : activeTab === 'all' ? (
+                <div
+                  className={
+                    results.length > 1
+                      ? 'grid grid-cols-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] gap-6 items-start'
+                      : 'max-w-xl'
+                  }
+                >
+                  {/* Top Result Spotlight */}
+                  <div className="space-y-3 min-w-0">
+                    <h2 className="text-base font-bold text-white tracking-tight">Top result</h2>
+                    <div className="nm-keep-dark group relative isolate overflow-hidden rounded-2xl bg-[#10111b] border border-white/10 hover:border-white/20 p-5 sm:p-6 min-h-[224px] flex flex-col justify-between gap-5 transition">
+                      <img
+                        src={getTrackArtwork(results[0])}
+                        alt=""
+                        aria-hidden="true"
+                        referrerPolicy="no-referrer"
+                        className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-125 blur-3xl opacity-35"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#09090f]/95 via-[#09090f]/75 to-[#09090f]/50"
+                      />
+
+                      <div className="relative z-10 flex items-start gap-4 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => playTopTrack(results[0])}
+                          aria-label={`Play ${results[0].title}`}
+                          className="relative w-24 h-24 rounded-xl overflow-hidden bg-neutral-900 shrink-0 shadow-2xl border border-white/10 cursor-pointer"
+                        >
+                          <img
+                            src={getTrackArtwork(results[0])}
+                            alt={results[0].title}
+                            referrerPolicy="no-referrer"
+                            onError={(e) => {
+                              const fb = generateDistinctiveArtworkUrl(results[0].title, results[0].artist);
+                              if ((e.target as HTMLImageElement).src !== fb) {
+                                (e.target as HTMLImageElement).src = fb;
+                              }
+                            }}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                        </button>
+
+                        <div className="min-w-0 flex-1 space-y-1.5 pt-1">
+                          <span className="text-xs font-medium text-white/65 block">Song</span>
+                          <button
+                            type="button"
+                            onClick={() => playTopTrack(results[0])}
+                            className="block max-w-full text-left text-xl sm:text-2xl font-extrabold text-white leading-tight tracking-tight line-clamp-2 hover:underline cursor-pointer"
+                          >
+                            {results[0].title}
+                          </button>
+                          <p className="text-xs sm:text-sm text-white/75 truncate">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (onOpenArtist) {
+                                  onOpenArtist(results[0].artist.split(',')[0].trim());
+                                }
+                              }}
+                              className="hover:text-white hover:underline transition text-left cursor-pointer"
+                            >
+                              {results[0].artist}
+                            </button>
+                            {results[0].album ? ` · ${results[0].album}` : ''}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="relative z-10 flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => playTopTrack(results[0])}
+                          className="nm-keep-white inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white text-neutral-950 hover:bg-neutral-200 font-bold text-xs shadow-lg transition cursor-pointer"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                          <span>Play</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedTrackForPlaylist(results[0])}
+                          aria-label={`Add ${results[0].title} to playlist`}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white text-xs font-semibold transition cursor-pointer"
+                        >
+                          <ListPlus className="w-4 h-4" />
+                          <span>Add</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Top Matching Songs beside Spotlight */}
+                  {results.length > 1 && (
+                    <div className="space-y-3 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="text-base font-bold text-white tracking-tight">Songs</h2>
+                        {results.length > 5 && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('songs')}
+                            className="text-xs font-semibold text-neutral-400 hover:text-white transition cursor-pointer tabular-nums"
+                          >
+                            See all {results.length}
+                          </button>
+                        )}
+                      </div>
+                      <div className="space-y-0.5">
+                        {results.slice(1, 5).map((track, idx) => (
+                          <TrackRow
+                            key={`${track.id}-${idx}`}
+                            track={track}
+                            index={idx + 1}
+                            onPlayQueue={detectedIntent?.isCategorySearch ? results : [track]}
+                            onOpenAddToPlaylist={(t) => setSelectedTrackForPlaylist(t)}
+                            onOpenArtist={onOpenArtist}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
-              ) : null}
+              ) : (
+                <div className="space-y-3">
+                  <h2 className="text-base font-bold text-white tracking-tight">
+                    Songs <span className="text-xs font-medium text-neutral-400 tabular-nums ml-1">{results.length}</span>
+                  </h2>
+                  <div className="space-y-0.5">
+                    {results.map((track, idx) => (
+                      <TrackRow
+                        key={`${track.id}-${idx}`}
+                        track={track}
+                        index={idx}
+                        onPlayQueue={detectedIntent?.isCategorySearch ? results : [track]}
+                        onOpenAddToPlaylist={(t) => setSelectedTrackForPlaylist(t)}
+                        onOpenArtist={onOpenArtist}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
             </section>
           )}
 
           {/* Top Matching Albums Section */}
           {(activeTab === 'all' || activeTab === 'albums') && albums.length > 0 && (
-            <section className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold text-white flex items-center gap-2">
-                  <Disc className="w-4 h-4 text-cyan-400" />
-                  <span>Albums</span>
-                </h3>
+            <section className="space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-bold text-white tracking-tight">Albums</h2>
+                {activeTab === 'all' && albums.length > 6 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('albums')}
+                    className="text-xs font-semibold text-neutral-400 hover:text-white transition cursor-pointer tabular-nums"
+                  >
+                    See all {albums.length}
+                  </button>
+                )}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3">
-                {albums.map((alb, idx) => (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
+                {(activeTab === 'albums' ? albums : albums.slice(0, 6)).map((alb, idx) => (
                   <button
                     key={`${alb.id}-${idx}`}
                     type="button"
                     onClick={() => onOpenAlbum && onOpenAlbum(alb)}
-                    className="group w-full text-left p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/5 hover:border-cyan-500/40 transition cursor-pointer flex flex-col justify-between"
+                    className="group w-full text-left p-2.5 rounded-2xl bg-white/[0.025] hover:bg-white/[0.07] border border-transparent hover:border-white/10 transition cursor-pointer flex flex-col"
                   >
-                    <div className="w-full">
-                      <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-neutral-800 mb-2 shadow-md">
-                        <img
-                          src={normalizeArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl) || generateDistinctiveArtworkUrl(alb.title, alb.artist)}
-                          alt={alb.title}
-                          referrerPolicy="no-referrer"
-                          onError={(e) => {
-                            const fb = generateDistinctiveArtworkUrl(alb.title, alb.artist);
-                            if ((e.target as HTMLImageElement).src !== fb) {
-                              (e.target as HTMLImageElement).src = fb;
-                            }
-                          }}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                        />
-                      </div>
-                      <h4 className="font-bold text-xs text-white truncate group-hover:text-cyan-300">
-                        {alb.title}
-                      </h4>
-                      <p className="text-[11px] text-neutral-400 truncate mt-0.5">{alb.artist}</p>
+                    <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-neutral-900 mb-2.5 shadow-md">
+                      <img
+                        src={normalizeArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl) || generateDistinctiveArtworkUrl(alb.title, alb.artist)}
+                        alt={alb.title}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const fb = generateDistinctiveArtworkUrl(alb.title, alb.artist);
+                          if ((e.target as HTMLImageElement).src !== fb) {
+                            (e.target as HTMLImageElement).src = fb;
+                          }
+                        }}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
                     </div>
-                    <div className="text-[10px] text-neutral-500 mt-2">
-                      {alb.totalTracks} {Number(alb.totalTracks) === 1 ? 'track' : 'tracks'}{' '}
-                      {alb.releaseDate ? `• ${alb.releaseDate.slice(0, 4)}` : ''}
-                    </div>
+                    <h3 className="font-semibold text-xs text-white truncate">{alb.title}</h3>
+                    <p className="text-[11px] text-neutral-400 truncate mt-0.5">{alb.artist}</p>
+                    <p className="text-[11px] text-neutral-500 mt-1 tabular-nums">
+                      {[
+                        alb.releaseDate ? alb.releaseDate.slice(0, 4) : null,
+                        alb.totalTracks ? `${alb.totalTracks} ${Number(alb.totalTracks) === 1 ? 'track' : 'tracks'}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
                   </button>
                 ))}
               </div>
             </section>
           )}
 
-          {/* Artists Section (Always shown last after Songs & Albums) */}
+          {/* Artists Section */}
           {(activeTab === 'all' || activeTab === 'artists') &&
             detectedIntent?.isArtistQuery &&
             (detectedIntent.detectedPrimaryArtist || artists[0]) && (() => {
@@ -943,13 +1067,25 @@ export const SearchView: React.FC<SearchViewProps> = ({
               const queueForArtist = artistTracks.length > 0 ? artistTracks : results;
 
               return (
-                <section className="rounded-3xl bg-[var(--nm-surface-card)] border border-cyan-400/30 p-5 sm:p-6 flex flex-col sm:flex-row items-center sm:items-center justify-between gap-5 shadow-xl">
+                <section className="nm-keep-dark relative isolate overflow-hidden rounded-2xl bg-[#10111b] border border-white/10 p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-5">
+                  <img
+                    src={artImg}
+                    alt=""
+                    aria-hidden="true"
+                    referrerPolicy="no-referrer"
+                    className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-125 blur-3xl opacity-30"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#09090f]/92 via-[#09090f]/75 to-[#09090f]/60"
+                  />
+
                   <button
                     type="button"
                     onClick={() => onOpenArtist && onOpenArtist(primaryArt.name)}
-                    className="flex items-center gap-4 sm:gap-5 min-w-0 flex-1 w-full text-left cursor-pointer group"
+                    className="relative z-10 flex items-center gap-4 sm:gap-5 min-w-0 flex-1 w-full text-left cursor-pointer group"
                   >
-                    <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full overflow-hidden bg-neutral-900 border-2 border-cyan-400/40 shrink-0 shadow-lg">
+                    <div className="w-20 h-20 rounded-full overflow-hidden bg-neutral-900 border border-white/20 shrink-0 shadow-xl">
                       <img
                         src={artImg}
                         alt={primaryArt.name}
@@ -964,19 +1100,19 @@ export const SearchView: React.FC<SearchViewProps> = ({
                       />
                     </div>
 
-                    <div className="min-w-0 space-y-1 text-left">
-                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-cyan-300">
-                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-white/75">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                         <span>Artist</span>
                       </div>
-                      <h3 className="text-xl sm:text-2xl font-extrabold text-white truncate group-hover:text-cyan-300 transition-colors">
+                      <h2 className="text-xl sm:text-2xl font-extrabold text-white truncate group-hover:underline">
                         {primaryArt.name}
-                      </h3>
-                      <p className="text-xs text-neutral-400 truncate">
+                      </h2>
+                      <p className="text-xs text-white/70 truncate tabular-nums">
                         {[
-                          primaryArt.genre && primaryArt.genre !== 'Music' ? primaryArt.genre : 'Artist',
+                          primaryArt.genre && primaryArt.genre !== 'Music' ? primaryArt.genre : null,
                           primaryArt.totalAlbums ? `${primaryArt.totalAlbums} albums` : null,
-                          primaryArt.fanCount ? `${primaryArt.fanCount.toLocaleString()} fans` : null,
+                          primaryArt.fanCount ? `${primaryArt.fanCount.toLocaleString()} listeners` : null,
                           artistTracks.length > 0 ? `${artistTracks.length} songs` : null,
                         ]
                           .filter(Boolean)
@@ -985,12 +1121,12 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     </div>
                   </button>
 
-                  <div className="flex items-center gap-2.5 shrink-0 w-full sm:w-auto justify-end">
+                  <div className="relative z-10 flex items-center gap-2.5 shrink-0 w-full sm:w-auto justify-end">
                     {queueForArtist.length > 0 && (
                       <button
                         type="button"
                         onClick={() => playTrack(queueForArtist[0], queueForArtist, 'search')}
-                        className="nm-btn-cta flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] font-bold text-xs shadow-lg transition whitespace-nowrap cursor-pointer"
+                        className="nm-keep-white inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white text-neutral-950 hover:bg-neutral-200 font-bold text-xs shadow-lg transition whitespace-nowrap cursor-pointer"
                       >
                         <Play className="w-3.5 h-3.5 fill-current" />
                         <span>Play Top Songs</span>
@@ -999,7 +1135,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenArtist && onOpenArtist(primaryArt.name)}
-                      className="nm-btn-glass flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 text-white font-semibold text-xs transition whitespace-nowrap cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white font-semibold text-xs transition whitespace-nowrap cursor-pointer"
                     >
                       <span>View Artist</span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -1010,23 +1146,29 @@ export const SearchView: React.FC<SearchViewProps> = ({
             })()}
 
           {(activeTab === 'all' || activeTab === 'artists') && artists.length > 0 && (
-            <section className="space-y-3">
-              <div className="flex items-center justify-between px-1">
-                <h3 className="text-base font-bold text-white flex items-center gap-2">
-                  <Users className="w-4 h-4 text-violet-400" />
-                  <span>Artists</span>
-                </h3>
+            <section className="space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-bold text-white tracking-tight">Artists</h2>
+                {activeTab === 'all' && artists.length > 6 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('artists')}
+                    className="text-xs font-semibold text-neutral-400 hover:text-white transition cursor-pointer tabular-nums"
+                  >
+                    See all {artists.length}
+                  </button>
+                )}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
                 {(activeTab === 'artists' ? artists : artists.slice(0, 6)).map((art, idx) => (
                   <button
                     key={`${art.id}-${idx}`}
                     type="button"
                     onClick={() => onOpenArtist && onOpenArtist(art.name)}
-                    className="group w-full p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/5 hover:border-violet-500/40 transition cursor-pointer text-center flex flex-col items-center"
+                    className="group w-full p-3 rounded-2xl bg-white/[0.025] hover:bg-white/[0.07] border border-transparent hover:border-white/10 transition cursor-pointer text-center flex flex-col items-center"
                   >
-                    <div className="w-20 h-20 rounded-full overflow-hidden bg-neutral-800 mb-2 border border-white/10 group-hover:scale-105 transition-transform shadow-md">
+                    <div className="w-24 h-24 rounded-full overflow-hidden bg-neutral-900 mb-3 border border-white/10 shadow-md">
                       <img
                         src={getArtistAvatarUrl(art.name, art.imageUrl)}
                         alt={art.name}
@@ -1037,17 +1179,15 @@ export const SearchView: React.FC<SearchViewProps> = ({
                             (e.target as HTMLImageElement).src = fb;
                           }
                         }}
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                       />
                     </div>
-                    <h4 className="font-bold text-xs text-white truncate w-full group-hover:text-violet-300">
-                      {art.name}
-                    </h4>
-                    <p className="text-[10px] text-neutral-400 truncate mt-0.5 tabular-nums w-full">
+                    <h3 className="font-semibold text-xs text-white truncate w-full">{art.name}</h3>
+                    <p className="text-[11px] text-neutral-400 truncate mt-0.5 tabular-nums w-full">
                       {art.totalAlbums
-                        ? `${art.totalAlbums} Albums`
+                        ? `${art.totalAlbums} albums`
                         : art.matchedTrackCount
-                        ? `${art.matchedTrackCount} ${art.matchedTrackCount === 1 ? 'Song' : 'Songs'}`
+                        ? `${art.matchedTrackCount} ${art.matchedTrackCount === 1 ? 'song' : 'songs'}`
                         : art.genre || 'Artist'}
                     </p>
                   </button>

@@ -1,23 +1,19 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
-  Library,
   Upload,
   FolderOpen,
   Music,
   Play,
   Trash2,
-  Tags,
-  Sparkles,
-  CopyCheck,
   Mic,
-  Activity,
   Check,
   Download,
-  FileAudio,
   AlertTriangle,
   Search,
   Edit3,
   X,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { Track } from '../../types/music';
 import { dbService, LocalTrackRecord } from '../../services/storage/indexedDbService';
@@ -38,7 +34,7 @@ import { resolveApiUrl } from '../../utils/apiBase';
 import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
 import { saveBlobToDevice } from '../../utils/nativeSaveFile';
 
-type SmartLibraryTab = 'local' | 'categories' | 'metadata' | 'duplicates' | 'intelligence';
+export type SmartLibraryTab = 'local' | 'categories' | 'metadata' | 'duplicates' | 'intelligence';
 type SmartCategoryFilter =
   | 'most_played'
   | 'least_played'
@@ -48,14 +44,20 @@ type SmartCategoryFilter =
   | 'artists'
   | 'folders';
 
-export const SmartLibraryView: React.FC = () => {
+interface SmartLibraryViewProps {
+  tabRequest?: { tab: SmartLibraryTab; nonce: number } | null;
+}
+
+export const SmartLibraryView: React.FC<SmartLibraryViewProps> = ({ tabRequest }) => {
   const { playTrack, playLocalTrackRecord, deleteDownloadedTrack } = usePlayer();
   const [activeSubTab, setActiveSubTab] = useState<SmartLibraryTab>('local');
+  const [showFormatSupport, setShowFormatSupport] = useState(false);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
 
   const [localRecords, setLocalRecords] = useState<LocalTrackRecord[]>([]);
   const [libraryPool, setLibraryPool] = useState<Track[]>([]);
   const [playCounts, setPlayCounts] = useState<Map<string, number>>(new Map());
-  const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
+  const [, setFavoriteIds] = useState<Set<string>>(new Set());
   const [downloadIds, setDownloadIds] = useState<Map<string, string>>(new Map());
 
   // Local import state
@@ -126,7 +128,24 @@ export const SmartLibraryView: React.FC = () => {
   const [analysisLabel, setAnalysisLabel] = useState<string>('');
   const [analysisError, setAnalysisError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (tabRequest) {
+      setActiveSubTab(tabRequest.tab);
+    }
+  }, [tabRequest]);
+
   const codecSupport = useMemo(() => detectBrowserAudioCompatibility(), []);
+  const groupedCodecSupport = useMemo(() => {
+    const supported: string[] = [];
+    const limited: string[] = [];
+    const unsupported: string[] = [];
+    codecSupport.forEach((c) => {
+      if (c.browserSupport === 'probably') supported.push(c.format);
+      else if (c.browserSupport === 'maybe') limited.push(c.format);
+      else unsupported.push(c.format);
+    });
+    return { supported, limited, unsupported };
+  }, [codecSupport]);
 
   const refreshLibraryData = useCallback(async () => {
     const [locals, favs, downloads, history, playlists, analytics] = await Promise.all([
@@ -476,70 +495,105 @@ export const SmartLibraryView: React.FC = () => {
       const rep = await analyzeAudioBlobWithWebAudio(blob, fallbackGenre);
       setAnalysisReport(rep);
     } catch (err: any) {
-      setAnalysisError(err?.message || 'Unable to decode this audio file with browser WebAudio.');
+      setAnalysisError(err?.message || 'Unable to decode this audio file.');
       setAnalysisReport(null);
     } finally {
       setAnalyzingDsp(false);
     }
   };
 
+  const tabs: Array<{ id: SmartLibraryTab; label: string; count: number | null }> = [
+    { id: 'local', label: 'Local Music', count: localRecords.length > 0 ? localRecords.length : null },
+    { id: 'categories', label: 'Smart Categories', count: null },
+    { id: 'metadata', label: 'Metadata', count: null },
+    { id: 'duplicates', label: 'Duplicates', count: duplicateGroups.length > 0 ? duplicateGroups.length : null },
+    { id: 'intelligence', label: 'Identify Song', count: null },
+  ];
+
+  const hasBulkDraftValues =
+    Boolean(bulkDraft.album.trim()) ||
+    Boolean(bulkDraft.genre.trim()) ||
+    Boolean(bulkDraft.releaseDate.trim()) ||
+    Boolean(bulkDraft.folderName.trim());
+
+  const playableFormatCount =
+    groupedCodecSupport.supported.length + groupedCodecSupport.limited.length;
+
   return (
-    <div className="space-y-6 pb-28 md:pb-24 max-w-6xl mx-auto">
+    <div className="space-y-6 pb-10 max-w-6xl mx-auto">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Library className="w-6 h-6 text-violet-400" />
-            <h2 className="text-2xl font-extrabold text-white tracking-tight">Library</h2>
-          </div>
-        </div>
+      <div className="space-y-1">
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">Library</h1>
+        <p className="text-sm text-neutral-400">
+          Import local audio, organize tags, spot duplicates, or identify songs.
+        </p>
       </div>
 
-      {/* Sub-navigation Tabs */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-white/10 pb-3">
-        {[
-          { id: 'local' as const, label: `Local Music (${localRecords.length})`, icon: FileAudio },
-          { id: 'categories' as const, label: 'Smart Categories', icon: Sparkles },
-          { id: 'metadata' as const, label: 'Metadata Manager', icon: Tags },
-          { id: 'duplicates' as const, label: `Duplicates (${duplicateGroups.length})`, icon: CopyCheck },
-          { id: 'intelligence' as const, label: 'Identify Song', icon: Activity },
-        ].map((tab) => {
-          const Icon = tab.icon;
+      {/* Underline Tab Bar */}
+      <div
+        role="tablist"
+        aria-label="Library sections"
+        className="flex items-center gap-1 border-b border-[var(--nm-border)] overflow-x-auto scrollbar-none"
+      >
+        {tabs.map((tab) => {
           const active = activeSubTab === tab.id;
           return (
             <button
               key={tab.id}
               type="button"
+              role="tab"
+              aria-selected={active}
               onClick={() => setActiveSubTab(tab.id)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                active
-                  ? 'nm-keep-white bg-violet-600 text-white shadow-md'
-                  : 'bg-white/5 text-neutral-400 hover:text-white hover:bg-white/10'
+              className={`relative inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                active ? 'text-white' : 'text-neutral-400 hover:text-white'
               }`}
             >
-              <Icon className="w-3.5 h-3.5" />
               <span>{tab.label}</span>
+              {tab.count !== null && (
+                <span className={`text-xs tabular-nums ${active ? 'text-neutral-300' : 'text-neutral-500'}`}>
+                  {tab.count}
+                </span>
+              )}
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="absolute left-2 right-2 bottom-0 h-0.5 rounded-full bg-[var(--nm-accent-primary)]"
+                />
+              )}
             </button>
           );
         })}
       </div>
 
-      {/* 1. LOCAL MUSIC IMPORT & CODEC INSPECTOR */}
+      {/* 1. LOCAL MUSIC */}
       {activeSubTab === 'local' && (
         <div className="space-y-5">
           <div
-            onDragOver={(e) => e.preventDefault()}
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (!isDraggingFiles) setIsDraggingFiles(true);
+            }}
+            onDragLeave={() => setIsDraggingFiles(false)}
             onDrop={(e) => {
               e.preventDefault();
+              setIsDraggingFiles(false);
               handleImportFiles(e.dataTransfer.files);
             }}
-            className="rounded-3xl bg-gradient-to-br from-violet-950/35 via-slate-900/60 to-cyan-950/25 border border-dashed border-violet-400/35 p-6 text-center space-y-3"
+            className={`rounded-2xl bg-[var(--nm-surface-card)] border border-dashed px-6 py-10 text-center space-y-4 transition-colors ${
+              isDraggingFiles
+                ? 'border-[var(--nm-accent-primary)] bg-white/[0.04]'
+                : 'border-[var(--nm-border-strong)]'
+            }`}
           >
-            <Upload className="w-8 h-8 text-cyan-400 mx-auto" />
-            <div className="space-y-1">
-              <h3 className="text-sm font-bold text-white">Import Local Audio Files or Folders</h3>
-              <p className="text-xs text-neutral-400 max-w-xl mx-auto">
-                Supports MP3, AAC, M4A, FLAC, WAV, OGG, Opus, ALAC, WMA, and AIFF. Parses ID3v2 tags, embedded cover art, sample rate &amp; lossless headers locally in your browser.
+            <div className="w-11 h-11 rounded-2xl bg-white/[0.06] border border-[var(--nm-border)] flex items-center justify-center mx-auto text-neutral-200">
+              <Upload className="w-5 h-5" />
+            </div>
+            <div className="space-y-1.5 max-w-md mx-auto">
+              <h2 className="text-base font-bold text-white tracking-tight">
+                Import audio files or folders
+              </h2>
+              <p className="text-xs sm:text-sm text-neutral-400 leading-relaxed">
+                Drop MP3, FLAC, WAV, AAC, M4A, OGG, Opus, or AIFF here. Tags and cover art are read privately on your device.
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
@@ -563,70 +617,45 @@ export const SmartLibraryView: React.FC = () => {
                 type="button"
                 disabled={importing}
                 onClick={() => fileInputRef.current?.click()}
-                className="nm-keep-white nm-btn-accent inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold shadow cursor-pointer"
+                className="nm-btn-cta inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-full bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] text-xs font-bold whitespace-nowrap cursor-pointer disabled:opacity-60"
               >
                 <Upload className="w-4 h-4" />
-                <span>{importing ? 'Inspecting Audio Headers...' : 'Choose Audio Files'}</span>
+                <span>{importing ? 'Importing files...' : 'Choose Audio Files'}</span>
               </button>
               <button
                 type="button"
                 disabled={importing}
                 onClick={() => folderInputRef.current?.click()}
-                className="nm-btn-glass inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-xs font-semibold text-white cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-full bg-white/6 hover:bg-white/12 border border-white/10 text-xs font-semibold text-neutral-200 hover:text-white whitespace-nowrap transition cursor-pointer disabled:opacity-60"
               >
-                <FolderOpen className="w-4 h-4 text-cyan-400" />
+                <FolderOpen className="w-4 h-4 text-neutral-300" />
                 <span>Scan Music Folder</span>
               </button>
             </div>
             {importNotice && (
-              <p className="text-xs font-semibold text-emerald-400 pt-1">{importNotice}</p>
+              <p className="text-xs font-medium text-emerald-400 pt-1">{importNotice}</p>
             )}
           </div>
 
-          {/* Device Codec Support Row */}
-          <div className="rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] p-4 space-y-2">
-            <div className="text-xs font-bold text-neutral-300">Browser Playback Compatibility</div>
-            <div className="flex flex-wrap gap-1.5">
-              {codecSupport.map((c) => (
-                <span
-                  key={c.format}
-                  className={`px-2 py-0.5 rounded-md text-[10px] font-mono border ${
-                    c.browserSupport === 'probably'
-                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                      : c.browserSupport === 'maybe'
-                      ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
-                      : 'bg-rose-500/10 border-rose-500/25 text-rose-300'
-                  }`}
-                >
-                  {c.format}: {c.browserSupport === 'unsupported' ? 'Not Supported' : c.browserSupport}
-                </span>
-              ))}
-            </div>
-          </div>
-
-          {/* Folder Filter + Imported Tracks */}
+          {/* Folder Filter */}
           {localFolders.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="nm-segmented inline-flex items-center p-0.5 rounded-xl gap-0.5 overflow-x-auto max-w-full scrollbar-none">
               <button
                 type="button"
                 onClick={() => setLocalFolderFilter('ALL')}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
-                  localFolderFilter === 'ALL'
-                    ? 'bg-violet-600 text-white'
-                    : 'bg-white/5 text-neutral-400 hover:text-white'
+                className={`px-3 py-1.5 min-h-[36px] rounded-[9px] text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  localFolderFilter === 'ALL' ? 'nm-segmented-active' : 'text-neutral-400 hover:text-white'
                 }`}
               >
-                All Folders ({localRecords.length})
+                All <span className="opacity-70 ml-0.5">{localRecords.length}</span>
               </button>
               {localFolders.map((f) => (
                 <button
                   key={f}
                   type="button"
                   onClick={() => setLocalFolderFilter(f)}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
-                    localFolderFilter === f
-                      ? 'bg-violet-600 text-white'
-                      : 'bg-white/5 text-neutral-400 hover:text-white'
+                  className={`px-3 py-1.5 min-h-[36px] rounded-[9px] text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    localFolderFilter === f ? 'nm-segmented-active' : 'text-neutral-400 hover:text-white'
                   }`}
                 >
                   {f}
@@ -635,15 +664,23 @@ export const SmartLibraryView: React.FC = () => {
             </div>
           )}
 
-          {filteredLocalRecords.length === 0 ? (
-            <div className="text-center py-12 rounded-2xl bg-white/[0.02] border border-white/5 text-xs text-neutral-400">
-              No local audio files imported yet. Drop MP3, FLAC, WAV, AAC, M4A, or OGG files above to start.
-            </div>
-          ) : (
-            <div className="space-y-2">
+          {/* Imported Tracks */}
+          {localRecords.length > 0 && filteredLocalRecords.length === 0 ? (
+            <p className="text-sm text-neutral-400 py-8 text-center">No files in this folder.</p>
+          ) : filteredLocalRecords.length > 0 ? (
+            <div className="rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] divide-y divide-white/[0.06] overflow-hidden">
               {filteredLocalRecords.map((rec) => {
                 const track = dbService.applyMetadataOverride(rec.track);
                 const fb = generateDistinctiveArtworkUrl(track.title, track.artist);
+                const specParts: string[] = [];
+                if (track.audioSpecs?.format) specParts.push(track.audioSpecs.format.toUpperCase());
+                specParts.push(`${(rec.fileSizeBytes / (1024 * 1024)).toFixed(1)} MB`);
+                if (track.audioSpecs?.sampleRateHz) {
+                  specParts.push(`${(track.audioSpecs.sampleRateHz / 1000).toFixed(1)} kHz`);
+                }
+                if (track.audioSpecs?.channels) specParts.push(`${track.audioSpecs.channels}ch`);
+                if (rec.folderName) specParts.push(rec.folderName);
+
                 return (
                   <div
                     key={rec.id}
@@ -653,9 +690,9 @@ export const SmartLibraryView: React.FC = () => {
                         filteredLocalRecords.map((r) => r.track)
                       )
                     }
-                    className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/5 transition cursor-pointer"
+                    className="group flex items-center justify-between gap-3 px-4 py-3 hover:bg-white/[0.04] transition-colors cursor-pointer"
                   >
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="flex items-center gap-3.5 min-w-0 flex-1">
                       <img
                         src={getTrackArtwork(track)}
                         alt={track.title}
@@ -664,50 +701,43 @@ export const SmartLibraryView: React.FC = () => {
                         }}
                         className="w-11 h-11 rounded-xl object-cover bg-neutral-900 shrink-0"
                       />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <h4 className="text-sm font-bold text-white truncate">{track.title}</h4>
-                          {track.audioSpecs?.format && (
-                            <span className="px-1.5 py-0.5 rounded bg-white/10 text-[9px] font-mono text-neutral-200 uppercase">
-                              {track.audioSpecs.format}
-                            </span>
-                          )}
-                          {track.audioSpecs?.isLossless && (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[9px] font-bold text-emerald-300">
-                              Lossless
-                            </span>
-                          )}
-                        </div>
+                      <div className="min-w-0 space-y-0.5">
+                        <h3 className="text-sm font-semibold text-white truncate">{track.title}</h3>
                         <p className="text-xs text-neutral-400 truncate">
-                          {track.artist} {track.album ? `· ${track.album}` : ''}
+                          {track.artist}
+                          {track.album ? ` · ${track.album}` : ''}
                         </p>
-                        <p className="text-[10px] text-neutral-500 font-mono">
-                          {(rec.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB
-                          {track.audioSpecs?.sampleRateHz ? ` · ${(track.audioSpecs.sampleRateHz / 1000).toFixed(1)} kHz` : ''}
-                          {track.audioSpecs?.channels ? ` · ${track.audioSpecs.channels}ch` : ''}
-                          {` · ${rec.folderName}`}
+                        <p className="text-[11px] text-neutral-500 tabular-nums truncate">
+                          {track.audioSpecs?.isLossless && (
+                            <span className="text-emerald-400 font-medium">Lossless · </span>
+                          )}
+                          {specParts.join(' · ')}
                         </p>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                    <div
+                      className="flex items-center gap-1 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <button
                         type="button"
                         onClick={() => {
                           setActiveSubTab('intelligence');
                           handleAnalyzeBlob(rec.blob, track.title, track.genre);
                         }}
-                        className="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 text-[11px] font-semibold cursor-pointer"
+                        className="hidden sm:inline-flex items-center px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-medium text-neutral-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
                       >
                         Analyze
                       </button>
                       <button
                         type="button"
                         onClick={() => openEditor(track)}
-                        className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-neutral-300 hover:text-white cursor-pointer"
-                        title="Edit Metadata"
+                        className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                        title="Edit metadata"
+                        aria-label={`Edit metadata for ${track.title}`}
                       >
-                        <Edit3 className="w-3.5 h-3.5" />
+                        <Edit3 className="w-4 h-4" />
                       </button>
                       <button
                         type="button"
@@ -717,40 +747,84 @@ export const SmartLibraryView: React.FC = () => {
                             filteredLocalRecords.map((r) => r.track)
                           )
                         }
-                        className="p-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white cursor-pointer"
+                        className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-neutral-200 hover:text-white hover:bg-white/10 transition cursor-pointer"
                         title="Play"
+                        aria-label={`Play ${track.title}`}
                       >
-                        <Play className="w-3.5 h-3.5 fill-white" />
+                        <Play className="w-4 h-4 fill-current" />
                       </button>
                       <button
                         type="button"
                         onClick={() => dbService.deleteLocalTrack(rec.id)}
-                        className="p-2 rounded-lg text-neutral-400 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
-                        title="Remove local track"
+                        className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-neutral-400 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
+                        title="Remove local file"
+                        aria-label={`Remove ${track.title}`}
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
                 );
               })}
             </div>
-          )}
+          ) : null}
+
+          {/* Collapsible Supported Audio Formats */}
+          <div className="rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] overflow-hidden">
+            <button
+              type="button"
+              aria-expanded={showFormatSupport}
+              onClick={() => setShowFormatSupport((prev) => !prev)}
+              className="w-full flex items-center justify-between gap-3 px-4 py-3.5 min-h-[48px] text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
+            >
+              <span className="text-xs font-semibold text-neutral-200">Supported audio formats</span>
+              <span className="inline-flex items-center gap-2 text-xs text-neutral-400 tabular-nums shrink-0">
+                <span>{playableFormatCount} ready on this device</span>
+                {showFormatSupport ? (
+                  <ChevronUp className="w-4 h-4" />
+                ) : (
+                  <ChevronDown className="w-4 h-4" />
+                )}
+              </span>
+            </button>
+            {showFormatSupport && (
+              <div className="px-4 py-3.5 border-t border-[var(--nm-border)] space-y-2 text-xs">
+                {groupedCodecSupport.supported.length > 0 && (
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <span className="font-semibold text-emerald-400 w-24 shrink-0">Supported</span>
+                    <span className="text-neutral-300">{groupedCodecSupport.supported.join(' · ')}</span>
+                  </div>
+                )}
+                {groupedCodecSupport.limited.length > 0 && (
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <span className="font-semibold text-amber-400 w-24 shrink-0">Limited</span>
+                    <span className="text-neutral-300">{groupedCodecSupport.limited.join(' · ')}</span>
+                  </div>
+                )}
+                {groupedCodecSupport.unsupported.length > 0 && (
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <span className="font-semibold text-neutral-500 w-24 shrink-0">Unsupported</span>
+                    <span className="text-neutral-400">{groupedCodecSupport.unsupported.join(' · ')}</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
       {/* 2. SMART CATEGORIES */}
       {activeSubTab === 'categories' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap gap-2">
+          <div className="nm-segmented inline-flex items-center p-0.5 rounded-xl gap-0.5 overflow-x-auto max-w-full scrollbar-none">
             {[
               { id: 'most_played' as const, label: 'Most Played' },
               { id: 'least_played' as const, label: 'Least Played' },
               { id: 'never_played' as const, label: 'Never Played' },
               { id: 'recent' as const, label: 'Recently Added' },
-              { id: 'genres' as const, label: 'By Genre' },
-              { id: 'artists' as const, label: 'By Artist' },
-              { id: 'folders' as const, label: 'By Folder' },
+              { id: 'genres' as const, label: 'Genre' },
+              { id: 'artists' as const, label: 'Artist' },
+              { id: 'folders' as const, label: 'Folder' },
             ].map((c) => (
               <button
                 key={c.id}
@@ -759,10 +833,8 @@ export const SmartLibraryView: React.FC = () => {
                   setCategoryFilter(c.id);
                   setSelectedGroupValue('ALL');
                 }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${
-                  categoryFilter === c.id
-                    ? 'bg-violet-600 text-white'
-                    : 'bg-white/5 text-neutral-400 hover:text-white'
+                className={`px-3 py-1.5 min-h-[36px] rounded-[9px] text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  categoryFilter === c.id ? 'nm-segmented-active' : 'text-neutral-400 hover:text-white'
                 }`}
               >
                 {c.label}
@@ -771,49 +843,51 @@ export const SmartLibraryView: React.FC = () => {
           </div>
 
           {categoryGroups.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setSelectedGroupValue('ALL')}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
-                  selectedGroupValue === 'ALL'
-                    ? 'bg-cyan-600 text-white'
-                    : 'bg-white/5 text-neutral-400 hover:text-white'
-                }`}
-              >
-                All ({libraryPool.length})
-              </button>
-              {categoryGroups.map((g) => (
+            <div>
+              <div className="nm-segmented inline-flex items-center p-0.5 rounded-xl gap-0.5 overflow-x-auto max-w-full scrollbar-none">
                 <button
-                  key={g}
                   type="button"
-                  onClick={() => setSelectedGroupValue(g)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
-                    selectedGroupValue === g
-                      ? 'bg-cyan-600 text-white'
-                      : 'bg-white/5 text-neutral-400 hover:text-white'
+                  onClick={() => setSelectedGroupValue('ALL')}
+                  className={`px-2.5 py-1.5 min-h-[34px] rounded-[9px] text-xs font-medium tabular-nums whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    selectedGroupValue === 'ALL' ? 'nm-segmented-active' : 'text-neutral-400 hover:text-white'
                   }`}
                 >
-                  {g}
+                  All <span className="opacity-70 ml-0.5">{libraryPool.length}</span>
                 </button>
-              ))}
+                {categoryGroups.map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => setSelectedGroupValue(g)}
+                    className={`px-2.5 py-1.5 min-h-[34px] rounded-[9px] text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      selectedGroupValue === g ? 'nm-segmented-active' : 'text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    {g}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
           {categoryTracks.length === 0 ? (
-            <div className="text-center py-12 rounded-2xl bg-white/[0.02] border border-white/5 text-xs text-neutral-400">
-              No tracks match this category yet. Play, favorite, or import songs to build your smart library.
+            <div className="rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] py-14 px-6 text-center space-y-1.5">
+              <p className="text-sm font-semibold text-white">No songs in this view yet</p>
+              <p className="text-xs text-neutral-400">
+                Play, like, or import music to organize it automatically here.
+              </p>
             </div>
           ) : (
-            <div className="space-y-1.5">
+            <div className="rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] divide-y divide-white/[0.06] overflow-hidden">
               {categoryTracks.slice(0, 60).map((t) => {
                 const plays = playCounts.get(t.id) || 0;
                 const fb = generateDistinctiveArtworkUrl(t.title, t.artist);
                 return (
-                  <div
+                  <button
                     key={t.id}
+                    type="button"
                     onClick={() => playTrack(t, categoryTracks)}
-                    className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/5 cursor-pointer"
+                    className="w-full flex items-center justify-between gap-3 px-4 py-2.5 min-h-[56px] text-left hover:bg-white/[0.04] transition-colors cursor-pointer"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <img
@@ -825,16 +899,17 @@ export const SmartLibraryView: React.FC = () => {
                         className="w-10 h-10 rounded-lg object-cover bg-neutral-900 shrink-0"
                       />
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-white truncate">{t.title}</p>
-                        <p className="text-[11px] text-neutral-400 truncate">
-                          {t.artist} {t.genre ? `· ${t.genre}` : ''}
+                        <p className="text-sm font-semibold text-white truncate">{t.title}</p>
+                        <p className="text-xs text-neutral-400 truncate">
+                          {t.artist}
+                          {t.genre ? ` · ${t.genre}` : ''}
                         </p>
                       </div>
                     </div>
-                    <span className="text-[11px] font-mono text-neutral-400 shrink-0">
+                    <span className="text-xs text-neutral-400 tabular-nums whitespace-nowrap shrink-0">
                       {plays} {plays === 1 ? 'play' : 'plays'}
                     </span>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -842,42 +917,53 @@ export const SmartLibraryView: React.FC = () => {
         </div>
       )}
 
-      {/* 3. METADATA MANAGER */}
+      {/* 3. METADATA */}
       {activeSubTab === 'metadata' && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
+              <div className="relative w-full sm:w-64">
+                <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={metaSearch}
                   onChange={(e) => setMetaSearch(e.target.value)}
-                  placeholder="Filter library..."
-                  className="pl-8 pr-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs text-white focus:outline-none focus:border-violet-500"
+                  placeholder="Filter tracks..."
+                  className="w-full pl-9 pr-8 py-2 min-h-[40px] rounded-xl bg-white/[0.05] border border-[var(--nm-border)] text-xs text-white placeholder:text-neutral-500 focus:outline-none focus:border-[var(--nm-accent-primary)]"
                 />
+                {metaSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setMetaSearch('')}
+                    aria-label="Clear filter"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-neutral-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
-              {[
-                { id: 'all' as const, label: 'All Tracks' },
-                { id: 'missing_meta' as const, label: 'Missing Album/Genre/Year' },
-                { id: 'missing_art' as const, label: 'Missing Artwork' },
-              ].map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setMetaFilter(m.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${
-                    metaFilter === m.id
-                      ? 'bg-violet-600 text-white'
-                      : 'bg-white/5 text-neutral-400 hover:text-white'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
+
+              <div className="nm-segmented inline-flex items-center p-0.5 rounded-xl gap-0.5 overflow-x-auto max-w-full scrollbar-none">
+                {[
+                  { id: 'all' as const, label: 'All' },
+                  { id: 'missing_meta' as const, label: 'Missing tags' },
+                  { id: 'missing_art' as const, label: 'Missing art' },
+                ].map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setMetaFilter(m.id)}
+                    className={`px-3 py-1.5 min-h-[36px] rounded-[9px] text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      metaFilter === m.id ? 'nm-segmented-active' : 'text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <input
                 ref={metadataImportRef}
                 type="file"
@@ -892,107 +978,109 @@ export const SmartLibraryView: React.FC = () => {
                     setMetaNotice(`Imported metadata for ${n} tracks.`);
                     refreshLibraryData();
                   } catch {
-                    setMetaNotice('Invalid JSON metadata backup file.');
+                    setMetaNotice('Invalid metadata backup file.');
                   }
                 }}
               />
               <button
                 type="button"
                 onClick={handleExportMetadata}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-neutral-200 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-white/6 hover:bg-white/12 border border-white/10 text-xs font-semibold text-neutral-200 hover:text-white whitespace-nowrap transition cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5 text-cyan-400" />
-                <span>Backup JSON</span>
+                <Download className="w-3.5 h-3.5" />
+                <span>Backup</span>
               </button>
               <button
                 type="button"
                 onClick={() => metadataImportRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-neutral-200 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-white/6 hover:bg-white/12 border border-white/10 text-xs font-semibold text-neutral-200 hover:text-white whitespace-nowrap transition cursor-pointer"
               >
-                <Upload className="w-3.5 h-3.5 text-violet-400" />
-                <span>Restore JSON</span>
+                <Upload className="w-3.5 h-3.5" />
+                <span>Restore</span>
               </button>
             </div>
           </div>
 
           {metaNotice && (
-            <div className="px-3.5 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs text-emerald-300">
-              {metaNotice}
-            </div>
+            <p className="text-xs font-medium text-emerald-400">{metaNotice}</p>
           )}
 
           {/* Bulk Editor Bar */}
           {selectedIds.size > 0 && (
-            <div className="p-4 rounded-2xl bg-violet-950/35 border border-violet-400/30 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-white">
-                  Bulk Edit ({selectedIds.size} selected)
+            <div className="p-4 rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border-strong)] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-white tabular-nums">
+                  Bulk edit · {selectedIds.size} selected
                 </span>
                 <button
                   type="button"
-                  onClick={() => setSelectedIds(new Set())}
-                  className="text-xs text-neutral-400 hover:text-white"
+                  onClick={() => {
+                    setSelectedIds(new Set());
+                    setBulkPreviewConfirm(false);
+                  }}
+                  className="text-xs text-neutral-400 hover:text-white transition cursor-pointer"
                 >
                   Clear selection
                 </button>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                 <input
                   type="text"
-                  placeholder="Set Album..."
+                  placeholder="Album"
                   value={bulkDraft.album}
                   onChange={(e) => setBulkDraft((d) => ({ ...d, album: e.target.value }))}
-                  className="px-2.5 py-1.5 rounded-lg bg-black/30 border border-white/10 text-xs text-white"
+                  className="px-3 py-2 min-h-[38px] rounded-xl bg-white/[0.05] border border-[var(--nm-border)] text-xs text-white placeholder:text-neutral-500 focus:outline-none focus:border-[var(--nm-accent-primary)]"
                 />
                 <input
                   type="text"
-                  placeholder="Set Genre..."
+                  placeholder="Genre"
                   value={bulkDraft.genre}
                   onChange={(e) => setBulkDraft((d) => ({ ...d, genre: e.target.value }))}
-                  className="px-2.5 py-1.5 rounded-lg bg-black/30 border border-white/10 text-xs text-white"
+                  className="px-3 py-2 min-h-[38px] rounded-xl bg-white/[0.05] border border-[var(--nm-border)] text-xs text-white placeholder:text-neutral-500 focus:outline-none focus:border-[var(--nm-accent-primary)]"
                 />
                 <input
                   type="text"
-                  placeholder="Set Year (e.g. 2024)..."
+                  placeholder="Year (e.g. 2024)"
                   value={bulkDraft.releaseDate}
                   onChange={(e) => setBulkDraft((d) => ({ ...d, releaseDate: e.target.value }))}
-                  className="px-2.5 py-1.5 rounded-lg bg-black/30 border border-white/10 text-xs text-white"
+                  className="px-3 py-2 min-h-[38px] rounded-xl bg-white/[0.05] border border-[var(--nm-border)] text-xs text-white placeholder:text-neutral-500 focus:outline-none focus:border-[var(--nm-accent-primary)]"
                 />
                 <input
                   type="text"
-                  placeholder="Set Folder..."
+                  placeholder="Folder"
                   value={bulkDraft.folderName}
                   onChange={(e) => setBulkDraft((d) => ({ ...d, folderName: e.target.value }))}
-                  className="px-2.5 py-1.5 rounded-lg bg-black/30 border border-white/10 text-xs text-white"
+                  className="px-3 py-2 min-h-[38px] rounded-xl bg-white/[0.05] border border-[var(--nm-border)] text-xs text-white placeholder:text-neutral-500 focus:outline-none focus:border-[var(--nm-accent-primary)]"
                 />
               </div>
-              <div className="flex items-center justify-end gap-2">
+              <div className="flex flex-wrap items-center justify-end gap-2">
                 {!bulkPreviewConfirm ? (
                   <button
                     type="button"
+                    disabled={!hasBulkDraftValues}
                     onClick={() => setBulkPreviewConfirm(true)}
-                    className="nm-keep-white px-3.5 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white cursor-pointer"
+                    className="nm-btn-cta px-4 py-2 min-h-[38px] rounded-full bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] text-xs font-bold cursor-pointer disabled:opacity-40"
                   >
-                    Review &amp; Apply Changes
+                    Review &amp; Apply
                   </button>
                 ) : (
                   <>
-                    <span className="text-xs text-amber-300">
-                      Confirm saving overrides to {selectedIds.size} tracks?
+                    <span className="text-xs text-amber-400">
+                      Save changes to {selectedIds.size} tracks?
                     </span>
                     <button
                       type="button"
                       onClick={() => setBulkPreviewConfirm(false)}
-                      className="px-3 py-1.5 rounded-xl bg-white/5 text-xs text-neutral-300"
+                      className="px-3 py-2 min-h-[38px] rounded-full bg-white/6 hover:bg-white/12 text-xs font-semibold text-neutral-300 cursor-pointer"
                     >
                       Cancel
                     </button>
                     <button
                       type="button"
                       onClick={applyBulkEdit}
-                      className="nm-keep-white px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white cursor-pointer"
+                      className="nm-btn-cta px-4 py-2 min-h-[38px] rounded-full bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] text-xs font-bold cursor-pointer"
                     >
-                      Approve &amp; Save
+                      Confirm &amp; Save
                     </button>
                   </>
                 )}
@@ -1000,87 +1088,100 @@ export const SmartLibraryView: React.FC = () => {
             </div>
           )}
 
-          <div className="space-y-1.5">
-            {metadataTracks.slice(0, 60).map((t) => {
-              const checked = selectedIds.has(t.id);
-              return (
-                <div
-                  key={t.id}
-                  className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-white/[0.03] border border-white/5"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => {
-                        const next = new Set(selectedIds);
-                        if (checked) next.delete(t.id);
-                        else next.add(t.id);
-                        setSelectedIds(next);
-                      }}
-                      className="accent-violet-500 cursor-pointer"
-                    />
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-white truncate">{t.title}</p>
-                      <p className="text-[11px] text-neutral-400 truncate">
-                        {t.artist} · {t.album || 'No Album'} · {t.genre || 'No Genre'} · {t.releaseDate || 'No Year'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => openEditor(t)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-xs font-semibold text-neutral-200 cursor-pointer shrink-0"
+          {metadataTracks.length === 0 ? (
+            <div className="rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] py-14 px-6 text-center space-y-1.5">
+              <p className="text-sm font-semibold text-white">No tracks to edit</p>
+              <p className="text-xs text-neutral-400">
+                {libraryPool.length === 0
+                  ? 'Import local files, like songs, or play tracks to edit their tags here.'
+                  : 'Try a different filter or search phrase.'}
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] divide-y divide-white/[0.06] overflow-hidden">
+              {metadataTracks.slice(0, 60).map((t) => {
+                const checked = selectedIds.has(t.id);
+                return (
+                  <div
+                    key={t.id}
+                    className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-white/[0.03] transition-colors"
                   >
-                    <Edit3 className="w-3 h-3" /> Edit
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+                    <label className="flex items-center gap-3.5 min-w-0 flex-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => {
+                          const next = new Set(selectedIds);
+                          if (checked) next.delete(t.id);
+                          else next.add(t.id);
+                          setSelectedIds(next);
+                        }}
+                        className="w-4 h-4 rounded accent-[var(--nm-accent-primary)] cursor-pointer shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-white truncate">{t.title}</p>
+                        <p className="text-xs text-neutral-400 truncate">
+                          {[t.artist, t.album || 'No album', t.genre || 'No genre', t.releaseDate || 'No year'].join(' · ')}
+                        </p>
+                      </div>
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={() => openEditor(t)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg bg-white/6 hover:bg-white/12 text-xs font-semibold text-neutral-200 hover:text-white transition cursor-pointer shrink-0"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>Edit</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
       {/* 4. DUPLICATES & VERSION CLASSIFIER */}
       {activeSubTab === 'duplicates' && (
-        <div className="space-y-5">
-          <div className="space-y-3">
-            <h3 className="text-sm font-bold text-white">Potential Library Duplicates</h3>
+        <div className="space-y-6">
+          <section className="space-y-3">
+            <h2 className="text-base font-bold text-white tracking-tight">Potential duplicates</h2>
             {duplicateGroups.length === 0 ? (
-              <div className="p-5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center gap-2 text-xs text-emerald-300">
-                <Check className="w-4 h-4 shrink-0" />
-                <span>No duplicate songs or identical file hashes detected across your library.</span>
+              <div className="px-4 py-4 rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] flex items-center gap-2.5 text-sm text-neutral-300">
+                <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>No duplicate songs found in your library.</span>
               </div>
             ) : (
               <div className="space-y-3">
                 {duplicateGroups.map((grp) => (
                   <div
                     key={grp.key}
-                    className="p-4 rounded-2xl bg-amber-500/5 border border-amber-400/25 space-y-2.5"
+                    className="rounded-2xl bg-[var(--nm-surface-card)] border border-amber-500/25 overflow-hidden"
                   >
-                    <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
-                      <AlertTriangle className="w-4 h-4" />
-                      <span>{grp.reason} ({grp.tracks.length} copies)</span>
+                    <div className="flex items-center gap-2 px-4 py-3 border-b border-[var(--nm-border)] text-xs font-semibold text-amber-400">
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                      <span className="tabular-nums">
+                        {grp.reason} · {grp.tracks.length} copies
+                      </span>
                     </div>
-                    <div className="space-y-1.5">
+                    <div className="divide-y divide-white/[0.06]">
                       {grp.tracks.map((tr) => (
                         <div
                           key={`${grp.key}-${tr.id}`}
-                          className="flex items-center justify-between gap-3 p-2 rounded-xl bg-black/25 text-xs"
+                          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
                         >
-                          <div className="min-w-0">
-                            <span className="font-semibold text-white">{tr.title}</span>
-                            <span className="text-neutral-400"> — {tr.artist}</span>
-                            <span className="ml-2 text-[10px] font-mono text-neutral-500">
-                              [{tr.primarySource}] {Math.round(tr.durationSeconds || 0)}s
-                            </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-semibold text-white truncate">{tr.title}</p>
+                            <p className="text-xs text-neutral-400 tabular-nums truncate">
+                              {tr.artist} · {tr.primarySource} · {Math.round(tr.durationSeconds || 0)}s
+                            </p>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
                               type="button"
                               onClick={() => playTrack(tr)}
-                              className="px-2 py-1 rounded bg-white/5 hover:bg-white/10 text-[11px] text-white cursor-pointer"
+                              className="px-3 py-1.5 min-h-[36px] rounded-lg bg-white/6 hover:bg-white/12 text-xs font-semibold text-neutral-200 hover:text-white transition cursor-pointer"
                             >
                               Play
                             </button>
@@ -1088,7 +1189,7 @@ export const SmartLibraryView: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => dbService.deleteLocalTrack(tr.id)}
-                                className="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 text-[11px] text-rose-300 cursor-pointer"
+                                className="px-3 py-1.5 min-h-[36px] rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-xs font-semibold text-rose-400 transition cursor-pointer"
                               >
                                 Remove Local
                               </button>
@@ -1097,7 +1198,7 @@ export const SmartLibraryView: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => deleteDownloadedTrack(downloadIds.get(tr.id)!)}
-                                className="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 text-[11px] text-rose-300 cursor-pointer"
+                                className="px-3 py-1.5 min-h-[36px] rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-xs font-semibold text-rose-400 transition cursor-pointer"
                               >
                                 Remove Download
                               </button>
@@ -1110,65 +1211,69 @@ export const SmartLibraryView: React.FC = () => {
                 ))}
               </div>
             )}
-          </div>
+          </section>
 
-          <div className="space-y-3">
-            <h3 className="text-sm font-bold text-white">Version &amp; Variant Classifier</h3>
-            <div className="flex flex-wrap gap-1.5">
+          <section className="space-y-3">
+            <h2 className="text-base font-bold text-white tracking-tight">Version classifier</h2>
+            <div className="nm-segmented inline-flex items-center p-0.5 rounded-xl gap-0.5 overflow-x-auto max-w-full scrollbar-none">
               {(['ALL', 'Original', 'Remix', 'Acoustic', 'Live', 'Cover', 'Instrumental', 'Slowed / Reverb'] as const).map((v) => (
                 <button
                   key={v}
                   type="button"
                   onClick={() => setVariantFilter(v)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
-                    variantFilter === v ? 'bg-violet-600 text-white' : 'bg-white/5 text-neutral-400 hover:text-white'
+                  className={`px-3 py-1.5 min-h-[36px] rounded-[9px] text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    variantFilter === v ? 'nm-segmented-active' : 'text-neutral-400 hover:text-white'
                   }`}
                 >
-                  {v}
+                  {v === 'ALL' ? 'All' : v}
                 </button>
               ))}
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {variantFilteredTracks.slice(0, 30).map((t) => (
-                <div
-                  key={t.id}
-                  onClick={() => playTrack(t)}
-                  className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white/[0.03] border border-white/5 cursor-pointer hover:bg-white/[0.07]"
-                >
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-white truncate">{t.title}</p>
-                    <p className="text-[11px] text-neutral-400 truncate">{t.artist}</p>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-md bg-violet-500/15 border border-violet-500/30 text-[10px] font-bold text-violet-300 shrink-0">
-                    {classifyTrackVariant(t)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
+
+            {variantFilteredTracks.length === 0 ? (
+              <p className="text-sm text-neutral-400 py-8 text-center rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)]">
+                No tracks match this version filter yet.
+              </p>
+            ) : (
+              <div className="rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] grid grid-cols-1 sm:grid-cols-2 overflow-hidden">
+                {variantFilteredTracks.slice(0, 30).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => playTrack(t)}
+                    className="flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-white/[0.04] transition-colors cursor-pointer border-t border-[var(--nm-border)] first:border-t-0 sm:[&:nth-child(2)]:border-t-0 sm:odd:border-r sm:[&:last-child:nth-child(odd)]:col-span-2 sm:[&:last-child:nth-child(odd)]:border-r-0"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-white truncate">{t.title}</p>
+                      <p className="text-xs text-neutral-400 truncate">{t.artist}</p>
+                    </div>
+                    <span className="text-xs font-medium text-neutral-400 whitespace-nowrap shrink-0">
+                      {classifyTrackVariant(t)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
         </div>
       )}
 
-      {/* 5. SONG RECOGNITION & REAL AUDIO DSP ANALYSIS */}
+      {/* 5. IDENTIFY SONG & AUDIO ANALYZER */}
       {activeSubTab === 'intelligence' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
           {/* Song Recognition */}
-          <div className="p-5 rounded-3xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-4">
+          <div className="p-5 sm:p-6 rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-4">
             <div className="space-y-1">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Mic className="w-4 h-4 text-cyan-400" />
-                <span>Song Recognition &amp; Lyric Identification</span>
-              </h3>
-              <p className="text-xs text-neutral-400">
-                Enter partial lyrics, Hinglish lines, 90s movie scenes, or paste a music link to verify the original release.
+              <h2 className="text-base font-bold text-white tracking-tight">Song recognition</h2>
+              <p className="text-xs text-neutral-400 leading-relaxed">
+                Enter partial lyrics, Hinglish lines, movie scenes, or paste a music link to find the original release.
               </p>
             </div>
 
-            {/* Era & Mode Focus Selector */}
-            <div className="flex flex-wrap gap-1.5">
+            <div className="nm-segmented inline-flex items-center p-0.5 rounded-xl gap-0.5 overflow-x-auto max-w-full scrollbar-none">
               {[
                 { id: 'all' as const, label: 'All Eras' },
-                { id: '90s' as const, label: '80s / 90s Classic' },
+                { id: '90s' as const, label: '80s / 90s' },
                 { id: 'lyrics' as const, label: 'Lyric Line' },
                 { id: 'movie' as const, label: 'Movie / Scene' },
               ].map((mode) => (
@@ -1176,10 +1281,8 @@ export const SmartLibraryView: React.FC = () => {
                   key={mode.id}
                   type="button"
                   onClick={() => setRecognitionFocus(mode.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                    recognitionFocus === mode.id
-                      ? 'bg-cyan-600 text-white'
-                      : 'bg-white/5 text-neutral-400 hover:text-white'
+                  className={`px-3 py-1.5 min-h-[34px] rounded-[9px] text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    recognitionFocus === mode.id ? 'nm-segmented-active' : 'text-neutral-400 hover:text-white'
                   }`}
                 >
                   {mode.label}
@@ -1187,30 +1290,31 @@ export const SmartLibraryView: React.FC = () => {
               ))}
             </div>
 
-            <form onSubmit={handleRecognizeSong} className="flex gap-2">
+            <form onSubmit={handleRecognizeSong} className="flex items-center gap-2">
               <input
                 type="text"
                 value={recognitionQuery}
                 onChange={(e) => setRecognitionQuery(e.target.value)}
                 placeholder={
                   recognitionFocus === '90s'
-                    ? "Type 80s/90s song, movie or lyric (e.g. 'tip tip barsa paani')..."
+                    ? "80s/90s song, movie, or lyric..."
                     : recognitionFocus === 'lyrics'
-                    ? "Paste any lyric line (e.g. 'tu safar mera hai tu hi meri manzil')..."
+                    ? "Paste any lyric line..."
                     : recognitionFocus === 'movie'
-                    ? "Describe movie or scene (e.g. 'train station song ddlj')..."
-                    : "Type lyrics, 90s classic, or song clue..."
+                    ? "Describe a movie or scene..."
+                    : "Type lyrics, classic title, or clue..."
                 }
-                className="flex-1 min-w-0 px-3.5 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white focus:outline-none focus:border-cyan-400"
+                className="flex-1 min-w-0 px-3.5 py-2.5 min-h-[44px] rounded-xl bg-white/[0.05] border border-[var(--nm-border)] text-xs sm:text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-[var(--nm-accent-primary)]"
               />
               <button
                 type="button"
                 onClick={handleVoiceClueInput}
                 title="Speak lyrics or clue"
-                className={`p-2 rounded-xl border transition cursor-pointer shrink-0 ${
+                aria-label="Speak lyrics or clue"
+                className={`inline-flex items-center justify-center w-11 h-11 rounded-xl border transition cursor-pointer shrink-0 ${
                   isListeningVoice
-                    ? 'bg-rose-500/20 border-rose-500/50 text-rose-300 animate-pulse'
-                    : 'bg-white/5 border-white/10 text-neutral-300 hover:text-white hover:bg-white/10'
+                    ? 'bg-rose-500/20 border-rose-500/50 text-rose-400'
+                    : 'bg-white/[0.05] border-[var(--nm-border)] text-neutral-300 hover:text-white hover:bg-white/10'
                 }`}
               >
                 <Mic className="w-4 h-4" />
@@ -1218,15 +1322,15 @@ export const SmartLibraryView: React.FC = () => {
               <button
                 type="submit"
                 disabled={recognizing}
-                className="nm-keep-white px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-xs font-bold text-white cursor-pointer shrink-0"
+                className="nm-btn-cta px-4 py-2.5 min-h-[44px] rounded-full bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] text-xs font-bold whitespace-nowrap cursor-pointer shrink-0 disabled:opacity-60"
               >
                 {recognizing ? 'Matching...' : 'Identify'}
               </button>
             </form>
 
-            {/* Quick Example Clues */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] text-neutral-500 mr-1">Try:</span>
+            {/* Plain Inline Example Links */}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-neutral-400">
+              <span className="text-neutral-500">Try:</span>
               {[
                 'tu safar mera hai tu hi meri manzil',
                 'tip tip barsa paani 90s',
@@ -1240,7 +1344,7 @@ export const SmartLibraryView: React.FC = () => {
                     setRecognitionQuery(sample);
                     void runRecognizeSong(sample, 'all');
                   }}
-                  className="px-2 py-0.5 rounded-md bg-white/[0.04] hover:bg-white/10 border border-white/10 text-[10px] text-neutral-300 hover:text-white cursor-pointer"
+                  className="hover:text-white underline decoration-current/30 hover:decoration-current/70 underline-offset-4 transition cursor-pointer text-left"
                 >
                   {sample}
                 </button>
@@ -1248,115 +1352,112 @@ export const SmartLibraryView: React.FC = () => {
             </div>
 
             {recognitionResult && (
-              <div className="p-4 rounded-2xl bg-black/25 border border-white/10 space-y-3">
+              <div className="pt-4 border-t border-[var(--nm-border)] space-y-3.5">
                 {recognitionResult.success && recognitionResult.track ? (
                   <>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-emerald-300">
-                        Match {recognitionResult.confidence ? `(${recognitionResult.confidence}%)` : ''}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-emerald-400 tabular-nums">
+                        Match{recognitionResult.confidence ? ` · ${recognitionResult.confidence}%` : ''}
                       </span>
-                      <div className="flex items-center gap-1.5 text-[10px] text-neutral-400">
-                        {(recognitionResult.albumOrMovie || recognitionResult.track.album) && (
-                          <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10">
-                            {recognitionResult.albumOrMovie || recognitionResult.track.album}
-                          </span>
-                        )}
-                        {recognitionResult.releaseYear && (
-                          <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10 font-mono">
-                            {recognitionResult.releaseYear}
-                          </span>
-                        )}
-                      </div>
+                      <span className="text-neutral-400 tabular-nums">
+                        {[
+                          recognitionResult.albumOrMovie || recognitionResult.track.album,
+                          recognitionResult.releaseYear,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3.5">
                       <img
                         src={getTrackArtwork(recognitionResult.track)}
                         alt={recognitionResult.track.title}
-                        className="w-12 h-12 rounded-xl object-cover bg-neutral-900 shrink-0"
+                        className="w-14 h-14 rounded-xl object-cover bg-neutral-900 shrink-0"
                       />
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-bold text-white truncate">
                           {recognitionResult.track.title}
                         </p>
-                        <p className="text-xs text-neutral-400 truncate">
+                        <p className="text-xs text-neutral-400 truncate mt-0.5">
                           {recognitionResult.track.artist}
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => playTrack(recognitionResult.track!)}
-                        className="nm-keep-white px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white cursor-pointer"
+                        className="nm-btn-cta inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-full bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] text-xs font-bold whitespace-nowrap cursor-pointer shrink-0"
                       >
-                        Play
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>Play</span>
                       </button>
                     </div>
 
                     {recognitionResult.matchedLyricSnippet && (
-                      <div className="p-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-[11px] text-cyan-200 italic">
+                      <p className="text-xs text-neutral-300 italic leading-relaxed">
                         &ldquo;{recognitionResult.matchedLyricSnippet}&rdquo;
-                      </div>
+                      </p>
                     )}
 
                     {recognitionResult.explanation && (
-                      <p className="text-[11px] text-neutral-400">{recognitionResult.explanation}</p>
+                      <p className="text-xs text-neutral-400 leading-relaxed">
+                        {recognitionResult.explanation}
+                      </p>
                     )}
 
                     {recognitionResult.related && recognitionResult.related.length > 0 && (
-                      <div className="pt-2 border-t border-white/10 space-y-1.5">
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
-                          Other Possible Matches
+                      <div className="pt-3 border-t border-[var(--nm-border)] space-y-2">
+                        <div className="text-xs font-semibold text-neutral-300">
+                          Other possible matches
                         </div>
-                        <div className="space-y-1">
+                        <div className="divide-y divide-white/[0.06]">
                           {recognitionResult.related.slice(0, 4).map((rel) => (
-                            <div
+                            <button
                               key={rel.id}
+                              type="button"
                               onClick={() => playTrack(rel)}
-                              className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] cursor-pointer transition"
+                              className="w-full flex items-center justify-between gap-2.5 py-2 text-left hover:bg-white/[0.04] rounded-lg px-1.5 -mx-1.5 transition cursor-pointer"
                             >
-                              <div className="flex items-center gap-2 min-w-0">
+                              <div className="flex items-center gap-2.5 min-w-0">
                                 <img
                                   src={getTrackArtwork(rel)}
                                   alt={rel.title}
-                                  className="w-8 h-8 rounded-lg object-cover bg-neutral-900 shrink-0"
+                                  className="w-9 h-9 rounded-lg object-cover bg-neutral-900 shrink-0"
                                 />
                                 <div className="min-w-0">
                                   <p className="text-xs font-semibold text-white truncate">{rel.title}</p>
-                                  <p className="text-[10px] text-neutral-400 truncate">
+                                  <p className="text-[11px] text-neutral-400 truncate">
                                     {rel.artist}
                                     {rel.album ? ` · ${rel.album}` : ''}
                                   </p>
                                 </div>
                               </div>
-                              <Play className="w-3.5 h-3.5 text-violet-300 shrink-0" />
-                            </div>
+                              <Play className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+                            </button>
                           ))}
                         </div>
                       </div>
                     )}
                   </>
                 ) : (
-                  <p className="text-xs text-amber-300">
-                    {recognitionResult.error || 'No confident song match could be verified.'}
+                  <p className="text-xs text-amber-400">
+                    {recognitionResult.error || 'No confident song match could be found.'}
                   </p>
                 )}
               </div>
             )}
           </div>
 
-          {/* Measured DSP vs Metadata Heuristic Analyzer */}
-          <div className="p-5 rounded-3xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-4">
+          {/* Audio Analyzer */}
+          <div className="p-5 sm:p-6 rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-4">
             <div className="space-y-1">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Activity className="w-4 h-4 text-violet-400" />
-                <span>Audio Analyzer</span>
-              </h3>
-              <p className="text-xs text-neutral-400">
-                Measure BPM, key, and energy for local audio files.
+              <h2 className="text-base font-bold text-white tracking-tight">Audio analyzer</h2>
+              <p className="text-xs text-neutral-400 leading-relaxed">
+                Measure tempo, key, and energy for local audio files directly on your device.
               </p>
             </div>
 
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
               <input
                 ref={analysisFileRef}
                 type="file"
@@ -1371,7 +1472,7 @@ export const SmartLibraryView: React.FC = () => {
                 type="button"
                 disabled={analyzingDsp}
                 onClick={() => analysisFileRef.current?.click()}
-                className="nm-keep-white px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white cursor-pointer"
+                className="nm-btn-cta px-4 py-2.5 min-h-[44px] rounded-full bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] text-xs font-bold whitespace-nowrap cursor-pointer disabled:opacity-60"
               >
                 {analyzingDsp ? 'Analyzing...' : 'Analyze Local File'}
               </button>
@@ -1385,9 +1486,9 @@ export const SmartLibraryView: React.FC = () => {
                     setAnalysisReport(buildMetadataHeuristicAnalysis(sample));
                     setAnalysisError(null);
                   }}
-                  className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-neutral-200 cursor-pointer"
+                  className="px-4 py-2.5 min-h-[44px] rounded-full bg-white/6 hover:bg-white/12 border border-white/10 text-xs font-semibold text-neutral-200 hover:text-white transition cursor-pointer"
                 >
-                  Inspect Metadata Estimate ({libraryPool[0].title.slice(0, 18)})
+                  Estimate from {libraryPool[0].title.slice(0, 18)}
                 </button>
               )}
             </div>
@@ -1397,62 +1498,66 @@ export const SmartLibraryView: React.FC = () => {
             )}
 
             {analysisReport && (
-              <div className="p-4 rounded-2xl bg-black/25 border border-white/10 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-white truncate">{analysisLabel}</span>
+              <div className="pt-4 border-t border-[var(--nm-border)] space-y-4">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="text-sm font-semibold text-white truncate">{analysisLabel}</span>
                   <span
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-mono ${
-                      analysisReport.mode === 'measured_pcm'
-                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                        : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                    className={`text-xs font-medium shrink-0 ${
+                      analysisReport.mode === 'measured_pcm' ? 'text-emerald-400' : 'text-amber-400'
                     }`}
                   >
                     {analysisReport.modeLabel}
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
-                  <div className="p-2 rounded-lg bg-white/[0.03]">
-                    <span className="text-[10px] text-neutral-500 block">Estimated BPM</span>
-                    <span className="font-bold text-white font-mono">
-                      {analysisReport.bpm || '—'} ({analysisReport.tempoCategory})
-                    </span>
+                <dl className="grid grid-cols-2 border-y border-[var(--nm-border)] text-xs">
+                  <div className="py-2.5 pr-3">
+                    <dt className="text-neutral-400">Tempo</dt>
+                    <dd className="font-semibold text-white tabular-nums mt-0.5">
+                      {analysisReport.bpm ? `${analysisReport.bpm} BPM` : '—'} · {analysisReport.tempoCategory}
+                    </dd>
                   </div>
-                  <div className="p-2 rounded-lg bg-white/[0.03]">
-                    <span className="text-[10px] text-neutral-500 block">Musical Key</span>
-                    <span className="font-bold text-white">{analysisReport.musicalKey || 'Unmeasured'}</span>
+                  <div className="py-2.5 pl-3 border-l border-[var(--nm-border)]">
+                    <dt className="text-neutral-400">Key</dt>
+                    <dd className="font-semibold text-white mt-0.5">
+                      {analysisReport.musicalKey || 'Unmeasured'}
+                    </dd>
                   </div>
-                  <div className="p-2 rounded-lg bg-white/[0.03]">
-                    <span className="text-[10px] text-neutral-500 block">Energy / Mood</span>
-                    <span className="font-bold text-white">{analysisReport.energyPercent}% · {analysisReport.mood}</span>
+                  <div className="py-2.5 pr-3 border-t border-[var(--nm-border)]">
+                    <dt className="text-neutral-400">Energy &amp; mood</dt>
+                    <dd className="font-semibold text-white tabular-nums mt-0.5">
+                      {analysisReport.energyPercent}% · {analysisReport.mood}
+                    </dd>
                   </div>
-                  <div className="p-2 rounded-lg bg-white/[0.03]">
-                    <span className="text-[10px] text-neutral-500 block">Vocal Mix</span>
-                    <span className="font-bold text-white">{analysisReport.vocalCharacter}</span>
+                  <div className="py-2.5 pl-3 border-t border-l border-[var(--nm-border)]">
+                    <dt className="text-neutral-400">Vocal mix</dt>
+                    <dd className="font-semibold text-white mt-0.5">{analysisReport.vocalCharacter}</dd>
                   </div>
                   {analysisReport.introSeconds !== undefined && (
-                    <div className="p-2 rounded-lg bg-white/[0.03]">
-                      <span className="text-[10px] text-neutral-500 block">Intro / Outro</span>
-                      <span className="font-bold text-white font-mono">
+                    <div className="py-2.5 pr-3 border-t border-[var(--nm-border)]">
+                      <dt className="text-neutral-400">Intro / outro</dt>
+                      <dd className="font-semibold text-white tabular-nums mt-0.5">
                         {analysisReport.introSeconds}s / {analysisReport.outroStartSeconds ?? '—'}s
-                      </span>
+                      </dd>
                     </div>
                   )}
                   {analysisReport.peakDbfs !== undefined && (
-                    <div className="p-2 rounded-lg bg-white/[0.03]">
-                      <span className="text-[10px] text-neutral-500 block">Peak / Crest</span>
-                      <span className="font-bold text-white font-mono">
+                    <div className="py-2.5 pl-3 border-t border-l border-[var(--nm-border)]">
+                      <dt className="text-neutral-400">Peak / range</dt>
+                      <dd className="font-semibold text-white tabular-nums mt-0.5">
                         {analysisReport.peakDbfs} dBFS / {analysisReport.dynamicRangeDb} dB
-                      </span>
+                      </dd>
                     </div>
                   )}
-                </div>
+                </dl>
 
-                <ul className="text-[11px] text-neutral-400 space-y-0.5 list-disc pl-4">
-                  {analysisReport.notes.map((n, i) => (
-                    <li key={i}>{n}</li>
-                  ))}
-                </ul>
+                {analysisReport.notes.length > 0 && (
+                  <ul className="text-xs text-neutral-400 space-y-1 list-disc pl-4">
+                    {analysisReport.notes.map((n, i) => (
+                      <li key={i}>{n}</li>
+                    ))}
+                  </ul>
+                )}
               </div>
             )}
           </div>
@@ -1468,17 +1573,18 @@ export const SmartLibraryView: React.FC = () => {
           <form
             onSubmit={saveSingleEdit}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl bg-[var(--nm-surface-modal)] border border-[var(--nm-border-strong)] p-5 shadow-2xl space-y-4"
+            className="w-full max-w-lg rounded-2xl bg-[var(--nm-surface-modal)] border border-[var(--nm-border-strong)] p-5 sm:p-6 shadow-2xl space-y-5"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <Music className="w-4 h-4 text-violet-400" />
-                <span>Edit Track Metadata</span>
-              </h3>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Music className="w-4 h-4 text-neutral-400 shrink-0" />
+                <h2 className="text-base font-bold text-white truncate">Edit metadata</h2>
+              </div>
               <button
                 type="button"
                 onClick={() => setEditingTrack(null)}
-                className="p-1.5 rounded-lg text-neutral-400 hover:text-white"
+                aria-label="Close modal"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1486,94 +1592,94 @@ export const SmartLibraryView: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="text-neutral-400 block mb-1">Title</label>
+                <label className="text-neutral-400 font-medium block mb-1.5">Title</label>
                 <input
                   type="text"
                   value={editDraft.title}
                   onChange={(e) => setEditDraft((d) => ({ ...d, title: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white"
+                  className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-white/[0.05] border border-[var(--nm-border)] text-white focus:outline-none focus:border-[var(--nm-accent-primary)]"
                   required
                 />
               </div>
               <div>
-                <label className="text-neutral-400 block mb-1">Artist</label>
+                <label className="text-neutral-400 font-medium block mb-1.5">Artist</label>
                 <input
                   type="text"
                   value={editDraft.artist}
                   onChange={(e) => setEditDraft((d) => ({ ...d, artist: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white"
+                  className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-white/[0.05] border border-[var(--nm-border)] text-white focus:outline-none focus:border-[var(--nm-accent-primary)]"
                   required
                 />
               </div>
               <div>
-                <label className="text-neutral-400 block mb-1">Album</label>
+                <label className="text-neutral-400 font-medium block mb-1.5">Album</label>
                 <input
                   type="text"
                   value={editDraft.album}
                   onChange={(e) => setEditDraft((d) => ({ ...d, album: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white"
+                  className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-white/[0.05] border border-[var(--nm-border)] text-white focus:outline-none focus:border-[var(--nm-accent-primary)]"
                 />
               </div>
               <div>
-                <label className="text-neutral-400 block mb-1">Genre</label>
+                <label className="text-neutral-400 font-medium block mb-1.5">Genre</label>
                 <input
                   type="text"
                   value={editDraft.genre}
                   onChange={(e) => setEditDraft((d) => ({ ...d, genre: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white"
+                  className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-white/[0.05] border border-[var(--nm-border)] text-white focus:outline-none focus:border-[var(--nm-accent-primary)]"
                 />
               </div>
               <div>
-                <label className="text-neutral-400 block mb-1">Year / Release Date</label>
+                <label className="text-neutral-400 font-medium block mb-1.5">Year</label>
                 <input
                   type="text"
                   value={editDraft.releaseDate}
                   onChange={(e) => setEditDraft((d) => ({ ...d, releaseDate: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white"
+                  className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-white/[0.05] border border-[var(--nm-border)] text-white focus:outline-none focus:border-[var(--nm-accent-primary)]"
                 />
               </div>
               <div>
-                <label className="text-neutral-400 block mb-1">Track #</label>
+                <label className="text-neutral-400 font-medium block mb-1.5">Track number</label>
                 <input
                   type="number"
                   value={editDraft.trackNumber}
                   onChange={(e) => setEditDraft((d) => ({ ...d, trackNumber: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white"
+                  className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-white/[0.05] border border-[var(--nm-border)] text-white focus:outline-none focus:border-[var(--nm-accent-primary)]"
                 />
               </div>
               <div>
-                <label className="text-neutral-400 block mb-1">BPM</label>
+                <label className="text-neutral-400 font-medium block mb-1.5">BPM</label>
                 <input
                   type="number"
                   value={editDraft.bpm}
                   onChange={(e) => setEditDraft((d) => ({ ...d, bpm: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white"
+                  className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-white/[0.05] border border-[var(--nm-border)] text-white focus:outline-none focus:border-[var(--nm-accent-primary)]"
                 />
               </div>
               <div>
-                <label className="text-neutral-400 block mb-1">Musical Key</label>
+                <label className="text-neutral-400 font-medium block mb-1.5">Musical key</label>
                 <input
                   type="text"
                   value={editDraft.musicalKey}
                   onChange={(e) => setEditDraft((d) => ({ ...d, musicalKey: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white"
+                  className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-white/[0.05] border border-[var(--nm-border)] text-white focus:outline-none focus:border-[var(--nm-accent-primary)]"
                 />
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setEditingTrack(null)}
-                className="px-4 py-2 rounded-xl bg-white/5 text-xs font-semibold text-neutral-300"
+                className="px-4 py-2 min-h-[40px] rounded-full bg-white/6 hover:bg-white/12 text-xs font-semibold text-neutral-300 hover:text-white transition cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="nm-keep-white px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white"
+                className="nm-btn-cta px-5 py-2 min-h-[40px] rounded-full bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] text-xs font-bold cursor-pointer"
               >
-                Save Override
+                Save Changes
               </button>
             </div>
           </form>

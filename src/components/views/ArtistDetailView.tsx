@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, Play, Disc, CheckCircle2, Music } from 'lucide-react';
+import { ArrowLeft, Play, Shuffle, CheckCircle2, Clock } from 'lucide-react';
 import { Track, Album } from '../../types/music';
 import { SearchEngine } from '../../services/api/searchEngine';
 import { usePlayer } from '../../services/player/playerContext';
@@ -97,23 +97,41 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
     }
   };
 
+  const handleShuffle = () => {
+    if (tracks.length > 0) {
+      const shuffled = [...tracks].sort(() => Math.random() - 0.5);
+      playTrack(shuffled[0], shuffled);
+    }
+  };
+
   const avatar = getArtistAvatarUrl(artistName, artistAvatar);
 
   return (
-    <div className="space-y-8 pb-28 md:pb-24 max-w-6xl mx-auto">
-      {/* Back button */}
+    <div className="space-y-8 pb-10 max-w-6xl mx-auto">
       <button
         type="button"
         onClick={onBack}
-        className="nm-btn-glass inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs font-semibold text-neutral-300 hover:text-white cursor-pointer"
+        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-neutral-300 hover:text-white transition cursor-pointer"
       >
         <ArrowLeft className="w-4 h-4" />
         <span>Back</span>
       </button>
 
-      {/* Artist Profile Header */}
-      <div className="relative rounded-3xl overflow-hidden p-6 sm:p-10 bg-gradient-to-r from-violet-950/40 via-neutral-900/40 to-black border border-white/10 shadow-2xl flex flex-col sm:flex-row items-center sm:items-end gap-6">
-        <div className="w-36 h-36 sm:w-44 sm:h-44 rounded-full overflow-hidden bg-neutral-900 border-2 border-violet-500/30 shadow-2xl shrink-0">
+      {/* Ambient Blurred Artist Hero */}
+      <section className="nm-keep-dark relative isolate overflow-hidden rounded-3xl p-6 sm:p-10 bg-[#10111b] border border-white/10 flex flex-col sm:flex-row items-center sm:items-end gap-6">
+        <img
+          src={avatar}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-125 blur-3xl opacity-35"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#09090f]/92 via-[#09090f]/60 to-[#09090f]/35"
+        />
+
+        <div className="relative z-10 w-36 h-36 sm:w-44 sm:h-44 rounded-full overflow-hidden bg-neutral-900 border-2 border-white/20 shadow-2xl shrink-0">
           <img
             src={avatar}
             alt={artistName}
@@ -128,93 +146,107 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
           />
         </div>
 
-        <div className="space-y-2 text-center sm:text-left min-w-0 flex-1">
-          <div className="flex items-center justify-center sm:justify-start gap-1.5 text-violet-400 font-semibold text-xs uppercase tracking-wider">
-            <CheckCircle2 className="w-4 h-4 text-cyan-400" />
+        <div className="relative z-10 space-y-2 text-center sm:text-left min-w-0 flex-1">
+          <p className="inline-flex items-center justify-center sm:justify-start gap-1.5 text-xs font-medium text-white/80">
+            <CheckCircle2 className="w-4 h-4 text-sky-400" />
             <span>Artist</span>
-          </div>
-
-          <h2 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight truncate">
-            {artistName}
-          </h2>
-
-          <p className="text-xs text-neutral-400">
-            {tracks.length} songs {fanCount ? `• ${fanCount.toLocaleString()} Monthly Listeners` : ''}
           </p>
 
-          <div className="pt-2 flex items-center justify-center sm:justify-start gap-3">
+          <h1 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight truncate">
+            {artistName}
+          </h1>
+
+          <p className="text-xs sm:text-sm text-white/75 tabular-nums">
+            {[
+              tracks.length > 0 ? `${tracks.length} ${tracks.length === 1 ? 'song' : 'songs'}` : null,
+              albums.length > 0 ? `${albums.length} ${albums.length === 1 ? 'album' : 'albums'}` : null,
+              fanCount ? `${fanCount.toLocaleString()} listeners` : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+
+          <div className="pt-3 flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
             <button
               type="button"
               onClick={handlePlayTop}
               disabled={tracks.length === 0}
-              className="nm-keep-white nm-btn-accent flex items-center gap-2 px-6 py-2.5 rounded-full bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white font-bold text-xs shadow-lg shadow-violet-900/40 cursor-pointer"
+              className="nm-keep-white inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-white text-neutral-950 hover:bg-neutral-200 disabled:opacity-40 font-bold text-xs shadow-lg transition cursor-pointer"
             >
-              <Play className="w-4 h-4 fill-white" />
+              <Play className="w-4 h-4 fill-current" />
               <span>Play Top Tracks</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleShuffle}
+              disabled={tracks.length === 0}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-40 border border-white/15 text-white font-semibold text-xs transition cursor-pointer"
+            >
+              <Shuffle className="w-4 h-4" />
+              <span>Shuffle</span>
             </button>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* Official Albums Section */}
+      {/* Albums */}
       {albums.length > 0 && (
-        <div className="space-y-3">
-          <h3 className="text-lg font-bold text-white flex items-center gap-2">
-            <Disc className="w-5 h-5 text-cyan-400" />
-            <span>Albums & Discography</span>
-          </h3>
+        <section className="space-y-3.5">
+          <h2 className="text-base font-bold text-white tracking-tight">Albums</h2>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
             {albums.map((alb, idx) => (
-              <div
+              <button
                 key={`${alb.id}-${idx}`}
+                type="button"
                 onClick={() => onOpenAlbum && onOpenAlbum(alb)}
-                className="group p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/5 hover:border-cyan-500/40 transition cursor-pointer flex flex-col justify-between"
+                className="group w-full text-left p-2.5 rounded-2xl bg-white/[0.025] hover:bg-white/[0.07] border border-transparent hover:border-white/10 transition cursor-pointer flex flex-col"
               >
-                <div>
-                  <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-neutral-800 mb-2 shadow-md">
-                    <img
-                      src={normalizeArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl) || generateDistinctiveArtworkUrl(alb.title, alb.artist)}
-                      alt={alb.title}
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        const fb = generateDistinctiveArtworkUrl(alb.title, alb.artist);
-                        if ((e.target as HTMLImageElement).src !== fb) {
-                          (e.target as HTMLImageElement).src = fb;
-                        }
-                      }}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                    />
-                  </div>
-                  <h4 className="font-bold text-xs text-white truncate group-hover:text-cyan-300">
-                    {alb.title}
-                  </h4>
-                  <p className="text-[10px] text-neutral-400 truncate mt-0.5">{alb.releaseDate ? alb.releaseDate.slice(0, 4) : 'Album'}</p>
+                <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-neutral-900 mb-2.5 shadow-md">
+                  <img
+                    src={normalizeArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl) || generateDistinctiveArtworkUrl(alb.title, alb.artist)}
+                    alt={alb.title}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      const fb = generateDistinctiveArtworkUrl(alb.title, alb.artist);
+                      if ((e.target as HTMLImageElement).src !== fb) {
+                        (e.target as HTMLImageElement).src = fb;
+                      }
+                    }}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
                 </div>
-                <div className="text-[10px] text-neutral-500 mt-2">
-                  {alb.totalTracks} tracks
-                </div>
-              </div>
+                <h3 className="font-semibold text-xs text-white truncate">{alb.title}</h3>
+                <p className="text-[11px] text-neutral-400 truncate mt-0.5 tabular-nums">
+                  {[
+                    alb.releaseDate ? alb.releaseDate.slice(0, 4) : null,
+                    alb.totalTracks ? `${alb.totalTracks} tracks` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || 'Album'}
+                </p>
+              </button>
             ))}
           </div>
-        </div>
+        </section>
       )}
 
-      {/* All Tracks Section */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-lg font-bold text-white flex items-center gap-2">
-            <Music className="w-5 h-5 text-violet-400" />
-            <span>All Songs ({tracks.length})</span>
-          </h3>
+      {/* All Tracks */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-bold text-white tracking-tight">
+            Songs{' '}
+            {tracks.length > 0 && (
+              <span className="text-xs font-medium text-neutral-400 tabular-nums ml-1">{tracks.length}</span>
+            )}
+          </h2>
           {tracks.length > 0 && (
             <button
               type="button"
-              onClick={() => playTrack(tracks[0], tracks)}
-              className="nm-btn-glass flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs font-semibold text-violet-300 hover:text-white cursor-pointer"
+              onClick={handlePlayTop}
+              className="text-xs font-semibold text-neutral-400 hover:text-white transition cursor-pointer"
             >
-              <Play className="w-3.5 h-3.5 fill-current" />
-              <span>Play All</span>
+              Play all
             </button>
           )}
         </div>
@@ -227,19 +259,28 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
             rowCount={5}
           />
         ) : (
-          <div className="space-y-1 sonic-enter">
-            {tracks.map((track, idx) => (
-              <TrackRow
-                key={`${track.id}-${idx}`}
-                track={track}
-                index={idx}
-                onPlayQueue={tracks}
-                onOpenArtist={() => {}}
-              />
-            ))}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between px-3 pb-2 text-xs text-neutral-500 border-b border-[var(--nm-border)]">
+              <span className="flex items-center gap-4">
+                <span className="w-5 text-right tabular-nums">#</span>
+                <span>Title</span>
+              </span>
+              <Clock className="w-3.5 h-3.5 mr-2" aria-label="Duration" />
+            </div>
+            <div className="pt-1 space-y-0.5 sonic-enter">
+              {tracks.map((track, idx) => (
+                <TrackRow
+                  key={`${track.id}-${idx}`}
+                  track={track}
+                  index={idx}
+                  onPlayQueue={tracks}
+                  onOpenArtist={() => {}}
+                />
+              ))}
+            </div>
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 };

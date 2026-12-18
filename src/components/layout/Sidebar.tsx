@@ -2,19 +2,19 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   Home,
   Search,
-  Library,
+  Compass,
   Heart,
   Download,
   ListMusic,
-  MoreHorizontal,
+  Settings,
   Plus,
-  ChevronRight,
   Music,
   X,
   PanelLeftClose,
   PanelLeftOpen,
   FolderKanban,
   BarChart3,
+  History,
 } from 'lucide-react';
 import { Playlist } from '../../types/music';
 import { dbService } from '../../services/storage/indexedDbService';
@@ -39,6 +39,13 @@ interface SidebarProps {
   onOpenPlaylist?: (playlist: Playlist) => void;
   downloadCount?: number;
 }
+
+type NavItem = {
+  id: ActiveNavTab;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  count?: number;
+};
 
 export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
@@ -130,47 +137,93 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
   };
 
-  const mainNav: Array<{ id: ActiveNavTab; label: string; icon: React.ComponentType<{ className?: string }>; count?: number }> = [
+  const browseNav: NavItem[] = [
     { id: 'home', label: 'Home', icon: Home },
     { id: 'search', label: 'Search', icon: Search },
-    { id: 'discover', label: 'Discover', icon: Library },
+    { id: 'discover', label: 'Discover', icon: Compass },
+  ];
+
+  const libraryNav: NavItem[] = [
     { id: 'library', label: 'Library', icon: FolderKanban },
     { id: 'favorites', label: 'Liked Songs', icon: Heart, count: favoritesCount },
     { id: 'playlists', label: 'Playlists', icon: ListMusic, count: playlists.length },
     { id: 'downloads', label: 'Downloads', icon: Download },
+    { id: 'history', label: 'History', icon: History },
     { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   ];
+
+  const renderNavButton = (item: NavItem) => {
+    const Icon = item.icon;
+    const isActive = activeTab === item.id;
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => onSelectTab(item.id)}
+        title={isCollapsed ? item.label : undefined}
+        aria-label={item.label}
+        aria-current={isActive ? 'page' : undefined}
+        className={`w-full flex items-center rounded-xl text-[13px] transition-[color] duration-150 cursor-pointer ${
+          isCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2'
+        } ${
+          isActive
+            ? 'nm-nav-active text-white font-semibold'
+            : 'text-neutral-400 font-medium hover:text-white hover:bg-white/[0.06]'
+        }`}
+      >
+        <div className={`flex items-center min-w-0 ${isCollapsed ? 'justify-center' : 'gap-3'}`}>
+          <Icon
+            className={`w-[17px] h-[17px] shrink-0 ${
+              isActive
+                ? 'text-[var(--nm-accent-primary)]'
+                : item.id === 'favorites' && favoritesCount > 0
+                ? 'text-rose-400'
+                : 'text-neutral-400'
+            }`}
+          />
+          {!isCollapsed && <span className="truncate whitespace-nowrap">{item.label}</span>}
+        </div>
+        {!isCollapsed && typeof item.count === 'number' && item.count > 0 && (
+          <span
+            className={`text-[11px] tabular-nums shrink-0 ${
+              isActive ? 'text-white/90 font-semibold' : 'text-neutral-500'
+            }`}
+          >
+            {item.count}
+          </span>
+        )}
+      </button>
+    );
+  };
 
   return (
     <>
       <aside
-        className={`hidden md:flex flex-col shrink-0 h-full bg-[var(--nm-surface-sidebar)] border-r border-[var(--nm-border)] select-none overflow-hidden transition-[width,background-color] duration-200 ease-out ${
-          isCollapsed ? 'w-[76px]' : 'w-[260px]'
+        className={`hidden md:flex flex-col shrink-0 h-full isolate bg-[var(--nm-surface-sidebar)] border-r border-[var(--nm-border)] select-none overflow-hidden transition-[width,background-color] duration-200 ease-out ${
+          isCollapsed ? 'w-[76px]' : 'w-[252px]'
         }`}
       >
         {/* 1. Brand Header & Collapse Toggle */}
         <div
           className={`flex items-center ${
-            isCollapsed ? 'flex-col gap-2.5 px-2 pt-4 pb-3' : 'justify-between gap-2 p-5 pb-4'
+            isCollapsed ? 'flex-col gap-2.5 px-2 pt-4 pb-3' : 'justify-between gap-2 px-4 pt-4 pb-3'
           }`}
         >
           <button
             type="button"
             onClick={() => onSelectTab('home')}
-            className={`flex items-center gap-3 min-w-0 text-left cursor-pointer ${
+            className={`flex items-center gap-2.5 min-w-0 text-left cursor-pointer ${
               isCollapsed ? 'justify-center' : ''
             }`}
             title="NovaMusic Home"
           >
-            <div className="w-10 h-10 rounded-xl overflow-hidden shadow-[0_0_18px_rgba(56,189,248,0.28)] shrink-0 flex items-center justify-center">
-              <NovaMusicLogo size={40} />
+            <div className="w-9 h-9 rounded-xl overflow-hidden shadow-md shrink-0 flex items-center justify-center">
+              <NovaMusicLogo size={36} />
             </div>
             {!isCollapsed && (
-              <div className="min-w-0">
-                <span className="font-extrabold text-xl text-white tracking-tight font-['Plus_Jakarta_Sans'] block truncate">
-                  NovaMusic
-                </span>
-              </div>
+              <span className="font-extrabold text-[19px] text-white tracking-tight font-['Plus_Jakarta_Sans'] block truncate">
+                NovaMusic
+              </span>
             )}
           </button>
 
@@ -180,7 +233,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             aria-expanded={!isCollapsed}
             title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="nm-btn-transport p-2 rounded-xl text-neutral-400 hover:text-white border border-white/10 shrink-0 cursor-pointer"
+            className="p-2 rounded-xl text-neutral-400 hover:text-white hover:bg-white/[0.06] transition-colors shrink-0 cursor-pointer"
           >
             {isCollapsed ? (
               <PanelLeftOpen className="w-4 h-4" />
@@ -190,84 +243,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </div>
 
-        {/* 2. Main Nav & Real Playlists */}
+        {/* 2. Main Nav & User Playlists */}
         <div
-          className={`flex-1 overflow-y-auto space-y-5 scrollbar-none py-2 pb-24 ${
-            isCollapsed ? 'px-2.5' : 'px-3.5'
+          className={`flex-1 overflow-y-auto space-y-4 scrollbar-none py-1.5 pb-24 ${
+            isCollapsed ? 'px-2.5' : 'px-3'
           }`}
         >
-          <nav className="space-y-1">
-            {mainNav.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => onSelectTab(item.id)}
-                  title={isCollapsed ? item.label : undefined}
-                  aria-label={item.label}
-                  className={`w-full flex items-center rounded-2xl text-xs font-semibold transition-all cursor-pointer ${
-                    isCollapsed ? 'justify-center px-0 py-2' : 'justify-between px-4 py-2'
-                  } ${
-                    isActive
-                      ? 'nm-keep-white nm-btn-accent bg-gradient-to-r from-violet-600 via-indigo-600 to-violet-600 text-white font-bold shadow-[0_0_20px_var(--nm-active-shadow)]'
-                      : 'text-neutral-400 hover:text-white hover:bg-white/5'
-                  }`}
-                >
-                  <div className={`flex items-center min-w-0 ${isCollapsed ? 'justify-center' : 'gap-3'}`}>
-                    <Icon
-                      className={`w-4 h-4 shrink-0 ${
-                        isActive
-                          ? 'text-white'
-                          : item.id === 'favorites' && favoritesCount > 0
-                          ? 'text-rose-400'
-                          : 'text-neutral-400'
-                      }`}
-                    />
-                    {!isCollapsed && <span className="truncate whitespace-nowrap">{item.label}</span>}
-                  </div>
-                  {!isCollapsed && typeof item.count === 'number' && item.count > 0 && (
-                    <span
-                      className={`text-[10px] font-mono tabular-nums shrink-0 ${
-                        isActive ? 'text-white/90' : 'text-neutral-500'
-                      }`}
-                    >
-                      {item.count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+          <nav aria-label="Primary navigation" className="space-y-4">
+            <div className="space-y-0.5">{browseNav.map(renderNavButton)}</div>
 
-            {/* Settings */}
-            <button
-              onClick={() => onSelectTab('settings')}
-              title={isCollapsed ? 'Settings' : undefined}
-              aria-label="Settings"
-              className={`w-full flex items-center rounded-2xl text-xs font-semibold transition-all cursor-pointer ${
-                isCollapsed ? 'justify-center px-0 py-2' : 'justify-between px-4 py-2'
-              } ${
-                activeTab === 'settings'
-                  ? 'nm-keep-white nm-btn-accent bg-gradient-to-r from-violet-600 via-indigo-600 to-violet-600 text-white font-bold shadow-[0_0_20px_var(--nm-active-shadow)]'
-                  : 'text-neutral-400 hover:text-white hover:bg-white/5'
-              }`}
-            >
-              <div className={`flex items-center min-w-0 ${isCollapsed ? 'justify-center' : 'gap-3'}`}>
-                <MoreHorizontal className={`w-4 h-4 shrink-0 ${activeTab === 'settings' ? 'text-white' : 'text-neutral-400'}`} />
-                {!isCollapsed && <span className="truncate whitespace-nowrap">Settings</span>}
-              </div>
-              {!isCollapsed && <ChevronRight className="w-3.5 h-3.5 text-neutral-500 shrink-0" />}
-            </button>
+            <div className="pt-3 border-t border-[var(--nm-border)] space-y-0.5">
+              {libraryNav.map(renderNavButton)}
+            </div>
+
+            <div className="pt-3 border-t border-[var(--nm-border)] space-y-0.5">
+              {renderNavButton({ id: 'settings', label: 'Settings', icon: Settings })}
+            </div>
           </nav>
 
           {/* 3. Real User Playlists Section */}
-          <div className="pt-1 border-t border-white/5">
+          <div className="pt-3 border-t border-[var(--nm-border)]">
             {isCollapsed ? (
-              <div className="flex flex-col items-center gap-2 pt-2">
+              <div className="flex flex-col items-center gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(true)}
-                  className="w-10 h-10 rounded-xl flex items-center justify-center text-neutral-300 hover:text-white bg-white/5 hover:bg-violet-600/80 transition cursor-pointer"
+                  className="w-10 h-10 rounded-xl flex items-center justify-center text-neutral-300 hover:text-white bg-white/[0.05] hover:bg-white/[0.1] transition cursor-pointer"
                   title="Create New Playlist"
                   aria-label="Create New Playlist"
                 >
@@ -282,7 +283,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       onClick={() => (onOpenPlaylist ? onOpenPlaylist(pl) : onSelectTab('playlists'))}
                       title={pl.title}
                       aria-label={pl.title}
-                      className="w-10 h-10 rounded-xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-violet-400/50 shrink-0 flex items-center justify-center transition cursor-pointer"
+                      className="w-10 h-10 rounded-xl overflow-hidden bg-white/[0.05] border border-[var(--nm-border)] hover:border-[var(--nm-border-strong)] shrink-0 flex items-center justify-center transition cursor-pointer"
                     >
                       {pl.coverUrl ? (
                         <img
@@ -298,7 +299,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           }}
                         />
                       ) : (
-                        <Music className="w-4 h-4 text-violet-400/70" />
+                        <Music className="w-4 h-4 text-neutral-400" />
                       )}
                     </button>
                   );
@@ -306,18 +307,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             ) : (
               <>
-                <div className="flex items-center justify-between px-2 mb-2.5 pt-2">
+                <div className="flex items-center justify-between px-2 mb-2">
                   <button
                     type="button"
                     onClick={() => onSelectTab('playlists')}
-                    className="text-xs font-bold text-neutral-300 hover:text-white tracking-wide font-['Plus_Jakarta_Sans'] transition"
+                    className="text-xs font-semibold text-neutral-400 hover:text-white transition cursor-pointer"
                   >
                     Your Playlists
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowCreateModal(true)}
-                    className="nm-btn-glass p-1.5 rounded-full text-neutral-300 hover:text-white border border-white/10 hover:bg-violet-600/80 transition cursor-pointer"
+                    className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
                     title="Create New Playlist"
                     aria-label="Create New Playlist"
                   >
@@ -326,21 +327,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </div>
 
                 {playlists.length === 0 ? (
-                  <div className="rounded-2xl bg-white/[0.03] border border-white/8 p-3.5 space-y-2.5">
-                    <p className="text-[11px] text-neutral-400 leading-relaxed">
-                      Create your first custom playlist to save and organize tracks.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setShowCreateModal(true)}
-                      className="nm-keep-white nm-btn-accent w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-bold transition cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Create Playlist</span>
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateModal(true)}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl border border-dashed border-[var(--nm-border-strong)] text-left text-xs text-neutral-400 hover:text-white hover:bg-white/[0.04] transition cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate font-medium">New playlist</span>
+                  </button>
                 ) : (
-                  <div className="space-y-1.5">
+                  <div className="space-y-0.5">
                     {playlists.map((pl) => {
                       const count = pl.trackIds?.length || 0;
                       const fallbackCover = generateDistinctiveArtworkUrl(pl.title, 'Playlist');
@@ -349,9 +345,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           type="button"
                           key={pl.id}
                           onClick={() => (onOpenPlaylist ? onOpenPlaylist(pl) : onSelectTab('playlists'))}
-                          className="w-full flex items-center gap-3 p-1.5 px-2 rounded-xl hover:bg-white/5 text-left transition group"
+                          className="w-full flex items-center gap-2.5 p-1.5 px-2 rounded-xl hover:bg-white/[0.06] text-left transition group cursor-pointer"
                         >
-                          <div className="w-9 h-9 rounded-lg overflow-hidden bg-neutral-900 border border-white/10 shrink-0 flex items-center justify-center">
+                          <div className="w-8 h-8 rounded-lg overflow-hidden bg-white/[0.06] border border-[var(--nm-border)] shrink-0 flex items-center justify-center">
                             {pl.coverUrl ? (
                               <img
                                 src={pl.coverUrl}
@@ -366,14 +362,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 }}
                               />
                             ) : (
-                              <Music className="w-4 h-4 text-violet-400/70" />
+                              <Music className="w-3.5 h-3.5 text-neutral-400" />
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="text-xs font-semibold text-neutral-200 group-hover:text-white truncate">
+                            <p className="text-xs font-medium text-neutral-200 group-hover:text-white truncate">
                               {pl.title}
                             </p>
-                            <p className="text-[10px] text-neutral-500 font-mono tabular-nums truncate">
+                            <p className="text-[11px] text-neutral-500 tabular-nums truncate">
                               {count} {count === 1 ? 'song' : 'songs'}
                             </p>
                           </div>
@@ -397,44 +393,44 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <form
             onSubmit={handleCreatePlaylist}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-[var(--nm-surface-modal)] border border-[var(--nm-border-strong)] p-6 shadow-2xl space-y-4"
+            className="w-full max-w-md rounded-2xl bg-[var(--nm-surface-modal)] border border-[var(--nm-border-strong)] p-6 shadow-2xl space-y-5"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white">Create Playlist</h3>
+              <h3 className="text-base font-bold text-white tracking-tight">New Playlist</h3>
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 transition"
+                className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 transition cursor-pointer"
                 aria-label="Close"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="space-y-3">
+            <div className="space-y-3.5">
               <div>
-                <label className="text-xs font-semibold text-neutral-300 block mb-1">
-                  Playlist Name
+                <label className="text-xs font-medium text-neutral-300 block mb-1.5">
+                  Name
                 </label>
                 <input
                   type="text"
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="e.g. Late Night Drives"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-violet-500"
+                  placeholder="Late Night Drives"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-[var(--nm-accent-primary)] transition"
                   autoFocus
                   required
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold text-neutral-300 block mb-1">
-                  Description (Optional)
+                <label className="text-xs font-medium text-neutral-300 block mb-1.5">
+                  Description <span className="text-neutral-500">(optional)</span>
                 </label>
                 <textarea
                   value={newDesc}
                   onChange={(e) => setNewDesc(e.target.value)}
                   placeholder="Mood, artists, or vibe..."
-                  className="w-full px-3.5 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-violet-500 h-20 resize-none"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-[var(--nm-accent-primary)] transition h-20 resize-none"
                 />
               </div>
             </div>
@@ -443,15 +439,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="nm-btn-glass px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-neutral-300 transition cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-neutral-300 hover:text-white transition cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="nm-keep-white nm-btn-accent px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white shadow-md transition cursor-pointer"
+                className="nm-btn-cta px-4 py-2 rounded-xl bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] text-xs font-bold transition cursor-pointer"
               >
-                Create Playlist
+                Create
               </button>
             </div>
           </form>

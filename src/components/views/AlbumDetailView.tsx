@@ -124,23 +124,41 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({ album, onBack,
     }
   };
 
+  const coverUrl =
+    normalizeArtworkUrl(album.highResArtworkUrl || album.artworkUrl) ||
+    generateDistinctiveArtworkUrl(album.title, album.artist);
+  const totalSeconds = tracks.reduce((sum, t) => sum + (t.durationSeconds || 0), 0);
+  const totalMins = Math.floor(totalSeconds / 60);
+  const songCount = tracks.length > 0 ? tracks.length : album.totalTracks;
+
   return (
-    <div className="space-y-6 pb-28 md:pb-24 max-w-6xl mx-auto">
-      {/* Back button */}
+    <div className="space-y-6 pb-10 max-w-6xl mx-auto">
       <button
         type="button"
         onClick={onBack}
-        className="nm-btn-glass inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs font-semibold text-neutral-300 hover:text-white cursor-pointer"
+        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-neutral-300 hover:text-white transition cursor-pointer"
       >
         <ArrowLeft className="w-4 h-4" />
         <span>Back</span>
       </button>
 
-      {/* Album Header */}
-      <div className="flex flex-col sm:flex-row items-center sm:items-end gap-6 p-6 sm:p-8 rounded-3xl bg-gradient-to-r from-violet-950/40 via-neutral-900/40 to-black border border-white/10 shadow-2xl">
-        <div className="w-44 h-44 sm:w-52 sm:h-52 rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 shadow-2xl shrink-0">
+      {/* Ambient Blurred Album Hero */}
+      <section className="nm-keep-dark relative isolate overflow-hidden rounded-3xl bg-[#10111b] border border-white/10 p-6 sm:p-8 flex flex-col sm:flex-row items-center sm:items-end gap-6">
+        <img
+          src={coverUrl}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-125 blur-3xl opacity-40"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#09090f]/92 via-[#09090f]/60 to-[#09090f]/35"
+        />
+
+        <div className="relative z-10 w-44 h-44 sm:w-52 sm:h-52 rounded-2xl overflow-hidden bg-neutral-900 border border-white/15 shadow-2xl shrink-0">
           <img
-            src={normalizeArtworkUrl(album.highResArtworkUrl || album.artworkUrl) || generateDistinctiveArtworkUrl(album.title, album.artist)}
+            src={coverUrl}
             alt={album.title}
             referrerPolicy="no-referrer"
             onError={(e) => {
@@ -153,68 +171,62 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({ album, onBack,
           />
         </div>
 
-        <div className="space-y-2 text-center sm:text-left min-w-0 flex-1">
-          <div className="flex items-center justify-center sm:justify-start gap-1.5 text-cyan-400 font-semibold text-xs uppercase tracking-wider">
-            <Disc className="w-4 h-4" />
+        <div className="relative z-10 space-y-2 text-center sm:text-left min-w-0 flex-1">
+          <p className="inline-flex items-center justify-center sm:justify-start gap-1.5 text-xs font-medium text-white/75">
+            <Disc className="w-3.5 h-3.5" />
             <span>Album</span>
-          </div>
-
-          <h2 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight truncate">
-            {album.title}
-          </h2>
-
-          <p
-            onClick={() => onOpenArtist && onOpenArtist(album.artist)}
-            className="text-sm sm:text-base font-semibold text-violet-300 hover:underline cursor-pointer"
-          >
-            {album.artist}
           </p>
 
-          <div className="flex items-center justify-center sm:justify-start gap-3 text-xs text-neutral-400">
-            {album.releaseDate && <span>Released {album.releaseDate}</span>}
-            <span>•</span>
-            <span>{tracks.length > 0 ? tracks.length : album.totalTracks} songs</span>
-            {album.genre && (
-              <>
-                <span>•</span>
-                <span>{album.genre}</span>
-              </>
-            )}
+          <h1 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight truncate">
+            {album.title}
+          </h1>
+
+          <div>
+            <button
+              type="button"
+              onClick={() => onOpenArtist && onOpenArtist(album.artist)}
+              className="text-sm sm:text-base font-semibold text-white/90 hover:text-white hover:underline cursor-pointer"
+            >
+              {album.artist}
+            </button>
           </div>
 
-          <div className="pt-3 flex items-center justify-center sm:justify-start gap-3">
+          <p className="text-xs text-white/70 tabular-nums">
+            {[
+              album.releaseDate ? album.releaseDate.slice(0, 4) : null,
+              songCount ? `${songCount} ${Number(songCount) === 1 ? 'song' : 'songs'}` : null,
+              totalMins > 0 ? `${totalMins} min` : null,
+              album.genre || null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+
+          <div className="pt-3 flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
             <button
               type="button"
               onClick={handlePlayAll}
               disabled={tracks.length === 0}
-              className="nm-keep-white nm-btn-accent flex items-center gap-2 px-6 py-2.5 rounded-full bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white font-bold text-xs shadow-lg shadow-violet-900/40 cursor-pointer"
+              className="nm-keep-white inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-white text-neutral-950 hover:bg-neutral-200 disabled:opacity-40 font-bold text-xs shadow-lg transition cursor-pointer"
             >
-              <Play className="w-4 h-4 fill-white" />
+              <Play className="w-4 h-4 fill-current" />
               <span>Play Album</span>
             </button>
             <button
               type="button"
               onClick={handleShuffle}
               disabled={tracks.length === 0}
-              className="nm-btn-glass flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/5 disabled:opacity-40 text-neutral-300 hover:text-white font-semibold text-xs border border-white/10 cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-40 text-white font-semibold text-xs border border-white/15 transition cursor-pointer"
             >
               <Shuffle className="w-4 h-4" />
               <span>Shuffle</span>
             </button>
           </div>
         </div>
-      </div>
+      </section>
 
       {/* Tracks List */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between px-2 text-xs text-neutral-400">
-          <span># Title</span>
-          <span className="flex items-center gap-1">
-            <Clock className="w-3.5 h-3.5" />
-            <span>Time</span>
-          </span>
-        </div>
-
+      <div className="space-y-1">
         {loading ? (
           <SonicFetchingAnimation
             mode="songs"
@@ -223,21 +235,30 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({ album, onBack,
             rowCount={5}
           />
         ) : tracks.length === 0 ? (
-          <div className="text-center py-16 text-neutral-500 text-xs">
+          <div className="text-center py-14 rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] text-neutral-400 text-xs">
             No tracks were returned for this album.
           </div>
         ) : (
-          <div className="space-y-1 sonic-enter">
-            {tracks.map((track, idx) => (
-              <TrackRow
-                key={`${track.id}-${idx}`}
-                track={track}
-                index={idx}
-                onPlayQueue={tracks}
-                onOpenArtist={onOpenArtist}
-              />
-            ))}
-          </div>
+          <>
+            <div className="flex items-center justify-between px-3 pb-2 text-xs text-neutral-500 border-b border-[var(--nm-border)]">
+              <span className="flex items-center gap-4">
+                <span className="w-5 text-right tabular-nums">#</span>
+                <span>Title</span>
+              </span>
+              <Clock className="w-3.5 h-3.5 mr-2" aria-label="Duration" />
+            </div>
+            <div className="pt-1 space-y-0.5 sonic-enter">
+              {tracks.map((track, idx) => (
+                <TrackRow
+                  key={`${track.id}-${idx}`}
+                  track={track}
+                  index={idx}
+                  onPlayQueue={tracks}
+                  onOpenArtist={onOpenArtist}
+                />
+              ))}
+            </div>
+          </>
         )}
       </div>
     </div>

@@ -7,8 +7,7 @@ import {
   ExternalLink,
   ShieldCheck,
   XCircle,
-  CheckCircle2,
-  AlertTriangle,
+  Compass,
   Folder,
 } from 'lucide-react';
 import { DownloadedItem } from '../../types/music';
@@ -17,8 +16,13 @@ import { dbService } from '../../services/storage/indexedDbService';
 import { computeBlobSha256 } from '../../services/storage/localLibraryService';
 import { usePlayer } from '../../services/player/playerContext';
 import { saveBlobToDevice } from '../../utils/nativeSaveFile';
+import { ActiveNavTab } from '../layout/Sidebar';
 
-export const DownloadsView: React.FC = () => {
+interface DownloadsViewProps {
+  onNavigate?: (tab: ActiveNavTab) => void;
+}
+
+export const DownloadsView: React.FC<DownloadsViewProps> = ({ onNavigate }) => {
   const {
     playDownloadedItem,
     deleteDownloadedTrack,
@@ -84,6 +88,14 @@ export const DownloadsView: React.FC = () => {
     return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
   };
 
+  const totalBytes = useMemo(
+    () => downloads.reduce((acc, d) => acc + d.fileSizeBytes, 0),
+    [downloads]
+  );
+
+  const audioCount = useMemo(() => downloads.filter((d) => !d.isVideo).length, [downloads]);
+  const videoCount = useMemo(() => downloads.filter((d) => d.isVideo).length, [downloads]);
+
   const activeTransfers = useMemo(
     () =>
       Object.entries(downloadProgressMap).filter(
@@ -108,153 +120,171 @@ export const DownloadsView: React.FC = () => {
   });
 
   return (
-    <div className="space-y-6 pb-28 md:pb-24 max-w-6xl mx-auto">
-      {/* Top Banner with Storage Counter */}
-      <div className="p-6 md:p-8 rounded-3xl bg-gradient-to-r from-violet-950/40 via-cyan-950/30 to-black border border-white/10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 shadow-xl">
-        <div className="space-y-2">
-          <div className="flex items-center gap-2">
-            <DownloadCloud className="w-6 h-6 text-cyan-400" />
-            <h2 className="text-2xl font-extrabold text-white tracking-tight">Downloads</h2>
-          </div>
-          <p className="text-xs sm:text-sm text-neutral-300 max-w-xl">
-            Downloaded songs and videos are saved locally via IndexedDB with SHA-256 integrity checksums and one-click export.
+    <div className="space-y-6 pb-10 max-w-6xl mx-auto">
+      {/* Header + Inline Storage Summary */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">Downloads</h1>
+          <p className="text-sm text-neutral-400">
+            Saved songs and videos ready for offline playback.
           </p>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/10 shrink-0 min-w-[220px]">
-          <div className="flex items-center justify-between text-xs font-semibold text-neutral-300 mb-1.5">
-            <span className="flex items-center gap-1.5">
-              <HardDrive className="w-4 h-4 text-violet-400" />
-              Local IndexedDB Usage
+        <div className="inline-flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] self-start sm:self-auto shrink-0">
+          <HardDrive className="w-4 h-4 text-neutral-400 shrink-0" />
+          <div className="flex items-baseline gap-2 text-xs">
+            <span className="text-neutral-400">Offline storage</span>
+            <span className="text-sm font-bold text-white tabular-nums">{formatBytes(totalBytes)}</span>
+            <span className="text-neutral-500 tabular-nums">
+              · {downloads.length} {downloads.length === 1 ? 'file' : 'files'}
             </span>
-          </div>
-          <div className="text-lg font-bold text-white font-mono">
-            {formatBytes(downloads.reduce((acc, d) => acc + d.fileSizeBytes, 0))}
-          </div>
-          <div className="text-[10px] text-neutral-400 mt-1">
-            {downloads.length} offline {downloads.length === 1 ? 'file' : 'files'} saved
           </div>
         </div>
       </div>
 
       {/* Active / Failed Transfers */}
       {activeTransfers.length > 0 && (
-        <div className="space-y-2">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-400">
-            Active &amp; Recent Transfers
-          </h3>
-          {activeTransfers.map(([key, prog]) => (
-            <div
-              key={key}
-              className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-between gap-4"
-            >
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-white truncate">
-                    {prog.filename || prog.trackId}
-                  </span>
-                  <span className="font-mono text-cyan-300">
-                    {prog.status === 'error' ? 'Failed' : `${prog.progressPercent}%`}
-                  </span>
-                </div>
-                {prog.status === 'downloading' ? (
-                  <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-cyan-400 to-violet-500 transition-all"
-                      style={{ width: `${prog.progressPercent}%` }}
-                    />
+        <section className="space-y-2.5">
+          <h2 className="text-sm font-bold text-white">Transfers</h2>
+          <div className="rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] divide-y divide-white/[0.06] overflow-hidden">
+            {activeTransfers.map(([key, prog]) => (
+              <div key={key} className="px-4 py-3.5 flex items-center justify-between gap-4">
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex items-center justify-between gap-3 text-xs">
+                    <span className="font-semibold text-white truncate">
+                      {prog.filename || prog.trackId}
+                    </span>
+                    <span className={`tabular-nums shrink-0 ${prog.status === 'error' ? 'text-rose-400' : 'text-neutral-300'}`}>
+                      {prog.status === 'error' ? 'Failed' : `${prog.progressPercent}%`}
+                    </span>
                   </div>
-                ) : (
-                  <p className="text-[11px] text-rose-300">{prog.errorMessage || 'Download interrupted'}</p>
-                )}
-              </div>
+                  {prog.status === 'downloading' ? (
+                    <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{
+                          width: `${prog.progressPercent}%`,
+                          backgroundColor: 'var(--nm-accent-primary)',
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <p className="text-xs text-rose-400">{prog.errorMessage || 'Download interrupted.'}</p>
+                  )}
+                </div>
 
+                <button
+                  type="button"
+                  onClick={() => cancelDownload(key)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl bg-white/6 hover:bg-rose-500/15 text-xs font-semibold text-neutral-300 hover:text-rose-400 transition cursor-pointer shrink-0"
+                >
+                  <XCircle className="w-3.5 h-3.5" />
+                  <span>{prog.status === 'error' ? 'Dismiss' : 'Cancel'}</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Filter Bar */}
+      {(downloads.length > 0 || filterType !== 'all' || folderFilter !== 'ALL') && (
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="nm-segmented inline-flex items-center p-0.5 rounded-xl gap-0.5 overflow-x-auto max-w-full scrollbar-none">
+            {[
+              { id: 'all' as const, label: 'All', count: downloads.length },
+              { id: 'audio' as const, label: 'Music', count: audioCount },
+              { id: 'video' as const, label: 'Videos', count: videoCount },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilterType(tab.id)}
+                className={`px-3 py-1.5 min-h-[36px] rounded-[9px] text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  filterType === tab.id ? 'nm-segmented-active' : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                {tab.label} <span className="opacity-70 ml-0.5">{tab.count}</span>
+              </button>
+            ))}
+          </div>
+
+          {folders.length > 0 && (
+            <div className="nm-segmented inline-flex items-center p-0.5 rounded-xl gap-0.5 overflow-x-auto max-w-full scrollbar-none">
               <button
                 type="button"
-                onClick={() => cancelDownload(key)}
-                className="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-xs font-semibold text-rose-200 flex items-center gap-1 cursor-pointer shrink-0"
+                onClick={() => setFolderFilter('ALL')}
+                className={`px-3 py-1.5 min-h-[36px] rounded-[9px] text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  folderFilter === 'ALL' ? 'nm-segmented-active' : 'text-neutral-400 hover:text-white'
+                }`}
               >
-                <XCircle className="w-3.5 h-3.5" />
-                <span>{prog.status === 'error' ? 'Dismiss' : 'Cancel'}</span>
+                All folders
               </button>
+              {folders.map((folder) => (
+                <button
+                  key={folder}
+                  type="button"
+                  onClick={() => setFolderFilter(folderFilter === folder ? 'ALL' : folder)}
+                  className={`inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] rounded-[9px] text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    folderFilter === folder ? 'nm-segmented-active' : 'text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  <Folder className="w-3 h-3" />
+                  <span>{folder}</span>
+                </button>
+              ))}
             </div>
-          ))}
+          )}
         </div>
       )}
 
-      {/* Filter Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={() => setFilterType('all')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-              filterType === 'all'
-                ? 'nm-keep-white bg-violet-600 text-white shadow-md'
-                : 'bg-white/5 text-neutral-400 hover:text-white'
-            }`}
-          >
-            All ({downloads.length})
-          </button>
-          <button
-            onClick={() => setFilterType('audio')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-              filterType === 'audio'
-                ? 'nm-keep-white bg-violet-600 text-white shadow-md'
-                : 'bg-white/5 text-neutral-400 hover:text-white'
-            }`}
-          >
-            Music ({downloads.filter((d) => !d.isVideo).length})
-          </button>
-          <button
-            onClick={() => setFilterType('video')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-              filterType === 'video'
-                ? 'nm-keep-white bg-cyan-600 text-white shadow-md'
-                : 'bg-white/5 text-neutral-400 hover:text-white'
-            }`}
-          >
-            Videos ({downloads.filter((d) => d.isVideo).length})
-          </button>
-
-          {folders.map((folder) => (
-            <button
-              key={folder}
-              type="button"
-              onClick={() => setFolderFilter(folderFilter === folder ? 'ALL' : folder)}
-              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                folderFilter === folder
-                  ? 'bg-violet-500/25 text-violet-200 border border-violet-400/40'
-                  : 'bg-white/5 text-neutral-400 hover:text-white'
-              }`}
-            >
-              <Folder className="w-3 h-3" />
-              <span>{folder}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-
       {/* Downloads List */}
-      <div className="space-y-2">
-        {filteredDownloads.length === 0 ? (
-          <div className="text-center py-20 bg-white/[0.01] rounded-3xl border border-white/5 p-8 max-w-md mx-auto space-y-3">
-            <DownloadCloud className="w-12 h-12 text-neutral-600 mx-auto" />
-            <h4 className="font-bold text-white text-base">No Downloaded Media</h4>
-            <p className="text-xs text-neutral-400">
-              You haven&apos;t saved any tracks or videos yet. Tap the download icon on authorized tracks to listen offline.
+      {filteredDownloads.length === 0 ? (
+        <div className="rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] py-20 px-6 text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-white/[0.06] border border-[var(--nm-border)] flex items-center justify-center mx-auto text-neutral-300">
+            <DownloadCloud className="w-6 h-6" />
+          </div>
+          <div className="space-y-1.5 max-w-md mx-auto">
+            <h2 className="text-base font-bold text-white">
+              {downloads.length === 0 ? 'No downloads yet' : 'No matching downloads'}
+            </h2>
+            <p className="text-xs sm:text-sm text-neutral-400 leading-relaxed">
+              {downloads.length === 0
+                ? 'Tap the download icon on any available song or video to listen offline.'
+                : 'Try switching the filter to see your other saved files.'}
             </p>
           </div>
-        ) : (
-          filteredDownloads.map((item) => {
+          {downloads.length === 0 && onNavigate && (
+            <button
+              type="button"
+              onClick={() => onNavigate('discover')}
+              className="nm-btn-cta inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] rounded-full bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] text-xs font-bold cursor-pointer"
+            >
+              <Compass className="w-4 h-4" />
+              <span>Explore Music</span>
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] divide-y divide-white/[0.06] overflow-hidden">
+          {filteredDownloads.map((item) => {
             const vStatus = verifyStatusMap[item.id];
+            const mediaLabel = item.isVideo ? item.quality || 'Video' : 'Audio';
+            const metaParts = [
+              item.artist,
+              mediaLabel,
+              formatBytes(item.fileSizeBytes),
+              `Saved ${new Date(item.downloadedAt).toLocaleDateString()}`,
+            ].filter(Boolean);
+
             return (
               <div
                 key={item.id}
                 onClick={() => playDownloadedItem(item)}
-                className="group flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/5 hover:border-violet-500/30 transition cursor-pointer"
+                className="group flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 px-4 py-3 hover:bg-white/[0.04] transition-colors cursor-pointer"
               >
                 <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                  <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-neutral-900 shrink-0">
+                  <div className="nm-keep-dark relative w-12 h-12 rounded-xl overflow-hidden bg-neutral-900 shrink-0">
                     <img
                       src={getTrackArtwork(item)}
                       alt={item.title}
@@ -267,88 +297,65 @@ export const DownloadsView: React.FC = () => {
                       }}
                       className="w-full h-full object-cover"
                     />
-                    <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                      <Play className="w-5 h-5 fill-white" />
+                    <div className="absolute inset-0 bg-black/45 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                      <Play className="w-4 h-4 text-white fill-white" />
                     </div>
                   </div>
 
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h4 className="font-bold text-sm text-white truncate group-hover:text-violet-300 transition-colors">
-                        {item.title}
-                      </h4>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${
-                          item.isVideo
-                            ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30'
-                            : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-                        }`}
-                      >
-                        {item.isVideo ? item.quality || 'Video (MP4)' : 'Audio'}
-                      </span>
-                      {item.sha256 && (
-                        <span
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/5 text-[9px] font-mono text-emerald-300"
-                          title={`SHA-256: ${item.sha256}`}
-                        >
-                          <ShieldCheck className="w-3 h-3" /> SHA-256
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-neutral-400 truncate mt-0.5">{item.artist}</p>
-                    <div className="flex flex-wrap items-center gap-2 text-[10px] text-neutral-400 font-mono mt-1">
-                      <span>{formatBytes(item.fileSizeBytes)}</span>
-                      <span>•</span>
-                      <span>{item.quality}</span>
-                      <span>•</span>
-                      <span>Saved {new Date(item.downloadedAt).toLocaleDateString()}</span>
+                  <div className="min-w-0 space-y-0.5">
+                    <h3 className="text-sm font-semibold text-white truncate">{item.title}</h3>
+                    <p className="text-xs text-neutral-400 tabular-nums truncate">
+                      {metaParts.join(' · ')}
                       {vStatus === 'verified' && (
-                        <span className="text-emerald-300 flex items-center gap-0.5">
-                          • <CheckCircle2 className="w-3 h-3" /> Checksum Verified
-                        </span>
+                        <span className="text-emerald-400 font-medium"> · Verified</span>
                       )}
                       {vStatus === 'mismatch' && (
-                        <span className="text-rose-400 flex items-center gap-0.5">
-                          • <AlertTriangle className="w-3 h-3" /> Integrity Mismatch
-                        </span>
+                        <span className="text-rose-400 font-medium"> · Mismatch</span>
                       )}
-                    </div>
+                      {vStatus === 'unhashed' && (
+                        <span className="text-neutral-500"> · No checksum</span>
+                      )}
+                    </p>
                   </div>
                 </div>
 
                 {/* Actions */}
-                <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                   {item.sha256 && (
                     <button
                       type="button"
                       onClick={(e) => handleVerifyIntegrity(item, e)}
-                      className="nm-btn-glass px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-semibold text-emerald-300 cursor-pointer"
-                      title="Recompute SHA-256 checksum on stored Blob"
+                      className="px-3 py-1.5 min-h-[38px] rounded-xl text-xs font-medium text-neutral-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                      title="Verify stored file integrity"
                     >
                       Verify
                     </button>
                   )}
 
                   <button
+                    type="button"
                     onClick={(e) => handleExportDisk(item, e)}
-                    className="nm-btn-glass px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-neutral-300 hover:text-white flex items-center gap-1.5 transition cursor-pointer"
-                    title="Export file to device storage"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-xl bg-white/6 hover:bg-white/12 text-xs font-medium text-neutral-200 hover:text-white transition cursor-pointer"
+                    title="Export file to device"
+                    aria-label={`Export ${item.title}`}
                   >
-                    <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />
+                    <ExternalLink className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">Export</span>
                   </button>
 
                   <button
+                    type="button"
                     onClick={(e) => handleDelete(item.id, e)}
                     onMouseLeave={() => {
                       if (confirmDeleteId === item.id) setConfirmDeleteId(null);
                     }}
-                    className={`p-2 rounded-xl transition flex items-center gap-1 text-xs font-semibold cursor-pointer ${
+                    className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] rounded-xl text-xs font-semibold transition cursor-pointer ${
                       confirmDeleteId === item.id
-                        ? 'nm-btn-danger bg-rose-500/20 text-rose-300 border border-rose-500/30 px-2.5'
-                        : 'nm-btn-transport border border-white/8 hover:bg-rose-500/20 text-neutral-400 hover:text-rose-400'
+                        ? 'px-3 bg-rose-500/20 text-rose-400 border border-rose-500/30'
+                        : 'w-9 text-neutral-400 hover:text-rose-400 hover:bg-rose-500/10'
                     }`}
-                    title={confirmDeleteId === item.id ? 'Click again to confirm delete' : 'Delete from offline storage'}
+                    title={confirmDeleteId === item.id ? 'Click again to delete' : 'Remove download'}
+                    aria-label={confirmDeleteId === item.id ? `Confirm delete ${item.title}` : `Remove ${item.title}`}
                   >
                     <Trash2 className="w-4 h-4" />
                     {confirmDeleteId === item.id && <span>Confirm</span>}
@@ -356,17 +363,15 @@ export const DownloadsView: React.FC = () => {
                 </div>
               </div>
             );
-          })
-        )}
-      </div>
+          })}
+        </div>
+      )}
 
-      {/* Compliance note */}
-      <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/5 flex items-center gap-3 text-xs text-neutral-400">
-        <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-        <p>
-          Offline storage complies with distributor licenses. Files and SHA-256 verification checksums remain locally inside your browser&apos;s sandbox.
-        </p>
-      </div>
+      {/* Quiet Privacy Line */}
+      <p className="text-xs text-neutral-500 flex items-center gap-2">
+        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+        <span>Saved files remain privately on this device.</span>
+      </p>
     </div>
   );
 };

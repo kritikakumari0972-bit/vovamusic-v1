@@ -12,6 +12,7 @@ import { ParticleRainBackground } from './components/layout/ParticleRainBackgrou
 import { HomeView } from './components/views/HomeView';
 import { RightSidebar } from './components/layout/RightSidebar';
 import { Playlist, Album } from './types/music';
+import type { SmartLibraryTab } from './components/views/SmartLibraryView';
 import {
   applyCustomizationToDom,
   loadPlayerCustomization,
@@ -85,6 +86,7 @@ function AppContent() {
   const [selectedPlaylist, setSelectedPlaylist] = useState<Playlist | null>(null);
   const [selectedArtist, setSelectedArtist] = useState<string | null>(null);
   const [selectedAlbum, setSelectedAlbum] = useState<Album | null>(null);
+  const [libraryTabRequest, setLibraryTabRequest] = useState<{ tab: SmartLibraryTab; nonce: number } | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
   const {
     showFullPlayer,
@@ -173,6 +175,15 @@ function AppContent() {
     scrollMainTop();
   };
 
+  const handleOpenLibraryTab = (tab: SmartLibraryTab) => {
+    setSelectedPlaylist(null);
+    setSelectedArtist(null);
+    setSelectedAlbum(null);
+    setActiveTab('library');
+    setLibraryTabRequest((prev) => ({ tab, nonce: (prev?.nonce ?? 0) + 1 }));
+    scrollMainTop();
+  };
+
   const handleOpenSearchWithQuery = (query: string) => {
     setSelectedPlaylist(null);
     setSelectedArtist(null);
@@ -255,7 +266,7 @@ function AppContent() {
           {/* Scrollable Page Body */}
           <main
             ref={mainRef}
-            className="nm-scroll-region flex-1 min-w-0 overflow-y-auto px-4 md:px-8 pt-5 pb-[calc(9.5rem+env(safe-area-inset-bottom))] md:pb-28"
+            className="nm-scroll-region isolate flex-1 min-w-0 overflow-y-auto px-4 md:px-8 pt-5 pb-[calc(9.5rem+env(safe-area-inset-bottom))] md:pb-28"
           >
             <Suspense fallback={<ViewRouteFallback />}>
               {selectedArtist ? (
@@ -305,7 +316,7 @@ function AppContent() {
                   )}
 
                   {activeTab === 'library' && (
-                    <SmartLibraryView />
+                    <SmartLibraryView tabRequest={libraryTabRequest} />
                   )}
 
                   {activeTab === 'playlists' && (
@@ -315,27 +326,35 @@ function AppContent() {
                   )}
 
                   {activeTab === 'downloads' && (
-                    <DownloadsView />
+                    <DownloadsView onNavigate={handleNavigate} />
                   )}
 
                   {activeTab === 'favorites' && (
                     <FavoritesView
                       onOpenArtist={handleOpenArtist}
+                      onNavigate={handleNavigate}
                     />
                   )}
 
                   {activeTab === 'history' && (
                     <HistoryView
                       onOpenArtist={handleOpenArtist}
+                      onNavigate={handleNavigate}
                     />
                   )}
 
                   {activeTab === 'analytics' && (
-                    <AnalyticsView />
+                    <AnalyticsView
+                      onNavigate={handleNavigate}
+                      onOpenArtist={handleOpenArtist}
+                    />
                   )}
 
                   {activeTab === 'settings' && (
-                    <SettingsView onNavigate={handleNavigate} />
+                    <SettingsView
+                      onNavigate={handleNavigate}
+                      onOpenLibraryTab={handleOpenLibraryTab}
+                    />
                   )}
                 </>
               )}

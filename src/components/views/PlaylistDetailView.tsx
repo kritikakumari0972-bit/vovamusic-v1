@@ -261,27 +261,68 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
   };
 
   const totalDuration = tracks.reduce((acc, t) => acc + (t.durationSeconds || 0), 0);
-  const formatTotalTime = (sec: number) => `${Math.floor(sec / 60)} min`;
+  const formatTotalTime = (sec: number) => {
+    const mins = Math.floor(sec / 60);
+    if (mins < 60) return `${mins} min`;
+    const hrs = Math.floor(mins / 60);
+    const rem = mins % 60;
+    return rem > 0 ? `${hrs} hr ${rem} min` : `${hrs} hr`;
+  };
 
   const fallbackCover = generateDistinctiveArtworkUrl(livePlaylist.title, 'Playlist');
   const candidateSongsToPick = addSearchQuery.trim().length >= 2 ? searchResults : suggestedLibraryTracks;
+  const collageCovers = Array.from(
+    new Set(tracks.map((t) => getTrackArtwork(t)).filter(Boolean))
+  ).slice(0, 4);
+  const useCollage = collageCovers.length >= 4 && (!livePlaylist.coverUrl || collageCovers.includes(livePlaylist.coverUrl));
+  const ambientArt = livePlaylist.coverUrl || collageCovers[0] || '';
 
   return (
-    <div className="space-y-6 pb-28 md:pb-24 max-w-6xl mx-auto">
-      {/* Back button */}
+    <div className="space-y-6 pb-10 max-w-6xl mx-auto">
       <button
         type="button"
         onClick={onBack}
-        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-neutral-300 hover:text-white transition"
+        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-neutral-300 hover:text-white transition cursor-pointer"
       >
         <ArrowLeft className="w-4 h-4" />
         <span>Back to Playlists</span>
       </button>
 
-      {/* Hero Header */}
-      <div className="flex flex-col sm:flex-row items-center sm:items-end gap-6 p-6 rounded-3xl bg-gradient-to-b from-white/[0.06] to-transparent border border-white/5">
-        <div className="w-40 h-40 sm:w-48 sm:h-48 rounded-2xl overflow-hidden bg-neutral-900 shadow-2xl shrink-0">
-          {livePlaylist.coverUrl ? (
+      {/* Ambient Blurred Hero */}
+      <section className="nm-keep-dark relative isolate overflow-hidden rounded-3xl bg-[#10111b] border border-white/10 p-6 sm:p-8 flex flex-col sm:flex-row items-center sm:items-end gap-6">
+        {ambientArt ? (
+          <img
+            src={ambientArt}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-125 blur-3xl opacity-35"
+          />
+        ) : (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-br from-violet-900/40 via-neutral-900/60 to-[#09090f]"
+          />
+        )}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#09090f]/92 via-[#09090f]/60 to-[#09090f]/35"
+        />
+
+        <div className="relative z-10 w-40 h-40 sm:w-48 sm:h-48 rounded-2xl overflow-hidden bg-neutral-900 border border-white/15 shadow-2xl shrink-0">
+          {useCollage ? (
+            <div className="grid grid-cols-2 grid-rows-2 w-full h-full gap-px bg-black/40">
+              {collageCovers.map((src, i) => (
+                <img
+                  key={`hero-c-${i}`}
+                  src={src}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ))}
+            </div>
+          ) : livePlaylist.coverUrl ? (
             <img
               src={livePlaylist.coverUrl}
               alt={livePlaylist.title}
@@ -293,64 +334,61 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
               className="w-full h-full object-cover"
             />
           ) : (
-            <div className="w-full h-full flex items-center justify-center bg-violet-950/40">
-              <Music className="w-16 h-16 text-violet-400" />
+            <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-neutral-800 to-neutral-950">
+              {livePlaylist.isSmart ? (
+                <Sparkles className="w-14 h-14 text-white/40" />
+              ) : (
+                <Music className="w-14 h-14 text-white/40" />
+              )}
             </div>
           )}
         </div>
 
-        <div className="space-y-2 text-center sm:text-left min-w-0 flex-1">
-          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-            <span className="text-[10px] font-extrabold uppercase tracking-widest text-violet-400">
-              {livePlaylist.isSmart ? 'Smart Auto-Playlist' : 'Playlist'}
-            </span>
+        <div className="relative z-10 space-y-2 text-center sm:text-left min-w-0 flex-1">
+          <p className="inline-flex items-center justify-center sm:justify-start gap-1.5 text-xs font-medium text-white/75">
+            {livePlaylist.isSmart && <Sparkles className="w-3.5 h-3.5" />}
+            <span>{livePlaylist.isSmart ? 'Smart playlist' : 'Playlist'}</span>
             {livePlaylist.folderName && (
-              <span className="inline-flex items-center gap-1 text-[10px] text-neutral-300 bg-white/5 px-2 py-0.5 rounded-md border border-white/10">
-                <Folder className="w-3 h-3 text-violet-400" />
-                {livePlaylist.folderName}
-              </span>
+              <>
+                <span>·</span>
+                <Folder className="w-3 h-3" />
+                <span>{livePlaylist.folderName}</span>
+              </>
             )}
-          </div>
-          <h2 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight truncate">
+          </p>
+
+          <h1 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight truncate">
             {livePlaylist.title}
-          </h2>
+          </h1>
+
           {livePlaylist.description && (
-            <p className="text-xs text-neutral-300 max-w-xl">{livePlaylist.description}</p>
+            <p className="text-xs sm:text-sm text-white/75 max-w-xl">{livePlaylist.description}</p>
           )}
-          <div className="flex items-center justify-center sm:justify-start gap-2 text-xs text-neutral-400 font-medium tabular-nums">
-            <span>
-              {tracks.length} {tracks.length === 1 ? 'song' : 'songs'}
-            </span>
-            <span>•</span>
-            <span className="flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5" />
-              {formatTotalTime(totalDuration)}
-            </span>
-          </div>
+
+          <p className="text-xs text-white/70 font-medium tabular-nums">
+            {tracks.length} {tracks.length === 1 ? 'song' : 'songs'}
+            {totalDuration > 0 ? ` · ${formatTotalTime(totalDuration)}` : ''}
+          </p>
 
           {livePlaylist.isSmart && livePlaylist.smartRules?.length ? (
-            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5 pt-1">
-              {livePlaylist.smartRules.map((r) => (
-                <span
-                  key={r.id}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-500/25 text-[10px] font-mono text-cyan-200"
-                >
-                  <Sparkles className="w-2.5 h-2.5" />
-                  {r.field} {r.operator} {r.operator === 'isTrue' || r.operator === 'isFalse' ? '' : r.value}
-                </span>
-              ))}
-            </div>
+            <p className="text-xs text-white/60 pt-0.5 line-clamp-2">
+              Matches {livePlaylist.smartMatch === 'any' ? 'any' : 'all'} rule:{' '}
+              {livePlaylist.smartRules
+                .map((r) =>
+                  `${r.field} ${r.operator}${r.operator === 'isTrue' || r.operator === 'isFalse' ? '' : ` ${r.value}`}`
+                )
+                .join(' · ')}
+            </p>
           ) : null}
 
-          {/* Action buttons */}
-          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3 pt-3">
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5 pt-3">
             <button
               type="button"
               onClick={handlePlayAll}
               disabled={tracks.length === 0}
-              className="nm-keep-white nm-btn-accent flex items-center gap-2 px-5 py-2.5 rounded-full bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white font-bold text-xs shadow-lg shadow-violet-900/40 cursor-pointer"
+              className="nm-keep-white inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white text-neutral-950 hover:bg-neutral-200 disabled:opacity-40 font-bold text-xs shadow-lg transition cursor-pointer"
             >
-              <Play className="w-4 h-4 fill-white" />
+              <Play className="w-4 h-4 fill-current" />
               <span>Play All</span>
             </button>
 
@@ -358,7 +396,7 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
               type="button"
               onClick={handleShufflePlay}
               disabled={tracks.length === 0}
-              className="nm-btn-glass flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/5 disabled:opacity-40 border border-white/10 text-white text-xs font-semibold cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-40 border border-white/15 text-white text-xs font-semibold transition cursor-pointer"
             >
               <Shuffle className="w-4 h-4" />
               <span>Shuffle</span>
@@ -368,43 +406,39 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
               <button
                 type="button"
                 onClick={() => loadPlaylistTracks()}
-                className="nm-btn-glass flex items-center gap-2 px-4 py-2.5 rounded-full bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/35 text-cyan-200 text-xs font-semibold cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white text-xs font-semibold transition cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" />
-                <span>Refresh Rules</span>
+                <span>Refresh</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => setShowAddSongsPanel((prev) => !prev)}
-                className={`nm-btn-glass flex items-center gap-2 px-4 py-2.5 rounded-full border text-xs font-semibold cursor-pointer ${
-                  showAddSongsPanel
-                    ? 'bg-cyan-500/20 border-cyan-400/40 text-cyan-200'
-                    : 'bg-white/5 border-white/10 text-white'
-                }`}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white text-xs font-semibold transition cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                <span>{showAddSongsPanel ? 'Hide Song Picker' : 'Add Songs'}</span>
+                <span>{showAddSongsPanel ? 'Done Adding' : 'Add Songs'}</span>
               </button>
             )}
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* Inline Real Song Finder & Adder (Manual playlists) */}
+      {/* Inline Song Finder (Manual playlists) */}
       {!livePlaylist.isSmart && showAddSongsPanel && (
-        <div className="rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] p-4 sm:p-5 space-y-4">
+        <section className="rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] p-4 sm:p-5 space-y-4">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-bold text-white">Add Songs to "{livePlaylist.title}"</h3>
-              <p className="text-[11px] text-neutral-400">
-                Search any song or artist, or pick from your favorites, local music &amp; recent plays
+              <h2 className="text-sm font-bold text-white">Add songs</h2>
+              <p className="text-xs text-neutral-400">
+                Search any song or pick from your liked songs and recent plays.
               </p>
             </div>
             <button
               type="button"
               onClick={() => setShowAddSongsPanel(false)}
-              className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 transition"
+              className="w-9 h-9 flex items-center justify-center rounded-xl text-neutral-400 hover:text-white hover:bg-white/10 transition cursor-pointer"
               aria-label="Close song picker"
             >
               <X className="w-4 h-4" />
@@ -412,19 +446,19 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
           </div>
 
           <div className="relative">
-            <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={addSearchQuery}
               onChange={(e) => setAddSearchQuery(e.target.value)}
               placeholder="Search songs or artists to add..."
-              className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs sm:text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-violet-500"
+              className="w-full h-10 pl-10 pr-9 rounded-xl bg-white/5 border border-white/10 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-[var(--nm-accent-primary)] transition"
             />
             {addSearchQuery && (
               <button
                 type="button"
                 onClick={() => setAddSearchQuery('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded-md text-neutral-400 hover:text-white cursor-pointer"
                 aria-label="Clear search"
               >
                 <X className="w-3.5 h-3.5" />
@@ -435,26 +469,27 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
           {isSearchingAdd ? (
             <div className="py-6 flex items-center justify-center gap-2 text-xs text-neutral-400">
               <SonicBufferingIndicator size="xs" variant="dark" label="Searching tracks" />
-              <span>Searching catalog...</span>
+              <span>Searching...</span>
             </div>
           ) : candidateSongsToPick.length === 0 ? (
-            <p className="text-xs text-neutral-500 py-3 text-center">
+            <p className="text-xs text-neutral-400 py-4 text-center">
               {addSearchQuery.trim().length >= 2
                 ? `No songs found for "${addSearchQuery.trim()}".`
-                : 'Type a song title or artist name above to add tracks to this playlist.'}
+                : 'Type a song title or artist name above to add tracks.'}
             </p>
           ) : (
-            <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+            <div className="divide-y divide-white/[0.06] max-h-72 overflow-y-auto">
               {candidateSongsToPick.map((candidate) => {
                 const alreadyAdded = (livePlaylist.trackIds || []).includes(candidate.id);
                 const fb = generateDistinctiveArtworkUrl(candidate.title, candidate.artist);
                 return (
                   <div
                     key={candidate.id}
-                    className="flex items-center justify-between gap-3 p-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/5 transition"
+                    className="flex items-center justify-between gap-3 py-2.5 px-1.5 hover:bg-white/[0.04] rounded-lg transition"
                   >
-                    <div
-                      className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer"
+                    <button
+                      type="button"
+                      className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                       onClick={() => playTrack(candidate, candidateSongsToPick)}
                     >
                       <img
@@ -471,16 +506,16 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
                         <p className="text-xs font-semibold text-white truncate">{candidate.title}</p>
                         <p className="text-[11px] text-neutral-400 truncate">{candidate.artist}</p>
                       </div>
-                    </div>
+                    </button>
 
                     <button
                       type="button"
                       disabled={alreadyAdded}
                       onClick={() => handleAddTrackToPlaylist(candidate)}
-                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 shrink-0 transition ${
+                      className={`min-h-[34px] px-3 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition cursor-pointer ${
                         alreadyAdded
-                          ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 cursor-default'
-                          : 'bg-violet-600 hover:bg-violet-500 text-white active:scale-95'
+                          ? 'bg-emerald-500/15 text-emerald-400 cursor-default'
+                          : 'bg-white/10 hover:bg-white/20 text-white'
                       }`}
                     >
                       {alreadyAdded ? (
@@ -500,11 +535,11 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
               })}
             </div>
           )}
-        </div>
+        </section>
       )}
 
       {/* Tracks List */}
-      <div className="space-y-1.5">
+      <div className="space-y-1">
         {loading ? (
           <SonicFetchingAnimation
             mode="songs"
@@ -513,47 +548,58 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
             rowCount={5}
           />
         ) : tracks.length === 0 ? (
-          <div className="text-center py-12 text-neutral-400 text-xs bg-white/[0.02] rounded-2xl border border-white/5 space-y-3">
-            <p>
+          <div className="text-center py-14 text-neutral-400 text-xs bg-[var(--nm-surface-card)] rounded-2xl border border-[var(--nm-border)] space-y-3 px-6">
+            <p className="max-w-sm mx-auto">
               {livePlaylist.isSmart
-                ? 'No library songs currently match these Smart Rules. Like, import, or play matching tracks to populate automatically.'
+                ? 'No library songs currently match these rules. Like, import, or play matching tracks to fill this mix.'
                 : 'This playlist has no songs yet.'}
             </p>
             {!livePlaylist.isSmart && !showAddSongsPanel && (
               <button
                 type="button"
                 onClick={() => setShowAddSongsPanel(true)}
-                className="nm-keep-white inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition"
+                className="nm-btn-cta inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] text-xs font-bold transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Add Songs Now</span>
+                <span>Add Songs</span>
               </button>
             )}
           </div>
         ) : (
-          tracks.map((track, idx) => (
-            <div key={track.id} className="flex items-center gap-2">
-              <div className="flex-1 min-w-0">
-                <TrackRow
-                  track={track}
-                  index={idx}
-                  onPlayQueue={tracks}
-                  onOpenArtist={onOpenArtist}
-                />
-              </div>
-              {!livePlaylist.isSmart && (
-                <button
-                  type="button"
-                  onClick={() => handleRemoveTrack(track.id)}
-                  className="p-2 rounded-xl text-neutral-400 hover:text-rose-400 hover:bg-white/5 transition shrink-0"
-                  title="Remove from playlist"
-                  aria-label={`Remove ${track.title} from playlist`}
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              )}
+          <>
+            <div className="flex items-center justify-between px-3 pb-2 text-xs text-neutral-500 border-b border-[var(--nm-border)]">
+              <span className="flex items-center gap-4">
+                <span className="w-5 text-right tabular-nums">#</span>
+                <span>Title</span>
+              </span>
+              <Clock className={`w-3.5 h-3.5 ${livePlaylist.isSmart ? 'mr-2' : 'mr-12'}`} aria-label="Duration" />
             </div>
-          ))
+            <div className="pt-1 space-y-0.5">
+              {tracks.map((track, idx) => (
+                <div key={track.id} className="flex items-center gap-1">
+                  <div className="flex-1 min-w-0">
+                    <TrackRow
+                      track={track}
+                      index={idx}
+                      onPlayQueue={tracks}
+                      onOpenArtist={onOpenArtist}
+                    />
+                  </div>
+                  {!livePlaylist.isSmart && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveTrack(track.id)}
+                      className="w-10 h-10 flex items-center justify-center rounded-xl text-neutral-500 hover:text-rose-400 hover:bg-rose-500/10 transition shrink-0 cursor-pointer"
+                      title="Remove from playlist"
+                      aria-label={`Remove ${track.title} from playlist`}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </>
         )}
       </div>
     </div>

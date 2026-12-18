@@ -9,7 +9,7 @@ import {
   DownloadCloud,
   BarChart3,
   Settings,
-  Library,
+  Compass,
   History,
   X,
 } from 'lucide-react';
@@ -43,11 +43,11 @@ export const MobileNav: React.FC<MobileNavProps> = ({
     label: string;
     icon: React.ComponentType<{ className?: string }>;
   }> = [
+    { id: 'discover', label: 'Discover', icon: Compass },
     { id: 'library', label: 'Library', icon: FolderKanban },
-    { id: 'discover', label: 'Discover', icon: Library },
     { id: 'downloads', label: 'Downloads', icon: DownloadCloud },
-    { id: 'analytics', label: 'Analytics', icon: BarChart3 },
     { id: 'history', label: 'History', icon: History },
+    { id: 'analytics', label: 'Analytics', icon: BarChart3 },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
@@ -62,14 +62,15 @@ export const MobileNav: React.FC<MobileNavProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-3xl bg-[var(--nm-surface-modal)] border-t border-[var(--nm-border-strong)] p-5 pb-[calc(5rem+env(safe-area-inset-bottom))] space-y-4 shadow-2xl"
+            className="w-full max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-3xl bg-[var(--nm-surface-modal)] border-t border-[var(--nm-border-strong)] px-5 pt-3 pb-[calc(5.25rem+env(safe-area-inset-bottom))] space-y-4 shadow-2xl"
           >
+            <div className="w-10 h-1 rounded-full bg-white/20 mx-auto" aria-hidden="true" />
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white">Library &amp; Tools</h3>
+              <h3 className="text-sm font-bold text-white tracking-tight">More</h3>
               <button
                 type="button"
                 onClick={() => setShowMoreHub(false)}
-                className="nm-btn-transport p-1.5 rounded-lg text-neutral-400 hover:text-white cursor-pointer"
+                className="w-9 h-9 flex items-center justify-center rounded-xl text-neutral-400 hover:text-white hover:bg-white/10 transition cursor-pointer"
                 aria-label="Close menu"
               >
                 <X className="w-4 h-4" />
@@ -87,13 +88,17 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                       onSelectTab(item.id);
                       setShowMoreHub(false);
                     }}
-                    className={`flex items-center gap-2.5 p-3 rounded-2xl border text-left text-xs font-bold transition cursor-pointer ${
+                    className={`min-h-[48px] flex items-center gap-3 px-3.5 py-3 rounded-2xl border text-left text-[13px] font-semibold transition cursor-pointer ${
                       active
-                        ? 'nm-keep-white nm-btn-accent bg-violet-600 text-white border-violet-400'
-                        : 'nm-btn-glass text-neutral-200 border-white/10'
+                        ? 'nm-nav-active text-white border-[var(--nm-border-strong)]'
+                        : 'bg-white/[0.04] hover:bg-white/[0.08] text-neutral-200 border-[var(--nm-border)]'
                     }`}
                   >
-                    <Icon className="w-4 h-4 shrink-0 text-cyan-400" />
+                    <Icon
+                      className={`w-[18px] h-[18px] shrink-0 ${
+                        active ? 'text-[var(--nm-accent-primary)]' : 'text-neutral-400'
+                      }`}
+                    />
                     <span className="truncate">{item.label}</span>
                   </button>
                 );
@@ -103,7 +108,10 @@ export const MobileNav: React.FC<MobileNavProps> = ({
         </div>
       )}
 
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--nm-surface-mobile-nav)] border-t border-[var(--nm-border)] px-1 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] flex items-center justify-around transition-colors duration-200">
+      <nav
+        aria-label="Mobile navigation"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--nm-surface-mobile-nav)] border-t border-[var(--nm-border)] px-1 pt-1 pb-[calc(0.25rem+env(safe-area-inset-bottom))] flex items-center justify-around transition-colors duration-200"
+      >
         {primaryTabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -115,8 +123,11 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                 setShowMoreHub(false);
                 onSelectTab(tab.id);
               }}
-              className={`flex-1 flex flex-col items-center justify-center py-1 px-1 relative transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                isActive ? 'text-violet-400 font-bold' : 'text-neutral-400 hover:text-neutral-200'
+              aria-current={isActive ? 'page' : undefined}
+              className={`flex-1 min-h-[48px] flex flex-col items-center justify-center py-1 px-1 relative transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                isActive
+                  ? 'text-[var(--nm-accent-primary)] font-semibold'
+                  : 'text-neutral-400 hover:text-neutral-200'
               }`}
             >
               <Icon className="w-5 h-5" />
@@ -128,9 +139,11 @@ export const MobileNav: React.FC<MobileNavProps> = ({
         <button
           type="button"
           onClick={() => setShowMoreHub((v) => !v)}
-          className={`flex-1 flex flex-col items-center justify-center py-1 px-1 relative transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          aria-expanded={showMoreHub}
+          aria-label="More navigation options"
+          className={`flex-1 min-h-[48px] flex flex-col items-center justify-center py-1 px-1 relative transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             showMoreHub || isMoreActive
-              ? 'text-cyan-400 font-bold'
+              ? 'text-[var(--nm-accent-primary)] font-semibold'
               : 'text-neutral-400 hover:text-neutral-200'
           }`}
         >

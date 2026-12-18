@@ -10,7 +10,9 @@ import {
   X,
   Folder,
   Sparkles,
-  Filter,
+  Heart,
+  Flame,
+  Clock,
 } from 'lucide-react';
 import {
   Playlist,
@@ -24,7 +26,12 @@ import {
   evaluateSmartPlaylist,
   SMART_PLAYLIST_TEMPLATES,
 } from '../../services/storage/smartPlaylists';
-import { generateDistinctiveArtworkUrl, normalizeArtworkUrl } from '../../utils/artworkHelper';
+import { usePlayer } from '../../services/player/playerContext';
+import {
+  generateDistinctiveArtworkUrl,
+  getTrackArtwork,
+  normalizeArtworkUrl,
+} from '../../utils/artworkHelper';
 
 interface PlaylistsViewProps {
   onOpenPlaylist: (playlist: Playlist) => void;
@@ -54,7 +61,30 @@ const RULE_OPERATORS: Array<{ value: SmartPlaylistOperator; label: string }> = [
   { value: 'isFalse', label: 'Is False' },
 ];
 
+const TEMPLATE_VISUALS: Record<
+  string,
+  { icon: React.ComponentType<{ className?: string }>; gradient: string }
+> = {
+  'tpl-favorites': {
+    icon: Heart,
+    gradient: 'from-rose-700/80 via-pink-800/75 to-stone-950',
+  },
+  'tpl-most-played': {
+    icon: Flame,
+    gradient: 'from-orange-700/80 via-amber-800/75 to-stone-950',
+  },
+  'tpl-long-cuts': {
+    icon: Clock,
+    gradient: 'from-indigo-700/80 via-violet-900/80 to-slate-950',
+  },
+  'tpl-unplayed': {
+    icon: Sparkles,
+    gradient: 'from-teal-700/80 via-cyan-900/80 to-slate-950',
+  },
+};
+
 export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) => {
+  const { playTrack } = usePlayer();
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeFolder, setActiveFolder] = useState<string>('ALL');
@@ -265,21 +295,29 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
     } catch {}
   };
 
+  const handleQuickPlay = (pl: Playlist, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (pl.tracks && pl.tracks.length > 0) {
+      playTrack(pl.tracks[0], pl.tracks);
+    } else {
+      onOpenPlaylist(pl);
+    }
+  };
+
+  const smartCount = playlists.filter((p) => p.isSmart).length;
+
   return (
-    <div className="space-y-6 pb-28 md:pb-24 max-w-6xl mx-auto">
-      {/* Top Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-8 pb-10 max-w-6xl mx-auto">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <ListMusic className="w-6 h-6 text-violet-400" />
-            <h2 className="text-2xl font-extrabold text-white tracking-tight">Playlists &amp; Smart Mixes</h2>
-          </div>
-          <p className="text-xs text-neutral-400">
-            Organize playlists into folders or build rule-driven Smart Playlists that auto-sync with your library
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">Playlists</h1>
+          <p className="text-sm text-neutral-400">
+            Custom collections, folders, and smart mixes synced with your library.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 self-start sm:self-auto">
           <button
             type="button"
             onClick={() => {
@@ -287,10 +325,10 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
               setIsSmartMode(true);
               setShowCreateModal(true);
             }}
-            className="nm-btn-glass flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/35 text-cyan-200 text-xs font-bold transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-white/6 hover:bg-white/12 border border-white/10 text-neutral-200 hover:text-white text-xs font-semibold transition whitespace-nowrap cursor-pointer"
           >
-            <Sparkles className="w-4 h-4" />
-            <span>New Smart Playlist</span>
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Smart Playlist</span>
           </button>
           <button
             type="button"
@@ -299,7 +337,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
               setIsSmartMode(false);
               setShowCreateModal(true);
             }}
-            className="nm-keep-white nm-btn-accent flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold shadow-lg shadow-violet-900/30 transition cursor-pointer"
+            className="nm-btn-cta inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] text-xs font-bold shadow-md transition whitespace-nowrap cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>New Playlist</span>
@@ -307,155 +345,182 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
         </div>
       </div>
 
-      {/* Quick Smart Templates + Folder Filters */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
+      {/* Segmented Filter */}
+      {playlists.length > 0 && (
+        <div className="nm-segmented inline-flex items-center p-0.5 rounded-xl gap-0.5 overflow-x-auto max-w-full scrollbar-none">
           <button
             type="button"
             onClick={() => setActiveFolder('ALL')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-              activeFolder === 'ALL'
-                ? 'bg-violet-600 text-white shadow'
-                : 'bg-white/5 text-neutral-400 hover:text-white'
+            className={`px-3 py-1.5 rounded-[9px] text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              activeFolder === 'ALL' ? 'nm-segmented-active' : 'text-neutral-400 hover:text-white'
             }`}
           >
-            All ({playlists.length})
+            All <span className="opacity-70 ml-0.5">{playlists.length}</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveFolder('SMART_ONLY')}
-            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-              activeFolder === 'SMART_ONLY'
-                ? 'bg-cyan-600 text-white shadow'
-                : 'bg-white/5 text-neutral-400 hover:text-white'
+            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-[9px] text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              activeFolder === 'SMART_ONLY' ? 'nm-segmented-active' : 'text-neutral-400 hover:text-white'
             }`}
           >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Smart ({playlists.filter((p) => p.isSmart).length})</span>
+            <Sparkles className="w-3 h-3" />
+            <span>Smart</span>
+            <span className="opacity-70">{smartCount}</span>
           </button>
           {folders.map((folder) => (
             <button
               key={folder}
               type="button"
               onClick={() => setActiveFolder(folder)}
-              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                activeFolder === folder
-                  ? 'bg-violet-600 text-white shadow'
-                  : 'bg-white/5 text-neutral-400 hover:text-white'
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-[9px] text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                activeFolder === folder ? 'nm-segmented-active' : 'text-neutral-400 hover:text-white'
               }`}
             >
-              <Folder className="w-3.5 h-3.5" />
+              <Folder className="w-3 h-3" />
               <span>{folder}</span>
             </button>
           ))}
         </div>
+      )}
 
-        {/* One-Click Smart Presets */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] text-neutral-500 flex items-center gap-1 mr-1">
-            <Filter className="w-3 h-3" /> Quick Smart:
-          </span>
-          {SMART_PLAYLIST_TEMPLATES.map((tpl) => (
-            <button
-              key={tpl.id}
-              type="button"
-              onClick={() => handleApplyTemplate(tpl.id)}
-              className="px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] border border-white/10 text-[11px] text-neutral-300 hover:text-white transition cursor-pointer"
-            >
-              + {tpl.title}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Real Playlists Grid */}
+      {/* Playlists Grid or Clean Empty State */}
       {!loading && visiblePlaylists.length === 0 ? (
-        <div className="text-center py-16 bg-white/[0.02] rounded-3xl border border-white/8 p-8 max-w-md mx-auto space-y-4">
-          <div className="w-14 h-14 rounded-2xl bg-violet-600/15 border border-violet-500/25 flex items-center justify-center mx-auto">
-            <ListMusic className="w-7 h-7 text-violet-400" />
+        <div className="rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] px-6 py-14 text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-white/[0.06] flex items-center justify-center mx-auto">
+            <ListMusic className="w-6 h-6 text-neutral-300" />
           </div>
-          <div className="space-y-1.5">
-            <h3 className="font-bold text-white text-base">No Playlists Found</h3>
-            <p className="text-xs text-neutral-400 leading-relaxed">
-              Create a standard playlist or build a rule-based Smart Playlist to organize your library.
+          <div className="space-y-1">
+            <h2 className="font-bold text-white text-base">
+              {playlists.length === 0 ? 'Create your first playlist' : 'No playlists in this view'}
+            </h2>
+            <p className="text-xs text-neutral-400 max-w-sm mx-auto leading-relaxed">
+              {playlists.length === 0
+                ? 'Group your favorite tracks manually or pick a smart mix below that updates on its own.'
+                : 'Try switching back to All or create a new playlist for this folder.'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowCreateModal(true)}
-            className="nm-keep-white nm-btn-accent inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold shadow-lg cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Create Playlist</span>
-          </button>
+          <div className="flex items-center justify-center gap-2 pt-1">
+            {playlists.length > 0 && activeFolder !== 'ALL' ? (
+              <button
+                type="button"
+                onClick={() => setActiveFolder('ALL')}
+                className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-white transition cursor-pointer"
+              >
+                Show all playlists
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  resetModal();
+                  setShowCreateModal(true);
+                }}
+                className="nm-btn-cta inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] text-xs font-bold shadow-md cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Create Playlist</span>
+              </button>
+            )}
+          </div>
         </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
           {visiblePlaylists.map((pl) => {
             const fallbackCover = generateDistinctiveArtworkUrl(pl.title, 'Playlist');
+            const explicitCover = normalizeArtworkUrl(pl.coverUrl);
+            const collageCovers = Array.from(
+              new Set((pl.tracks || []).map((t) => getTrackArtwork(t)).filter(Boolean))
+            ).slice(0, 4);
+            const useCollage = collageCovers.length >= 4 && (!explicitCover || collageCovers.includes(explicitCover));
+            const count = pl.trackIds?.length || 0;
+
             return (
               <div
                 key={pl.id}
+                role="button"
+                tabIndex={0}
                 onClick={() => onOpenPlaylist(pl)}
-                className="nm-card-tactile group relative rounded-2xl bg-[var(--nm-surface-card)] hover:bg-[var(--nm-surface-card-hover)] border border-[var(--nm-border)] hover:border-violet-500/35 p-3.5 transition cursor-pointer flex flex-col justify-between"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onOpenPlaylist(pl);
+                  }
+                }}
+                className="group relative rounded-2xl bg-[var(--nm-surface-card)] hover:bg-[var(--nm-surface-card-hover)] border border-[var(--nm-border)] hover:border-[var(--nm-border-strong)] p-3 transition cursor-pointer flex flex-col justify-between"
               >
                 <div>
                   <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-neutral-900 mb-3 shadow-md">
-                    {normalizeArtworkUrl(pl.coverUrl) ? (
+                    {useCollage ? (
+                      <div className="grid grid-cols-2 grid-rows-2 w-full h-full gap-px bg-black/40">
+                        {collageCovers.map((src, i) => (
+                          <img
+                            key={`${pl.id}-c-${i}`}
+                            src={src}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        ))}
+                      </div>
+                    ) : explicitCover ? (
                       <img
-                        src={normalizeArtworkUrl(pl.coverUrl)}
+                        src={explicitCover}
                         alt={pl.title}
                         referrerPolicy="no-referrer"
                         onError={(e) => {
                           const target = e.target as HTMLImageElement;
                           if (target.src !== fallbackCover) target.src = fallbackCover;
                         }}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                       />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center bg-gradient-to-tr from-violet-900/30 to-indigo-900/30">
-                        <Music className="w-12 h-12 text-violet-500/40" />
+                      <div className="nm-keep-dark w-full h-full flex items-center justify-center bg-gradient-to-br from-neutral-800 to-neutral-950">
+                        {pl.isSmart ? (
+                          <Sparkles className="w-10 h-10 text-white/35" />
+                        ) : (
+                          <Music className="w-10 h-10 text-white/35" />
+                        )}
                       </div>
                     )}
-                    <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                      <div className="w-12 h-12 rounded-full bg-violet-600 text-white flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
-                        <Play className="w-5 h-5 fill-white translate-x-0.5" />
-                      </div>
-                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => handleQuickPlay(pl, e)}
+                      aria-label={`Play ${pl.title}`}
+                      className="nm-keep-white absolute right-2.5 bottom-2.5 w-11 h-11 rounded-full bg-white text-neutral-950 hover:scale-105 flex items-center justify-center shadow-xl opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 focus-visible:opacity-100 focus-visible:translate-y-0 transition-all duration-200 cursor-pointer"
+                    >
+                      <Play className="w-4 h-4 fill-current translate-x-0.5" />
+                    </button>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
-                    <h4 className="font-bold text-sm text-white truncate group-hover:text-violet-300 transition-colors">
-                      {pl.title}
-                    </h4>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h3 className="font-bold text-sm text-white truncate">{pl.title}</h3>
                     {pl.isSmart && (
-                      <span title="Smart Auto-Playlist" className="inline-flex shrink-0">
-                        <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-                      </span>
+                      <Sparkles
+                        className="w-3.5 h-3.5 text-[var(--nm-accent-primary)] shrink-0"
+                        aria-label="Smart playlist"
+                      />
                     )}
                   </div>
-                  <p className="text-xs text-neutral-400 font-mono tabular-nums truncate mt-0.5">
+                  <p className="text-xs text-neutral-400 tabular-nums truncate mt-0.5">
                     {pl.isSmart
-                      ? `${pl.smartRules?.length || 0} rules · ${pl.trackIds?.length || 0} tracks`
-                      : `${pl.trackIds?.length || 0} ${(pl.trackIds?.length || 0) === 1 ? 'song' : 'songs'}`}
+                      ? `Smart · ${count} ${count === 1 ? 'song' : 'songs'}`
+                      : `${count} ${count === 1 ? 'song' : 'songs'}`}
+                    {pl.folderName ? ` · ${pl.folderName}` : ''}
                   </p>
-                  {pl.folderName && (
-                    <p className="text-[10px] text-violet-300/80 flex items-center gap-1 mt-1 truncate">
-                      <Folder className="w-3 h-3 shrink-0" />
-                      <span>{pl.folderName}</span>
-                    </p>
-                  )}
                 </div>
 
                 <div
-                  className="mt-3 pt-2 border-t border-white/5 flex items-center justify-between text-neutral-400"
+                  className="mt-3 pt-2 border-t border-white/[0.06] flex items-center justify-between text-neutral-400"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <button
                     type="button"
                     onClick={(e) => handleShare(pl, e)}
-                    className="p-1.5 hover:text-white transition"
+                    className="p-1.5 rounded-lg hover:bg-white/8 hover:text-white transition cursor-pointer"
                     title="Copy playlist link"
+                    aria-label={`Copy link to ${pl.title}`}
                   >
                     {copiedId === pl.id ? (
                       <Check className="w-4 h-4 text-emerald-400" />
@@ -470,12 +535,13 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
                     onMouseLeave={() => {
                       if (confirmDeleteId === pl.id) setConfirmDeleteId(null);
                     }}
-                    className={`p-1.5 rounded-lg transition flex items-center gap-1 text-[11px] font-semibold ${
+                    className={`p-1.5 rounded-lg transition inline-flex items-center gap-1 text-xs font-semibold cursor-pointer ${
                       confirmDeleteId === pl.id
-                        ? 'bg-rose-500/20 text-rose-300 px-2'
-                        : 'hover:text-rose-400'
+                        ? 'bg-rose-500/20 text-rose-400 px-2.5'
+                        : 'hover:bg-rose-500/10 hover:text-rose-400'
                     }`}
-                    title={confirmDeleteId === pl.id ? 'Click again to confirm delete' : 'Delete playlist'}
+                    title={confirmDeleteId === pl.id ? 'Click again to delete' : 'Delete playlist'}
+                    aria-label={`Delete ${pl.title}`}
                   >
                     <Trash2 className="w-4 h-4" />
                     {confirmDeleteId === pl.id && <span>Confirm</span>}
@@ -487,6 +553,56 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
         </div>
       )}
 
+      {/* Smart Mix Starter Templates */}
+      <section className="space-y-3.5">
+        <div className="space-y-0.5">
+          <h2 className="text-base font-bold text-white tracking-tight">Start with a smart mix</h2>
+          <p className="text-xs text-neutral-400">
+            Ready-made rules that automatically pull matching tracks from your library.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {SMART_PLAYLIST_TEMPLATES.map((tpl) => {
+            const visual = TEMPLATE_VISUALS[tpl.id] || {
+              icon: Sparkles,
+              gradient: 'from-violet-700/80 via-indigo-900/80 to-slate-950',
+            };
+            const Icon = visual.icon;
+            return (
+              <button
+                key={tpl.id}
+                type="button"
+                onClick={() => handleApplyTemplate(tpl.id)}
+                className="nm-keep-dark group relative isolate overflow-hidden rounded-2xl bg-[#0d0e18] border border-white/10 hover:border-white/25 p-4 text-left flex flex-col justify-between gap-4 min-h-[132px] transition hover:brightness-110 active:scale-[0.985] cursor-pointer"
+              >
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-0 bg-gradient-to-br ${visual.gradient}`}
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-white/[0.04]"
+                />
+                <div className="relative z-10 flex items-center justify-between">
+                  <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center text-white">
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-white/75 group-hover:text-white transition">
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Use</span>
+                  </span>
+                </div>
+                <div className="relative z-10">
+                  <div className="text-sm font-bold text-white leading-snug">{tpl.title}</div>
+                  <p className="text-xs text-white/70 mt-1 leading-relaxed line-clamp-2">{tpl.description}</p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       {/* Create Standard / Smart Playlist Modal */}
       {showCreateModal && (
         <div
@@ -496,23 +612,16 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
           <form
             onSubmit={handleCreate}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl bg-[var(--nm-surface-modal)] border border-[var(--nm-border-strong)] p-6 shadow-2xl space-y-4"
+            className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl bg-[var(--nm-surface-modal)] border border-[var(--nm-border-strong)] p-6 shadow-2xl space-y-5"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                {isSmartMode ? (
-                  <>
-                    <Sparkles className="w-5 h-5 text-cyan-400" />
-                    <span>Create Smart Playlist</span>
-                  </>
-                ) : (
-                  <span>Create New Playlist</span>
-                )}
+              <h3 className="text-base font-bold text-white tracking-tight">
+                {isSmartMode ? 'New Smart Playlist' : 'New Playlist'}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 transition"
+                className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 transition cursor-pointer"
                 aria-label="Close"
               >
                 <X className="w-4 h-4" />
@@ -520,84 +629,84 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
             </div>
 
             {/* Mode Switch */}
-            <div className="flex items-center gap-2 p-1 rounded-xl bg-white/5 border border-white/10">
+            <div className="nm-segmented flex items-center p-0.5 rounded-xl gap-0.5">
               <button
                 type="button"
                 onClick={() => setIsSmartMode(false)}
-                className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                  !isSmartMode ? 'bg-violet-600 text-white' : 'text-neutral-400 hover:text-white'
+                className={`flex-1 py-2 rounded-[9px] text-xs font-semibold transition-colors cursor-pointer ${
+                  !isSmartMode ? 'nm-segmented-active' : 'text-neutral-400 hover:text-white'
                 }`}
               >
-                Manual Playlist
+                Manual
               </button>
               <button
                 type="button"
                 onClick={() => setIsSmartMode(true)}
-                className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                  isSmartMode ? 'bg-cyan-600 text-white' : 'text-neutral-400 hover:text-white'
+                className={`flex-1 py-2 rounded-[9px] text-xs font-semibold transition-colors cursor-pointer ${
+                  isSmartMode ? 'nm-segmented-active' : 'text-neutral-400 hover:text-white'
                 }`}
               >
-                Smart Rule-Based Playlist
+                Smart rules
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="text-xs font-semibold text-neutral-300 block mb-1">Playlist Name</label>
+                <label className="text-xs font-medium text-neutral-300 block mb-1.5">Name</label>
                 <input
                   type="text"
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="e.g. Late Night Acoustic"
-                  className="w-full px-3.5 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-violet-500"
+                  placeholder="Late Night Acoustic"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-[var(--nm-accent-primary)] transition"
                   autoFocus
                   required
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold text-neutral-300 block mb-1">
-                  Folder (Optional)
+                <label className="text-xs font-medium text-neutral-300 block mb-1.5">
+                  Folder <span className="text-neutral-500">(optional)</span>
                 </label>
                 <input
                   type="text"
                   value={newFolder}
                   onChange={(e) => setNewFolder(e.target.value)}
-                  placeholder="e.g. Workout, Chill, 2025"
-                  className="w-full px-3.5 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-violet-500"
+                  placeholder="Workout, Chill..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-[var(--nm-accent-primary)] transition"
                 />
               </div>
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-neutral-300 block mb-1">
-                Description (Optional)
+              <label className="text-xs font-medium text-neutral-300 block mb-1.5">
+                Description <span className="text-neutral-500">(optional)</span>
               </label>
               <input
                 type="text"
                 value={newDesc}
                 onChange={(e) => setNewDesc(e.target.value)}
                 placeholder="What's the vibe of this playlist?"
-                className="w-full px-3.5 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-violet-500"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-[var(--nm-accent-primary)] transition"
               />
             </div>
 
             {isSmartMode && (
-              <div className="rounded-xl bg-black/25 border border-cyan-500/20 p-3.5 space-y-3">
+              <div className="rounded-xl bg-black/25 border border-white/10 p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs text-neutral-300">
                     <span>Match</span>
                     <select
                       value={smartMatch}
                       onChange={(e) => setSmartMatch(e.target.value as 'all' | 'any')}
-                      className="px-2 py-1 rounded-lg bg-white/10 border border-white/15 text-xs text-white"
+                      className="px-2.5 py-1 rounded-lg bg-white/8 border border-white/10 text-xs text-white"
                     >
-                      <option value="all" className="bg-neutral-900">ALL rules (AND)</option>
-                      <option value="any" className="bg-neutral-900">ANY rule (OR)</option>
+                      <option value="all" className="bg-neutral-900">all rules</option>
+                      <option value="any" className="bg-neutral-900">any rule</option>
                     </select>
                   </div>
 
-                  <span className="text-xs font-mono text-cyan-300">
-                    {previewSmartCount} matching {previewSmartCount === 1 ? 'track' : 'tracks'} in library
+                  <span className="text-xs text-neutral-400 tabular-nums">
+                    {previewSmartCount} matching {previewSmartCount === 1 ? 'track' : 'tracks'}
                   </span>
                 </div>
 
@@ -646,7 +755,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
                             setSmartRules(next);
                           }}
                           placeholder="Value..."
-                          className="flex-1 min-w-[110px] px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-white focus:outline-none focus:border-cyan-400"
+                          className="flex-1 min-w-[110px] px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-white focus:outline-none focus:border-[var(--nm-accent-primary)]"
                         />
                       )}
 
@@ -654,7 +763,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
                         <button
                           type="button"
                           onClick={() => setSmartRules((prev) => prev.filter((_, i) => i !== idx))}
-                          className="p-1.5 rounded-lg text-neutral-400 hover:text-rose-400"
+                          className="p-1.5 rounded-lg text-neutral-400 hover:text-rose-400 cursor-pointer"
                           aria-label="Remove rule"
                         >
                           <X className="w-3.5 h-3.5" />
@@ -673,37 +782,37 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
                         { id: `r-${Date.now()}`, field: 'genre', operator: 'contains', value: '' },
                       ])
                     }
-                    className="text-xs font-semibold text-cyan-300 hover:text-cyan-200 flex items-center gap-1 cursor-pointer"
+                    className="text-xs font-semibold text-white hover:underline inline-flex items-center gap-1 cursor-pointer"
                   >
-                    <Plus className="w-3.5 h-3.5" /> Add Rule
+                    <Plus className="w-3.5 h-3.5" /> Add rule
                   </button>
 
-                  <label className="text-[11px] text-neutral-400 flex items-center gap-1.5">
-                    <span>Limit:</span>
+                  <label className="text-xs text-neutral-400 flex items-center gap-1.5">
+                    <span>Limit</span>
                     <input
                       type="number"
                       min={5}
                       max={250}
                       value={smartLimit}
                       onChange={(e) => setSmartLimit(Math.max(5, Number(e.target.value) || 50))}
-                      className="w-16 px-2 py-1 rounded bg-white/5 border border-white/10 text-xs text-white font-mono"
+                      className="w-16 px-2 py-1 rounded-lg bg-white/5 border border-white/10 text-xs text-white tabular-nums"
                     />
                   </label>
                 </div>
               </div>
             )}
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="nm-btn-glass px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-neutral-300 cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-neutral-300 hover:text-white transition cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="nm-keep-white nm-btn-accent px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white shadow-md shadow-violet-900/30 cursor-pointer"
+                className="nm-btn-cta px-4 py-2 rounded-xl bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] text-xs font-bold transition cursor-pointer"
               >
                 Create &amp; Open
               </button>

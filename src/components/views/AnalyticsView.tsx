@@ -1,16 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import {
-  BarChart3,
-  Clock,
-  Flame,
-  Music,
-  User,
-  Disc3,
-  Download,
-  Trash2,
-  Award,
-  CheckCircle2,
-} from 'lucide-react';
+import { Download, Trash2, CheckCircle2, Compass } from 'lucide-react';
 import { AnalyticsListenEvent, dbService } from '../../services/storage/indexedDbService';
 import {
   AnalyticsRange,
@@ -18,10 +7,27 @@ import {
   exportAnalyticsCsv,
 } from '../../services/analytics/analyticsService';
 import { saveBlobToDevice } from '../../utils/nativeSaveFile';
+import { ActiveNavTab } from '../layout/Sidebar';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const HEATMAP_LEGEND_STEPS = [0, 30, 52, 74, 96];
 
-export const AnalyticsView: React.FC = () => {
+interface AnalyticsViewProps {
+  onNavigate?: (tab: ActiveNavTab) => void;
+  onOpenArtist?: (artistName: string) => void;
+}
+
+function parseMilestonePercent(progressText: string, achieved: boolean): number {
+  if (achieved) return 100;
+  const match = progressText.match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/);
+  if (!match) return 0;
+  const current = Number(match[1]);
+  const total = Number(match[2]);
+  if (!Number.isFinite(current) || !Number.isFinite(total) || total <= 0) return 0;
+  return Math.max(0, Math.min(100, (current / total) * 100));
+}
+
+export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ onNavigate, onOpenArtist }) => {
   const [events, setEvents] = useState<AnalyticsListenEvent[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
   const [range, setRange] = useState<AnalyticsRange>('weekly');
@@ -53,6 +59,7 @@ export const AnalyticsView: React.FC = () => {
   );
 
   const handleExportJson = () => {
+    if (events.length === 0) return;
     const blob = new Blob([JSON.stringify(events, null, 2)], { type: 'application/json' });
     void saveBlobToDevice(
       blob,
@@ -62,6 +69,7 @@ export const AnalyticsView: React.FC = () => {
   };
 
   const handleExportCsv = () => {
+    if (events.length === 0) return;
     const csv = exportAnalyticsCsv(events);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     void saveBlobToDevice(
@@ -98,69 +106,81 @@ export const AnalyticsView: React.FC = () => {
     return max;
   }, [summary]);
 
+  const achievedMilestonesCount = useMemo(
+    () => summary.milestones.filter((m) => m.achieved).length,
+    [summary.milestones]
+  );
+
+  const topLists = [
+    { key: 'songs', title: 'Top songs', items: summary.topTracks, clickableArtist: false },
+    { key: 'artists', title: 'Top artists', items: summary.topArtists, clickableArtist: true },
+    { key: 'albums', title: 'Top albums', items: summary.topAlbums, clickableArtist: false },
+  ] as const;
+
   return (
-    <div className="space-y-6 pb-28 md:pb-24 max-w-6xl mx-auto">
+    <div className="space-y-6 pb-10 max-w-6xl mx-auto">
       {/* Header + Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <BarChart3 className="w-6 h-6 text-violet-400" />
-            <h2 className="text-2xl font-extrabold text-white tracking-tight">Personal Listening Analytics</h2>
-          </div>
-          <p className="text-xs text-neutral-400">
-            Private, on-device insights derived strictly from your real playback sessions
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+            Listening Stats
+          </h1>
+          <p className="text-sm text-neutral-400">
+            Private insights from your listening on this device.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <button
             type="button"
             onClick={handleExportJson}
-            className="nm-btn-glass inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-neutral-200 cursor-pointer"
+            disabled={events.length === 0}
+            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-white/6 hover:bg-white/12 border border-white/10 text-xs font-semibold text-neutral-200 hover:text-white whitespace-nowrap transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <Download className="w-3.5 h-3.5 text-cyan-400" />
+            <Download className="w-3.5 h-3.5" />
             <span>JSON</span>
           </button>
           <button
             type="button"
             onClick={handleExportCsv}
-            className="nm-btn-glass inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-neutral-200 cursor-pointer"
+            disabled={events.length === 0}
+            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-white/6 hover:bg-white/12 border border-white/10 text-xs font-semibold text-neutral-200 hover:text-white whitespace-nowrap transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <Download className="w-3.5 h-3.5 text-violet-400" />
+            <Download className="w-3.5 h-3.5" />
             <span>CSV</span>
           </button>
-          <button
-            type="button"
-            onClick={handleClear}
-            onMouseLeave={() => confirmClear && setConfirmClear(false)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${
-              confirmClear
-                ? 'nm-keep-white nm-btn-accent bg-rose-600 text-white border-rose-400/50'
-                : 'nm-btn-danger bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border-rose-500/25'
-            }`}
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>{confirmClear ? 'Confirm Wipe' : 'Clear Data'}</span>
-          </button>
+          {events.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClear}
+              onMouseLeave={() => confirmClear && setConfirmClear(false)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl border text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+                confirmClear
+                  ? 'bg-rose-500/20 text-rose-400 border-rose-500/35'
+                  : 'bg-white/[0.04] hover:bg-rose-500/10 text-neutral-300 hover:text-rose-400 border-white/10'
+              }`}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{confirmClear ? 'Confirm Clear' : 'Clear'}</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Time Range Switcher */}
-      <div className="flex flex-wrap items-center gap-2">
+      {/* Unified Time Range Switcher */}
+      <div className="nm-segmented inline-flex items-center p-0.5 rounded-xl gap-0.5 overflow-x-auto max-w-full scrollbar-none">
         {[
-          { id: 'daily' as const, label: 'Today (24h)' },
-          { id: 'weekly' as const, label: 'Past 7 Days' },
-          { id: 'monthly' as const, label: 'Past 30 Days' },
-          { id: 'all' as const, label: 'All-Time' },
+          { id: 'daily' as const, label: '24h' },
+          { id: 'weekly' as const, label: '7 Days' },
+          { id: 'monthly' as const, label: '30 Days' },
+          { id: 'all' as const, label: 'All Time' },
         ].map((r) => (
           <button
             key={r.id}
             type="button"
             onClick={() => setRange(r.id)}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-              range === r.id
-                ? 'nm-keep-white bg-violet-600 text-white shadow'
-                : 'bg-white/5 text-neutral-400 hover:text-white'
+            className={`px-3.5 py-1.5 min-h-[36px] rounded-[9px] text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              range === r.id ? 'nm-segmented-active' : 'text-neutral-400 hover:text-white'
             }`}
           >
             {r.label}
@@ -168,155 +188,272 @@ export const AnalyticsView: React.FC = () => {
         ))}
       </div>
 
-      {/* KPI Row */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="p-4 rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-1">
-          <span className="text-[11px] text-neutral-400 flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5 text-cyan-400" /> Total Listen Time
-          </span>
-          <div className="text-2xl font-extrabold text-white font-mono">
+      {/* Compact Empty-State Prompt */}
+      {events.length === 0 && (
+        <div className="rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+          <p className="text-xs sm:text-sm text-neutral-300">
+            Play a few songs to see your listening habits, top artists, and streaks here.
+          </p>
+          {onNavigate && (
+            <button
+              type="button"
+              onClick={() => onNavigate('discover')}
+              className="nm-btn-cta inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-full bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] text-xs font-bold whitespace-nowrap cursor-pointer shrink-0"
+            >
+              <Compass className="w-3.5 h-3.5" />
+              <span>Explore Music</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Single-Elevation KPI Strip */}
+      <div className="rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] grid grid-cols-2 md:grid-cols-4 overflow-hidden">
+        <div className="p-4 sm:p-5 space-y-1 border-b border-r md:border-b-0 border-[var(--nm-border)]">
+          <span className="text-xs text-neutral-400">Listen time</span>
+          <div className="text-2xl font-extrabold text-white tracking-tight tabular-nums">
             {formatDuration(summary.totalListeningSeconds)}
           </div>
-          <span className="text-[10px] text-neutral-500">{summary.completedPlays} completed tracks</span>
+          <span className="text-xs text-neutral-500 tabular-nums">
+            {summary.completedPlays} completed
+          </span>
         </div>
 
-        <div className="p-4 rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-1">
-          <span className="text-[11px] text-neutral-400 flex items-center gap-1.5">
-            <Music className="w-3.5 h-3.5 text-violet-400" /> Tracks Played
+        <div className="p-4 sm:p-5 space-y-1 border-b md:border-b-0 md:border-r border-[var(--nm-border)]">
+          <span className="text-xs text-neutral-400">Tracks played</span>
+          <div className="text-2xl font-extrabold text-white tracking-tight tabular-nums">
+            {summary.totalPlays}
+          </div>
+          <span className="text-xs text-neutral-500 tabular-nums">
+            {summary.uniqueTracksCount} unique
           </span>
-          <div className="text-2xl font-extrabold text-white font-mono">{summary.totalPlays}</div>
-          <span className="text-[10px] text-neutral-500">{summary.uniqueTracksCount} unique songs</span>
         </div>
 
-        <div className="p-4 rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-1">
-          <span className="text-[11px] text-neutral-400 flex items-center gap-1.5">
-            <User className="w-3.5 h-3.5 text-emerald-400" /> Unique Artists
+        <div className="p-4 sm:p-5 space-y-1 border-r border-[var(--nm-border)]">
+          <span className="text-xs text-neutral-400">Unique artists</span>
+          <div className="text-2xl font-extrabold text-white tracking-tight tabular-nums">
+            {summary.uniqueArtistsCount}
+          </div>
+          <span className="text-xs text-neutral-500 tabular-nums">
+            {summary.totalPlays > 0
+              ? `Peak at ${String(summary.peakHour).padStart(2, '0')}:00`
+              : 'No peak hour yet'}
           </span>
-          <div className="text-2xl font-extrabold text-white font-mono">{summary.uniqueArtistsCount}</div>
-          <span className="text-[10px] text-neutral-500">Peak hour: {summary.peakHour}:00</span>
         </div>
 
-        <div className="p-4 rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-1">
-          <span className="text-[11px] text-neutral-400 flex items-center gap-1.5">
-            <Flame className="w-3.5 h-3.5 text-amber-400" /> Listening Streak
-          </span>
-          <div className="text-2xl font-extrabold text-white font-mono">
+        <div className="p-4 sm:p-5 space-y-1">
+          <span className="text-xs text-neutral-400">Streak</span>
+          <div className="text-2xl font-extrabold text-white tracking-tight tabular-nums">
             {summary.currentStreakDays} {summary.currentStreakDays === 1 ? 'day' : 'days'}
           </div>
-          <span className="text-[10px] text-neutral-500">Consecutive days</span>
+          <span className="text-xs text-neutral-500">Consecutive days</span>
         </div>
       </div>
 
-      {/* Discovery vs Familiar Split + Genre Distribution */}
+      {/* Discovery vs Familiar + Listening Clock */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="p-5 rounded-3xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-4">
-          <h3 className="text-sm font-bold text-white">Discovery vs Familiar Ratio</h3>
-          <div className="space-y-2">
-            <div className="h-3 rounded-full bg-white/10 overflow-hidden flex">
+        <div className="p-5 sm:p-6 rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-5">
+          <div className="space-y-3">
+            <h2 className="text-sm font-bold text-white">Discovery vs familiar</h2>
+            <div className="h-2.5 rounded-full bg-white/10 overflow-hidden flex">
               <div
-                className="bg-cyan-400 transition-all"
-                style={{ width: `${summary.discoveryRatioPercent}%` }}
+                className="h-full transition-all"
+                style={{
+                  width: `${summary.discoveryRatioPercent}%`,
+                  backgroundColor: 'var(--nm-accent-secondary)',
+                }}
               />
               <div
-                className="bg-violet-500 transition-all"
-                style={{ width: `${summary.familiarRatioPercent}%` }}
+                className="h-full transition-all"
+                style={{
+                  width: `${summary.familiarRatioPercent}%`,
+                  backgroundColor: 'var(--nm-accent-primary)',
+                }}
               />
             </div>
-            <div className="flex items-center justify-between text-xs text-neutral-300 font-mono">
-              <span className="text-cyan-300">Discovery: {summary.discoveryRatioPercent}%</span>
-              <span className="text-violet-300">Familiar / Favorites: {summary.familiarRatioPercent}%</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
+              <span className="inline-flex items-center gap-2 text-neutral-300">
+                <span
+                  aria-hidden="true"
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: 'var(--nm-accent-secondary)' }}
+                />
+                Discovery · {summary.discoveryRatioPercent}%
+              </span>
+              <span className="inline-flex items-center gap-2 text-neutral-300">
+                <span
+                  aria-hidden="true"
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: 'var(--nm-accent-primary)' }}
+                />
+                Familiar · {summary.familiarRatioPercent}%
+              </span>
             </div>
           </div>
 
-          <h4 className="text-xs font-bold text-neutral-300 pt-2">Genre Breakdown</h4>
-          {summary.genreBreakdown.length === 0 ? (
-            <p className="text-xs text-neutral-500">Play songs to populate genre statistics.</p>
-          ) : (
-            <div className="space-y-2">
-              {summary.genreBreakdown.map((g) => (
-                <div key={g.genre} className="space-y-1">
-                  <div className="flex justify-between text-xs">
-                    <span className="text-white font-semibold">{g.genre}</span>
-                    <span className="text-neutral-400 font-mono">{g.plays} ({g.percent}%)</span>
+          <div className="pt-4 border-t border-[var(--nm-border)] space-y-3">
+            <h3 className="text-xs font-semibold text-neutral-300">Genre breakdown</h3>
+            {summary.genreBreakdown.length === 0 ? (
+              <p className="text-xs text-neutral-500">Play songs to see your top genres.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {summary.genreBreakdown.slice(0, 6).map((g) => (
+                  <div key={g.genre} className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="text-white font-medium truncate">{g.genre}</span>
+                      <span className="text-neutral-400 tabular-nums shrink-0">
+                        {g.plays} · {g.percent}%
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{
+                          width: `${g.percent}%`,
+                          backgroundColor: 'var(--nm-accent-primary)',
+                        }}
+                      />
+                    </div>
                   </div>
-                  <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
-                    <div className="h-full bg-violet-500" style={{ width: `${g.percent}%` }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* 7x24 Listening Heatmap */}
-        <div className="p-5 rounded-3xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-white">Listening Clock (Day × Hour)</h3>
-            <span className="text-[10px] font-mono text-neutral-400">00:00 — 23:00</span>
+        <div className="p-5 sm:p-6 rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-white">Listening clock</h2>
+            <div className="flex items-center gap-1 text-[10px] text-neutral-500">
+              <span>Less</span>
+              {HEATMAP_LEGEND_STEPS.map((pct) => (
+                <span
+                  key={pct}
+                  aria-hidden="true"
+                  className="w-2.5 h-2.5 rounded-[2px] border border-[var(--nm-border)]"
+                  style={{
+                    backgroundColor:
+                      pct === 0
+                        ? 'var(--nm-surface-subtle)'
+                        : `color-mix(in srgb, var(--nm-accent-primary) ${pct}%, transparent)`,
+                  }}
+                />
+              ))}
+              <span>More</span>
+            </div>
           </div>
-          <div className="space-y-1 overflow-x-auto">
-            {WEEKDAYS.map((day, dIdx) => (
-              <div key={day} className="flex items-center gap-1.5">
-                <span className="text-[10px] font-mono text-neutral-400 w-7 shrink-0">{day}</span>
-                <div className="grid grid-cols-24 gap-0.5 flex-1 min-w-[260px]">
-                  {summary.weekdayHourlyMatrix[dIdx].map((count, hIdx) => {
-                    const intensity = count > 0 ? Math.max(0.25, count / maxHeatmapVal) : 0;
-                    return (
-                      <div
-                        key={hIdx}
-                        title={`${day} ${hIdx}:00 — ${count} plays`}
-                        className="h-4 rounded-[3px] border border-white/5"
-                        style={{
-                          backgroundColor:
-                            intensity > 0
-                              ? `rgba(34, 211, 238, ${intensity.toFixed(2)})`
-                              : 'rgba(255, 255, 255, 0.03)',
-                        }}
-                      />
-                    );
-                  })}
+
+          <div className="overflow-x-auto scrollbar-none">
+            <div className="space-y-1.5 min-w-[300px]">
+              {WEEKDAYS.map((day, dIdx) => (
+                <div key={day} className="flex items-center gap-2">
+                  <span className="text-[11px] text-neutral-400 w-7 shrink-0">{day}</span>
+                  <div className="grid grid-cols-24 gap-1 flex-1">
+                    {summary.weekdayHourlyMatrix[dIdx].map((count, hIdx) => {
+                      const pct =
+                        count > 0 ? Math.round(Math.max(24, (count / maxHeatmapVal) * 96)) : 0;
+                      return (
+                        <div
+                          key={hIdx}
+                          title={`${day} ${String(hIdx).padStart(2, '0')}:00 — ${count} ${count === 1 ? 'play' : 'plays'}`}
+                          className="h-4 rounded-[3px] border border-[var(--nm-border)]"
+                          style={{
+                            backgroundColor:
+                              pct > 0
+                                ? `color-mix(in srgb, var(--nm-accent-primary) ${pct}%, transparent)`
+                                : 'var(--nm-surface-subtle)',
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+
+              <div className="flex items-center gap-2 pt-1">
+                <span className="w-7 shrink-0" aria-hidden="true" />
+                <div className="flex items-center justify-between flex-1 text-[10px] text-neutral-500 tabular-nums">
+                  <span>00</span>
+                  <span>06</span>
+                  <span>12</span>
+                  <span>18</span>
+                  <span>23</span>
                 </div>
               </div>
-            ))}
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Top Tracks / Artists / Albums */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {[
-          { title: 'Top Songs', icon: Music, items: summary.topTracks },
-          { title: 'Top Artists', icon: User, items: summary.topArtists },
-          { title: 'Top Albums', icon: Disc3, items: summary.topAlbums },
-        ].map((card) => {
-          const Icon = card.icon;
+      {/* Top Songs / Artists / Albums */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {topLists.map((card) => {
+          const maxPlays = card.items[0]?.plays || 1;
           return (
             <div
-              key={card.title}
-              className="p-5 rounded-3xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-3"
+              key={card.key}
+              className="p-5 rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-4"
             >
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Icon className="w-4 h-4 text-cyan-400" />
-                <span>{card.title}</span>
-              </h3>
+              <h2 className="text-sm font-bold text-white">{card.title}</h2>
               {card.items.length === 0 ? (
-                <p className="text-xs text-neutral-500">No session history in this range yet.</p>
+                <p className="text-xs text-neutral-500">No listening data in this range yet.</p>
               ) : (
-                <div className="space-y-2">
-                  {card.items.map((row, idx) => (
-                    <div key={`${row.name}-${idx}`} className="flex items-center justify-between gap-2 text-xs">
-                      <div className="min-w-0">
-                        <span className="text-neutral-500 font-mono mr-1.5">{idx + 1}.</span>
-                        <span className="font-semibold text-white truncate">{row.name}</span>
-                        {row.subtitle && (
-                          <span className="text-neutral-500 block pl-4 truncate">{row.subtitle}</span>
-                        )}
+                <div className="space-y-3">
+                  {card.items.map((row, idx) => {
+                    const widthPct = Math.max(6, Math.round((row.plays / maxPlays) * 100));
+                    const isClickable = card.clickableArtist && Boolean(onOpenArtist);
+                    const content = (
+                      <div className="space-y-1.5">
+                        <div className="flex items-baseline justify-between gap-2 text-xs">
+                          <div className="flex items-baseline gap-2 min-w-0">
+                            <span className="text-neutral-500 tabular-nums w-4 shrink-0">
+                              {idx + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <span className="font-semibold text-white block truncate">
+                                {row.name}
+                              </span>
+                              {row.subtitle && (
+                                <span className="text-[11px] text-neutral-400 block truncate">
+                                  {row.subtitle}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <span className="text-[11px] text-neutral-400 tabular-nums whitespace-nowrap shrink-0">
+                            {row.plays} {row.plays === 1 ? 'play' : 'plays'} · {row.minutes}m
+                          </span>
+                        </div>
+                        <div className="pl-6">
+                          <div className="h-1 rounded-full bg-white/[0.06] overflow-hidden">
+                            <div
+                              className="h-full rounded-full"
+                              style={{
+                                width: `${widthPct}%`,
+                                backgroundColor: 'color-mix(in srgb, var(--nm-accent-primary) 72%, transparent)',
+                              }}
+                            />
+                          </div>
+                        </div>
                       </div>
-                      <span className="font-mono text-[11px] text-cyan-300 shrink-0">
-                        {row.plays}p · {row.minutes}m
-                      </span>
-                    </div>
-                  ))}
+                    );
+
+                    if (isClickable) {
+                      return (
+                        <button
+                          key={`${row.name}-${idx}`}
+                          type="button"
+                          onClick={() => onOpenArtist?.(row.name)}
+                          className="w-full text-left rounded-lg px-2 py-1 -mx-2 hover:bg-white/[0.04] transition-colors cursor-pointer block"
+                        >
+                          {content}
+                        </button>
+                      );
+                    }
+
+                    return <div key={`${row.name}-${idx}`}>{content}</div>;
+                  })}
                 </div>
               )}
             </div>
@@ -324,33 +461,53 @@ export const AnalyticsView: React.FC = () => {
         })}
       </div>
 
-      {/* Milestones */}
-      <div className="p-5 rounded-3xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] space-y-3">
-        <h3 className="text-sm font-bold text-white flex items-center gap-2">
-          <Award className="w-4 h-4 text-amber-400" />
-          <span>Listening Milestones</span>
-        </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          {summary.milestones.map((m) => (
-            <div
-              key={m.id}
-              className={`p-3 rounded-2xl border space-y-1 ${
-                m.achieved
-                  ? 'bg-emerald-500/10 border-emerald-500/35'
-                  : 'bg-white/[0.02] border-white/10'
-              }`}
-            >
-              <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-                <CheckCircle2
-                  className={`w-3.5 h-3.5 shrink-0 ${
-                    m.achieved ? 'text-emerald-400' : 'text-neutral-600'
-                  }`}
-                />
-                <span className="truncate">{m.label}</span>
+      {/* Listening Milestones */}
+      <div className="rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] overflow-hidden">
+        <div className="px-5 py-4 border-b border-[var(--nm-border)] flex items-baseline justify-between gap-2">
+          <h2 className="text-sm font-bold text-white">Listening milestones</h2>
+          <span className="text-xs text-neutral-400 tabular-nums">
+            {achievedMilestonesCount} of {summary.milestones.length} reached
+          </span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2">
+          {summary.milestones.map((m) => {
+            const pct = parseMilestonePercent(m.progressText, m.achieved);
+            return (
+              <div
+                key={m.id}
+                className="px-5 py-4 space-y-2 border-t border-[var(--nm-border)] first:border-t-0 md:[&:nth-child(2)]:border-t-0 md:odd:border-r md:[&:last-child:nth-child(odd)]:col-span-2 md:[&:last-child:nth-child(odd)]:border-r-0"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <CheckCircle2
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        m.achieved ? 'text-emerald-400' : 'text-neutral-600'
+                      }`}
+                    />
+                    <span className="text-xs sm:text-sm font-semibold text-white leading-snug">
+                      {m.label}
+                    </span>
+                  </div>
+                  <span className="text-xs text-neutral-400 tabular-nums whitespace-nowrap shrink-0">
+                    {m.progressText}
+                  </span>
+                </div>
+                <div className="pl-6">
+                  <div className="h-1.5 rounded-full bg-white/[0.07] overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{
+                        width: `${pct}%`,
+                        backgroundColor: m.achieved
+                          ? 'rgb(52, 211, 153)'
+                          : 'var(--nm-accent-primary)',
+                      }}
+                    />
+                  </div>
+                </div>
               </div>
-              <p className="text-[11px] font-mono text-neutral-400">{m.progressText}</p>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>
