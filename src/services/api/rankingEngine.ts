@@ -185,12 +185,23 @@ export class RankingEngine {
 
     // Hard-exclude junk, suppressed same-title covers, and unrequested variant duplicates; never resurrect hard-junk via fallback
     const cleanStrict = scoredTracks.filter(
-      (item) => !item.isHardJunk && !item.isSuppressedCover && !item.isUnrequestedVariantDup && item.score > -500
+      (item) =>
+        !item.isHardJunk &&
+        !item.isSuppressedCover &&
+        !item.isUnrequestedVariantDup &&
+        item.score > 0 &&
+        !(
+          hasExactTitleCandidateInPool &&
+          !intent.isCategorySearch &&
+          (item.track.durationSeconds || 0) > 0 &&
+          (item.track.durationSeconds || 0) < 75 &&
+          !matchesCanonicalOriginalArtist(item.track.title || '', item.track.artist || '', item.track.album || '')
+        )
     );
     const cleanRelaxed =
       cleanStrict.length > 0
         ? cleanStrict
-        : scoredTracks.filter((item) => !item.isHardJunk && !item.isSuppressedCover && item.score > -1500);
+        : scoredTracks.filter((item) => !item.isHardJunk && !item.isSuppressedCover && item.score > -500);
     const candidateList =
       cleanRelaxed.length > 0 ? cleanRelaxed : scoredTracks.filter((item) => !item.isHardJunk);
 

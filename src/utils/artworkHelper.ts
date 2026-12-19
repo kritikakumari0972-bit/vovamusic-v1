@@ -56,8 +56,8 @@ export function isBlankArtistPlaceholderUrl(rawUrl?: string): boolean {
   return (
     /\/images\/artist\/\/|\/artist\/\/\d+x\d+/i.test(trimmed) ||
     trimmed.includes('d41d8cd98f00b204e9800998ecf8427e') ||
-    trimmed.includes('artist-default-music') ||
-    trimmed.includes('default-artist')
+    /artist[-_]default/i.test(trimmed) ||
+    /default[-_]artist/i.test(trimmed)
   );
 }
 
@@ -167,12 +167,15 @@ export function normalizeArtworkUrl(rawUrl?: string): string {
 
   // Reject SVG fallback URIs, generic placeholders, blank artist silhouettes, cropped UI mock screenshots, stock URLs, and playlist compilation banners
   if (
+    trimmed === 'undefined' ||
+    trimmed === 'null' ||
     trimmed.startsWith('data:image/svg') ||
     trimmed.includes('icon.svg') ||
     trimmed.includes('default-track') ||
     trimmed.includes('now_playing_cover') ||
     trimmed.includes('/assets/ui/') ||
     trimmed.includes('images.unsplash.com') ||
+    /-unknown-(?:19|20)\d{2}-/i.test(trimmed) ||
     isBlankArtistPlaceholderUrl(trimmed) ||
     isCompilationArtworkUrl(trimmed)
   ) {

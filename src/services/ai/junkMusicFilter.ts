@@ -122,7 +122,7 @@ export function parseQueryEditAllowances(query = ''): QueryEditAllowances {
 }
 
 export const KNOWN_COVER_OR_KNOCKOFF_ARTIST_RE =
-  /\b(?:geek\s+music|l'?orchestra\s+cinematique|theishter|animenz|fonzi\s+m|ru'?s\s+piano|amalee|samuel\s+kim|lucas\s+king|pianodeuss|r3\s+music\s+box|orgel\s+sound|music\s+box\s+mania|grissini\s+project|pellek|jonathan\s+young|caleb\s+hyles|natewantstobattle|jubyphonic|will\s+stetson|sati\s+akura|studio\s+yuraki|studio\s+megaane|bongo\s+cat|sandaru\s+sathsara|clay\s+k\s+slider|laza\s+bossa|the\s+lullabeats|lullabeats|lullaby\s+bab(?:y|ies)|lullaby\s+nation|lullaby\s+dream|twinkle\s+twinkle|rockabye\s+baby|sweet\s+little\s+band|kidz\s+bop|kids\s+bop|mini\s+pop\s+kids|kidzone|sing\s+king|karafun|stingray\s+karaoke|party\s+tyme\s+karaoke|mega\s+tracks\s+karaoke|sunfly|zoom\s+karaoke|prosound|ameritz|zzang|the\s+hit\s+crew|hit\s+crew|the\s+karaoke\s+channel|boyce\s+avenue|kurt\s+hugo\s+schneider|madilyn\s+bailey|conor\s+maynard|leroy\s+sanchez|first\s+to\s+eleven|our\s+last\s+night|no\s+resolve|alex\s+goot|sam\s+tsui|j\.?fla|emma\s+heesters|jasmine\s+thompson|sofia\s+karlberg|anthem\s+lights|acoustictrench|the\s+piano\s+guys|brooklyn\s+duo|simply\s+three|2cellos|piano\s+dreamers|francesco\s+parrino|costantino\s+carrara|gamazda|music\s+travel\s+love|scary\s+pockets|postmodern\s+jukebox|frog\s+leap\s+studios|vitamin\s+string\s+quartet|midnite\s+string\s+quartet|pickin'?\s+on|8[\s-]?bit\s+universe|8[\s-]?bit\s+arcade|arcade\s+player|united\s+studio\s+orchestra|countdown\s+singers|the\s+covers?\s+band|smooth\s+jazz\s+all\s+stars|party\s+hit\s+kings|tribute\s+players|power\s+music(?:\s+workout)?|music\s+lab\s+collective|chart\s+trax|midifine|cc\s+entertainment|studio\s+sound\s+group|sanam\s*\(band\)|jalraj|shirley\s+setia|siddharth\s+slathia|shilpa\s+anand|the\s+unknown\s+songbird|sax\s+girl|brefin\s+neutor|remix\s+kingz|tommymuzzic|sandeep\s+hits|slow\s+hindi|tuneit|ajima|little\s+fictions|fenekot|amazonics|ashley\s+price|luana\s+santosx|k\.attacks_an|amritbeatx|dhruv\s+gandhi|glowave|pianoflood|emeraldwave|melodyz\s+town|atlantic\s+notes|instrutalica|whoss\s+records|allude\s+collective|chartwave|vynx\s+dance|hardaf|lumina\s+lux|deep\s+wave|novacore|nøvacore|void\s+district|joongle|jenny\s+clifford|ragged\s+insomnia|nu\s+rock\s+city|northern\s+lights\s+quintet|your\s+anxiety\s+buddy|dark\s+vibes|sad\s+vibes|lofi\s+vibes|melody\s+fall|revolutionary\s+singer|sound\s+tower|goldplay|ted\s+sheeran|ed\s+sheerand|lankybox|btunes|reggaesta|coverz|vincofficial|neoma\s+grupo|jay\s+speaks|the\s+nostal\s+days|flowwprod|ony9rmx|fayv|vibie|mirshad\s+bin\s+moideen|kuvi\s+muzic|vdj\s+fly|heiseicityradio|kids\s+of\s+the\s+forest|nickytine|7clouds|john\s+goldblum|stephan\s+moccio|monohori\s+singh|superstar\s+202\d|sleepy\s+baby|baby\s+lullaby|baby\s+sleep|peaceful\s+baby|relaxing\s+piano|anupam\s+amod|reggaeneration|the\s+academy\s+allstars|academy\s+allstars|acoustic\s+heartstrings|acoustic\s+sunsets|dev\s+filmy\s+music)\b|ch[oó]r\s+politechniki/i;
+  /\b(?:geek\s+music|l'?orchestra\s+cinematique|theishter|animenz|fonzi\s+m|ru'?s\s+piano|amalee|samuel\s+kim|lucas\s+king|pianodeuss|r3\s+music\s+box|orgel\s+sound|music\s+box\s+mania|grissini\s+project|pellek|jonathan\s+young|caleb\s+hyles|natewantstobattle|jubyphonic|will\s+stetson|sati\s+akura|studio\s+yuraki|studio\s+megaane|bongo\s+cat|sandaru\s+sathsara|clay\s+k\s+slider|laza\s+bossa|the\s+lullabeats|lullabeats|lullaby\s+bab(?:y|ies)|lullaby\s+nation|lullaby\s+dream|twinkle\s+twinkle|rockabye\s+baby|sweet\s+little\s+band|kidz\s+bop|kids\s+bop|mini\s+pop\s+kids|kidzone|sing\s+king|karafun|stingray\s+karaoke|party\s+tyme\s+karaoke|mega\s+tracks\s+karaoke|sunfly|zoom\s+karaoke|prosound|ameritz|zzang|the\s+hit\s+crew|hit\s+crew|the\s+karaoke\s+channel|boyce\s+avenue|kurt\s+hugo\s+schneider|madilyn\s+bailey|conor\s+maynard|leroy\s+sanchez|first\s+to\s+eleven|our\s+last\s+night|no\s+resolve|alex\s+goot|sam\s+tsui|j\.?fla|emma\s+heesters|jasmine\s+thompson|sofia\s+karlberg|anthem\s+lights|acoustictrench|the\s+piano\s+guys|brooklyn\s+duo|simply\s+three|2cellos|piano\s+dreamers|francesco\s+parrino|costantino\s+carrara|gamazda|music\s+travel\s+love|scary\s+pockets|postmodern\s+jukebox|frog\s+leap\s+studios|vitamin\s+string\s+quartet|midnite\s+string\s+quartet|pickin'?\s+on|8[\s-]?bit\s+universe|8[\s-]?bit\s+arcade|arcade\s+player|united\s+studio\s+orchestra|countdown\s+singers|the\s+covers?\s+band|smooth\s+jazz\s+all\s+stars|party\s+hit\s+kings|tribute\s+players|power\s+music(?:\s+workout)?|music\s+lab\s+collective|chart\s+trax|midifine|cc\s+entertainment|studio\s+sound\s+group|sanam\s*\(band\)|jalraj|shirley\s+setia|siddharth\s+slathia|shilpa\s+anand|the\s+unknown\s+songbird|sax\s+girl|brefin\s+neutor|remix\s+kingz|tommymuzzic|sandeep\s+hits|slow\s+hindi|tuneit|ajima|little\s+fictions|fenekot|amazonics|ashley\s+price|luana\s+santosx|k\.attacks_an|amritbeatx|dhruv\s+gandhi|glowave|pianoflood|emeraldwave|melodyz\s+town|atlantic\s+notes|instrutalica|whoss\s+records|allude\s+collective|chartwave|vynx\s+dance|hardaf|lumina\s+lux|deep\s+wave|novacore|nøvacore|void\s+district|joongle|jenny\s+clifford|ragged\s+insomnia|nu\s+rock\s+city|northern\s+lights\s+quintet|your\s+anxiety\s+buddy|dark\s+vibes|sad\s+vibes|lofi\s+vibes|melody\s+fall|revolutionary\s+singer|sound\s+tower|goldplay|ted\s+sheeran|ed\s+sheerand|lankybox|btunes|reggaesta|coverz|vincofficial|neoma\s+grupo|jay\s+speaks|the\s+nostal\s+days|flowwprod|ony9rmx|fayv|vibie|mirshad\s+bin\s+moideen|kuvi\s+muzic|vdj\s+fly|heiseicityradio|kids\s+of\s+the\s+forest|nickytine|7clouds|john\s+goldblum|stephan\s+moccio|monohori\s+singh|superstar\s+202\d|sleepy\s+baby|baby\s+lullaby|baby\s+sleep|peaceful\s+baby|relaxing\s+piano|anupam\s+amod|reggaeneration|the\s+academy\s+allstars|academy\s+allstars|acoustic\s+heartstrings|acoustic\s+sunsets|dev\s+filmy\s+music|ambient\s+aura|dreamy\s+dynamics|calming\s+cadence|tranquil\s+tones|peaceful\s+pulses|gentle\s+grooves|soothing\s+soundscapes|mellow\s+melodies|max\s+box\s+official|vanz\s+artiste|manav\s+p\.?\s*m|kritisundar\s+dhibar|sukhneet\s+kaur|manik\s+pandita|abinash\s+babu)\b|ch[oó]r\s+politechniki/i;
 
 export const ARTIST_NOISE_DOT_SUFFIX_RE =
   /\.(?:piano|guitar|flute|violin|sax|cello|live|band|official|music|covers?|beats?|lofi|remix)\b/i;
@@ -185,6 +185,59 @@ export function isUnrequestedXMashupTitle(title: string, query = ''): boolean {
   return /[a-z0-9]{2,}\.?\s+[x×]\s+[a-z0-9]{2,}/i.test(stripped);
 }
 
+const SEO_SPAM_ARTIST_SUFFIX_RE =
+  /\b(?:songs?|hits?|playlist|jukebox|mp3|full\s+album|all\s+songs?|best\s+songs?|top\s+songs?|nonstop|non[\s-]*stop)\s*$/i;
+
+const KNOWN_SEARCHED_ARTIST_SPAM_RE =
+  /\b(?:atif\s+aslam|arijit\s+singh|shreya\s+ghoshal|sonu\s+nigam|jubin\s+nautiyal|neha\s+kakkar|diljit\s+dosanjh|sidhu\s+moose\s*wala|karan\s+aujla|badshah|honey\s+singh|kishore\s+kumar|lata\s+mangeshkar|mohammed\s+rafi|kumar\s+sanu|udit\s+narayan|alka\s+yagnik|darshan\s+raval|armaan\s+malik|taylor\s+swift|ed\s+sheeran|the\s+weeknd|imagine\s+dragons|dua\s+lipa|billie\s+eilish|bruno\s+mars|eminem|drake|justin\s+bieber|alan\s+walker|linkin\s+park|coldplay|sabrina\s+carpenter|ali\s+sethi|pritam|a\.?\s*r\.?\s*rahman)\b/i;
+
+/**
+ * Detects SEO spam-farm uploads titled "<Famous Artist> Songs", "<Artist> Hits",
+ * or literally named after the queried artist by an unrelated artist/album (e.g.
+ * "Atif Aslam Songs" by Dreamy Dynamics, or "laundry room organization" on album "atif aslam songs").
+ */
+export function isSeoArtistSongsTitleSpam(
+  title?: string,
+  artist?: string,
+  query?: string,
+  album?: string
+): boolean {
+  const tNorm = normalizeLoose(title || '');
+  const aNorm = normalizeLoose(artist || '');
+  const albNorm = normalizeLoose(album || '');
+  const qNorm = normalizeLoose(query || '');
+
+  // Album stuffed with "<famous artist> songs/hits/playlist"
+  if (albNorm && SEO_SPAM_ARTIST_SUFFIX_RE.test(albNorm)) {
+    const albBase = albNorm.replace(SEO_SPAM_ARTIST_SUFFIX_RE, '').trim();
+    if (albBase && KNOWN_SEARCHED_ARTIST_SPAM_RE.test(albBase) && !aNorm.includes(albBase)) {
+      return true;
+    }
+    if (qNorm && albBase === qNorm && aNorm && !aNorm.includes(qNorm) && !qNorm.includes(aNorm)) {
+      return true;
+    }
+  }
+
+  if (!tNorm) return false;
+
+  // Title literally named "<famous artist> songs/hits/playlist" or bare "<famous artist>" by someone else
+  const tBase = tNorm.replace(SEO_SPAM_ARTIST_SUFFIX_RE, '').trim();
+  const hasSpamSuffix = SEO_SPAM_ARTIST_SUFFIX_RE.test(tNorm);
+  if (tBase && KNOWN_SEARCHED_ARTIST_SPAM_RE.test(tBase)) {
+    const artistIsThatPerson = aNorm && (aNorm.includes(tBase) || hasWholeWordToken(aNorm, tBase));
+    if (!artistIsThatPerson && (hasSpamSuffix || tNorm === tBase)) {
+      return true;
+    }
+  }
+
+  // Generic query-mirroring spam: title === "<query> songs" or title === "<query>" by a totally different artist
+  if (qNorm && qNorm.length >= 5 && hasSpamSuffix && tBase === qNorm && aNorm && !aNorm.includes(qNorm)) {
+    return true;
+  }
+
+  return false;
+}
+
 export function isUnrequestedJunkOrSlopTrack(params: {
   title?: string;
   artist?: string;
@@ -214,11 +267,16 @@ export function isUnrequestedJunkOrSlopTrack(params: {
 
   // Always block pure non-music spam unless explicitly typed in query
   const nonMusicSpamRe =
-    /\b(?:whatsapp\s+status|status\s+video|ringtone|caller\s+tune|teaser|trailer|motion\s+poster|making\s+of|making\s+video|behind\s+the\s+scenes|interview|podcast|reaction|tutorial|how\s+to\s+play|guitar\s+chords|piano\s+chords|guitar\s+tabs|audio\s+film|audio\s+story|full\s+movie\s+audio|1\s*hour|1hr|10\s*hour|10hr|white\s+noise|binaural\s+beats|delta\s+waves|asmr|music\s+therapy|dog\s+music|pet\s+music|meditation\s+music|tabata|parody|spoof|chipmunks?|roblox\s+song|lankybox|unreleased|unrealesed|leaked|snippet|soundtrack\s+snippet|jhankar|ai\s+cover|ai\s+version|the\s+masked\s+singer|amv|dreamworks\s+animation)\b|הזמר\s+במסכה/i;
+    /\b(?:whatsapp\s+status|status\s+video|ringtone|caller\s+tune|teaser|trailer|motion\s+poster|making\s+of|making\s+video|behind\s+the\s+scenes|interview|podcast|reaction|tutorial|how\s+to\s+play|guitar\s+chords|piano\s+chords|guitar\s+tabs|audio\s+film|audio\s+story|full\s+movie\s+audio|1\s*hour|1hr|10\s*hour|10hr|white\s+noise|binaural\s+beats|delta\s+waves|asmr|music\s+therapy|dog\s+music|pet\s+music|meditation\s+music|tabata|parody|spoof|chipmunks?|roblox\s+song|lankybox|unreleased|unrealesed|leaked|snippet|soundtrack\s+snippet|jhankar|ai\s+cover|ai\s+version|ai\s+voice|the\s+masked\s+singer|amv|dreamworks\s+animation|laundry\s+room|room\s+organization|house\s+cleaning|deep\s+cleaning|dish\s+washing|folding\s+clothes|decluttering|chore\s+music|with\s+dialogue|movie\s+dialogue|film\s+dialogue|shinchan\s+voice|doraemon\s+voice|cartoon\s+voice|girl\s+voice|boy\s+voice|baby\s+voice|robot\s+voice|funny\s+voice|in\s+[a-z]{3,18}\s+voice)\b|הזמר\s+במסכה/i;
   if (nonMusicSpamRe.test(combined)) {
     const m = combined.match(nonMusicSpamRe);
     const matched = m ? normalizeLoose(m[0]) : '';
     if (!qNorm || !matched || !qNorm.includes(matched)) return true;
+  }
+
+  // Block SEO playlist/spam titles stuffed with "<query/artist> songs|hits|playlist|collection|jukebox|mp3"
+  if (isSeoArtistSongsTitleSpam(title, artist, query, album)) {
+    return true;
   }
 
   // Unrequested cover / tribute / sound-alike / rendition / reply tags
@@ -598,7 +656,8 @@ export function shouldSuppressSameTitleCoverTrack(params: {
       oPlays >= 1_500_000 ||
       oRank >= 650_000 ||
       (oPlays >= 500_000 && oRank >= 200_000) ||
-      (other.sourceCount >= 2 && oRank >= 300_000));
+      (other.sourceCount >= 2 && oRank >= 300_000) ||
+      (oRank >= 250_000 && cPlays === 0 && cRank === 0));
   if (!otherIsAuthoritative) return false;
 
   if (!isTinyComposerTaggedCover && tracksShareDistinctiveArtist(candidate.artist, other.artist)) {
@@ -641,6 +700,7 @@ export function shouldSuppressSameTitleCoverTrack(params: {
       return true;
     }
     if (oPlays >= 100_000 && cPlays === 0 && cRank < 180_000) return true;
+    if (oRank >= 250_000 && cPlays === 0 && cRank === 0) return true;
     if (cPlays > 0 && cPlays < 50_000 && (oPlays >= 500_000 || oRank >= 400_000)) return true;
     return false;
   }
@@ -649,6 +709,9 @@ export function shouldSuppressSameTitleCoverTrack(params: {
   if (other.isCanonical && oRank >= 800_000 && cRank === 0 && oPlays >= Math.max(1_000_000, cPlays * 4)) return true;
   if (cPlays > 0 && cPlays < 50_000 && (oPlays >= 1_000_000 || oRank >= 600_000)) return true;
   if (cPlays === 0 && cRank < 200_000 && (oPlays >= 500_000 || oRank >= 500_000)) return true;
+  if (oRank >= 250_000 && cPlays === 0 && cRank === 0 && !/\b(?:soundtrack|ost)\b/i.test(candidate.album || '')) {
+    return true;
+  }
   if (
     (other.isCanonical || other.hasRegistry) &&
     cPlays < 1_000_000 &&
@@ -762,6 +825,47 @@ export function shouldSuppressCoverAlbum(params: {
         if (Number(album.totalTracks || 1) <= 5 || isExactQueryOrTrack) {
           return true;
         }
+      }
+    }
+  }
+
+  // Drop albums with explicit "(feat. ...)" when the artist doesn't match the top track or query
+  if (
+    !allow.allowCover &&
+    /\(\s*(?:feat|ft|featuring)\.?\s+[^)]+\)/i.test(title) &&
+    topTracks.length > 0 &&
+    !tracksShareDistinctiveArtist(artist, topTracks[0].artist) &&
+    !queryExplicitlyNamesArtist(query, artist, albCore)
+  ) {
+    return true;
+  }
+
+  // On song-title searches where a strong top track exists and the user didn't search an artist,
+  // drop unrelated albums from a completely different artist (e.g. rapper "Bones" albums on Imagine Dragons "Bones")
+  if (
+    !params.isArtistQuery &&
+    !allow.allowCover &&
+    !allow.allowRemix &&
+    topTracks.length > 0 &&
+    albCore &&
+    qNorm
+  ) {
+    const topTr = topTracks[0];
+    const topTrCore = normalizeLoose(topTr.coreTitle || '');
+    const topTrAlb = normalizeLoose(topTr.album || '')
+      .replace(/\b(?:single|ep|deluxe|edition|remastered|original\s+motion\s+picture\s+soundtrack|soundtrack|ost)\b/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const isSongQuery = Boolean(topTrCore && (topTrCore === qNorm || (qNorm.length >= 4 && topTrCore.startsWith(qNorm))));
+    if (isSongQuery) {
+      const sharesTopArtist = tracksShareDistinctiveArtist(artist, topTr.artist);
+      const matchesTopAlbum = Boolean(topTrAlb && (albCore === topTrAlb || albCore.includes(topTrAlb) || topTrAlb.includes(albCore)));
+      const matchesTitleStrict = Boolean(
+        albCore === qNorm ||
+          (albCompact.length >= 5 && qCompact.length >= 5 && albCompact === qCompact)
+      );
+      if (!sharesTopArtist && !matchesTopAlbum && !matchesTitleStrict && !queryExplicitlyNamesArtist(query, artist, topTrCore || albCore)) {
+        return true;
       }
     }
   }

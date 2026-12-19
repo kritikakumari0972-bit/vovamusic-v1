@@ -13,7 +13,7 @@ import {
   isTributeOrImpostorArtist,
   extractTrackVariantTag,
 } from '../services/ai/songDetectorGuardrails';
-import { isPlaylistOrCompilationAlbum } from '../utils/artworkHelper';
+import { isPlaylistOrCompilationAlbum, normalizeArtworkUrl } from '../utils/artworkHelper';
 import { MatchingEngine } from '../services/api/matchingEngine';
 import { RankingEngine } from '../services/api/rankingEngine';
 import type { Track, SearchIntent } from '../types/music';
@@ -503,5 +503,45 @@ describe('Canonical Originals, Cover Suppression & Ranking', () => {
       topArtistName: 'The Weeknd',
     });
     expect(afterHoursScore).toBeGreaterThan(singleScore);
+  });
+
+  it('blocks SEO spam-farm tracks, voice parodies, unrelated song-query albums, and bad placeholder artworks', () => {
+    const seoSpamCases = [
+      { title: 'Atif Aslam Songs', artist: 'Dreamy Dynamics', album: 'Smells Like Teen Spirit Guitar', query: 'Atif Aslam' },
+      { title: 'atif aslam', artist: 'Ambient Aura', album: 'club ambition', query: 'Atif Aslam' },
+      { title: 'laundry room organization', artist: 'Calming Cadence', album: 'atif aslam songs', query: 'Atif Aslam' },
+      { title: 'Pasoori in Shinchan Voice', artist: 'Akanksha Sharma', album: 'Pasoori in Shinchan Voice', query: 'Pasoori' },
+      { title: 'Pasoorii', artist: 'VANZ Artiste', album: 'Pasoorii', query: 'Pasoori' },
+      { title: 'Pasoori 2.0', artist: 'Max Box Official', album: 'Pasoori 2.0', query: 'Pasoori' },
+      { title: 'Jeena Yahan Marna Yahan - With Dialogue', artist: 'Mukesh', album: 'Mera Naam Joker', query: 'Jeena Jeena' },
+    ];
+    for (const c of seoSpamCases) {
+      expect(isUnrequestedJunkOrSlopTrack(c), `Expected junk: ${JSON.stringify(c)}`).toBe(true);
+    }
+
+    expect(normalizeArtworkUrl('https://c.saavncdn.com/966/Pasoorii-Unknown-2022-20220610094909-500x500.jpg')).toBe('');
+    expect(normalizeArtworkUrl('https://www.jiosaavn.com/_i/3.0/artist-default-film.png')).toBe('');
+    expect(normalizeArtworkUrl('undefined')).toBe('');
+    expect(normalizeArtworkUrl('https://c.saavncdn.com/038/Bones-English-2022-20250618201126-500x500.jpg')).toContain('Bones-English-2022');
+
+    // Unrelated rapper album on Imagine Dragons "Bones" search & jazz feat album on "Espresso"
+    expect(
+      shouldSuppressCoverAlbum({
+        album: { title: 'PublicBroadcast', artist: 'Bones', totalTracks: 10 },
+        query: 'Bones',
+        topTracks: [{ coreTitle: 'bones', artist: 'Imagine Dragons', album: 'Mercury - Acts 1 & 2' }],
+        topArtistName: 'Imagine Dragons',
+        isArtistQuery: false,
+      })
+    ).toBe(true);
+    expect(
+      shouldSuppressCoverAlbum({
+        album: { title: 'Espresso (feat. Billy Kilson & Michael Palazzolo)', artist: 'Bob James', totalTracks: 1 },
+        query: 'Espresso',
+        topTracks: [{ coreTitle: 'espresso', artist: 'Sabrina Carpenter', album: "Short n' Sweet" }],
+        topArtistName: 'Sabrina Carpenter',
+        isArtistQuery: false,
+      })
+    ).toBe(true);
   });
 });
