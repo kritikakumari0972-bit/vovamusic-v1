@@ -712,7 +712,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return apiOrStreamUrl;
     }
     const embeddedDirect = pickDirectAudioFallbackUrl(track);
-    if (embeddedDirect) return embeddedDirect;
+    const isLikelyPreviewUrl = (u: string) =>
+      /(?:dzcdn\.net|itunes\.apple\.com|audio-ssl\.itunes|\/preview|preview\.)/i.test(u);
+    if (embeddedDirect && !isLikelyPreviewUrl(embeddedDirect)) return embeddedDirect;
     const saavnSource = track.availableSources.find((s) => s.provider === 'saavn' && s.providerTrackId);
     const resolvedDirect = await resolveDirectAudioUrlStandalone({
       title: track.title,
@@ -720,7 +722,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       saavnId: saavnSource?.providerTrackId || '',
       directUrl: apiOrStreamUrl,
     });
-    return resolvedDirect || apiOrStreamUrl;
+    return resolvedDirect || embeddedDirect || apiOrStreamUrl;
   };
 
   const getBestPersistablePositionSeconds = useCallback((trackId?: string): number => {

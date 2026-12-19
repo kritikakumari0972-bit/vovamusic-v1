@@ -1000,15 +1000,7 @@ export const LyricsModal: React.FC = () => {
           decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
-          className="absolute inset-0 w-full h-full object-cover blur-3xl scale-125 saturate-150 opacity-50 player-aura-a transform-gpu will-change-transform"
-        />
-        <img
-          key={`ly-bg-b-${currentTrack.id}-${activeArtwork}`}
-          src={activeArtwork}
-          alt=""
-          decoding="async"
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover blur-3xl scale-135 saturate-150 opacity-30 player-aura-b transform-gpu will-change-transform mix-blend-screen"
+          className="absolute inset-0 w-full h-full object-cover blur-2xl scale-110 saturate-125 opacity-40"
         />
         <div
           ref={auraRef}

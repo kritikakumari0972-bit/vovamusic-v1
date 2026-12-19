@@ -301,7 +301,9 @@ const SAAVN_DES_KEY = CryptoJS.enc.Utf8.parse('38346591');
 const SAAVN_HEADERS: Record<string, string> = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
   'Accept': 'application/json, text/plain, */*',
+  'Accept-Language': 'en-IN,en;q=0.9',
   'X-Forwarded-For': '49.36.0.1',
+  'X-Real-IP': '49.36.0.1',
 };
 
 function decodeHtmlEntities(str: any): string {
@@ -14115,14 +14117,16 @@ function scoreSaavnCandidate(item: any, rawTitle: string, rawArtist: string): nu
     decodeHtmlEntities(item.more_info?.singers),
     decodeHtmlEntities(item.subtitle),
   ].filter(Boolean);
+  const rawPrimaryArtistStr = primaryArtistsArr.join(', ');
   const primArtistStr = normalizeForComparison(primaryArtistsArr.join(' '));
   const allArtistStr = normalizeForComparison(allArtistsArr.join(' '));
+  const impostorCheckArtistStr = rawPrimaryArtistStr || decodeHtmlEntities(item.more_info?.singers || '');
 
   if (
     KNOCKOFF_LABEL_REGEX.test(labelLower) ||
     KNOCKOFF_LABEL_REGEX.test(allArtistStr) ||
     KNOCKOFF_LABEL_REGEX.test(candTitleLower) ||
-    isArtistNameStuffedImpostor(candTitleRaw, allArtistStr, plays, 0)
+    isArtistNameStuffedImpostor(candTitleRaw, impostorCheckArtistStr, plays, 0)
   ) {
     return -1;
   }
@@ -14237,9 +14241,22 @@ async function findBestSaavnMasterUrl(rawTitle: string, rawArtist: string, saavn
   const cleanA = cleanArtistForMatch(rawArtist);
   if (!cleanT) return null;
 
-  const queries = cleanA ? [`${cleanT} ${cleanA}`, cleanT] : [cleanT];
+  const querySet = new Set<string>();
+  if (cleanA) querySet.add(`${cleanT} ${cleanA}`);
+
+  // Add secondary/featured artist variants for multi-artist credits (e.g. "Vishal & Shekhar & Atif Aslam" -> "Dil Diyan Gallan Atif Aslam")
+  const splitArtists = decodeHtmlEntities(rawArtist || '')
+    .split(/[,;&]+|\b(?:feat|ft|featuring|with|x)\b\.?/i)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 3 && !/^(?:various|unknown|artist|original)$/i.test(s));
+  for (const part of splitArtists.slice(0, 3)) {
+    querySet.add(`${cleanT} ${part}`);
+  }
+  querySet.add(cleanT);
+
+  const queries = Array.from(querySet);
   for (const q of queries) {
-    const results = await fetchSaavnResults(q, 10, 4200);
+    const results = await fetchSaavnResults(q, 15, 4500);
     if (!results.length) continue;
 
     let bestItem: any = null;
@@ -15166,7 +15183,7 @@ app.get('/api/stream/audio', async (req: Request, res: Response) => {
     }
 
     const cleanKey = buildAudioStreamCacheKey(title, artist, saavnId || youtubeId);
-    const cacheFile = `/tmp/audio_cache/v9_${cleanKey}.mp3`;
+    const cacheFile = `/tmp/audio_cache/v10_${cleanKey}.mp3`;
     const explicitStreamUrl = (req.query.streamUrl as string || '').trim();
 
     // 1. Serve immediately from v8 hash-isolated cache ONLY if > 900KB (full-length track)
@@ -15197,7 +15214,7 @@ app.get('/api/stream/audio', async (req: Request, res: Response) => {
     }
 
     // 3. Query JioSaavn (exact track ID first, then verified title + artist match with _320 -> _160 -> _96 fallback)
-    if (saavnId || (cleanT && !/^[a-zA-Z0-9_-]{11}$/.test(youtubeId))) {
+    if (saavnId || (cleanT && !isExplicitCrossoverOrEditQuery(title))) {
       try {
         const saavnMaster = await findBestSaavnMasterUrl(title, artist, saavnId);
         if (saavnMaster && (await deliverAudioStream(saavnMaster, cacheFile, req, res))) {
@@ -15277,6 +15294,83 @@ app.get('/api/stream/audio', async (req: Request, res: Response) => {
       } catch {}
     }
 
+    // 6.75. Verified full-length YouTube audio search fallback before dropping to 30s previews
+    if (cleanT && !isVercelRuntime) {
+      try {
+        const ytDlpBin = await ensureYtDlpBinary();
+        if (ytDlpBin) {
+          const cookiesPath = getActiveYouTubeCookiesPath();
+          const searchTarget = `ytsearch3:${cleanT} ${cleanA || ''} official audio`.trim();
+          const metaLines = await new Promise<string[]>((resolve) => {
+            const proc = spawn(
+              ytDlpBin,
+              [
+                '--no-playlist',
+                '--no-warnings',
+                '--flat-playlist',
+                '--print',
+                '%(id)s\t%(duration)s\t%(title)s\t%(uploader)s',
+                ...(cookiesPath ? ['--cookies', cookiesPath] : []),
+                searchTarget,
+              ],
+              { stdio: ['ignore', 'pipe', 'ignore'] }
+            );
+            let out = '';
+            proc.stdout?.on('data', (c) => { out += c.toString(); });
+            const timer = setTimeout(() => { try { proc.kill(); } catch {} resolve([]); }, 7000);
+            proc.on('close', () => {
+              clearTimeout(timer);
+              resolve(out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean));
+            });
+            proc.on('error', () => { clearTimeout(timer); resolve([]); });
+          });
+
+          const isLongDevotionalReq = /\b(bhajan|aarti|chalisa|mantra|stotra|stotram|kirtan|qawwali|classical)\b/i.test(title);
+          let matchedYtId = '';
+          for (const line of metaLines) {
+            const [vid, durRaw, vTitle = '', vUploader = ''] = line.split('\t');
+            const dur = parseFloat(durRaw || '0');
+            if (!vid || !/^[a-zA-Z0-9_-]{11}$/.test(vid)) continue;
+            if (!isFinite(dur) || dur < 75 || (!isLongDevotionalReq && dur > 480)) continue;
+            if (isJunkMusicText(vTitle, title)) continue;
+            if (!doesPreviewMatchTrack(vTitle, vUploader, title, artist)) continue;
+            matchedYtId = vid;
+            break;
+          }
+
+          if (matchedYtId) {
+            const ytAudioUrl = await new Promise<string>((resolve) => {
+              const proc = spawn(
+                ytDlpBin,
+                [
+                  '--no-playlist',
+                  '--no-warnings',
+                  ...(cookiesPath ? ['--cookies', cookiesPath] : []),
+                  '-f',
+                  'bestaudio/best',
+                  '-g',
+                  `https://www.youtube.com/watch?v=${matchedYtId}`,
+                ],
+                { stdio: ['ignore', 'pipe', 'ignore'] }
+              );
+              let out = '';
+              proc.stdout?.on('data', (c) => { out += c.toString(); });
+              const timer = setTimeout(() => { try { proc.kill(); } catch {} resolve(''); }, 9000);
+              proc.on('close', () => {
+                clearTimeout(timer);
+                resolve(out.split(/\r?\n/).find((l) => l.trim().startsWith('http'))?.trim() || '');
+              });
+              proc.on('error', () => { clearTimeout(timer); resolve(''); });
+            });
+            if (ytAudioUrl && (await deliverAudioStream(ytAudioUrl, cacheFile, req, res))) {
+              resolvedAudioUrlCache.set(cleanKey, { url: ytAudioUrl, ts: Date.now() });
+              return;
+            }
+          }
+        }
+      } catch {}
+    }
+
     // 7. Last-resort verified preview fallback ONLY if every full-length provider lacks this track
     if (explicitStreamUrl && explicitStreamUrl.startsWith('http')) {
       if (await proxyProgressiveAudio(explicitStreamUrl, req, res)) return;
@@ -15349,7 +15443,7 @@ async function ensureCachedMasterAudio(
   const title = sanitizeFilename(decodedTitle);
   const artist = sanitizeFilename(decodedArtist);
   const cleanKey = buildAudioStreamCacheKey(decodedTitle, decodedArtist, saavnId);
-  const cachedAudio = `/tmp/audio_cache/v9_${cleanKey}.mp3`;
+  const cachedAudio = `/tmp/audio_cache/v10_${cleanKey}.mp3`;
 
   if (fs.existsSync(cachedAudio) && fs.statSync(cachedAudio).size > 250000) {
     return { filePath: cachedAudio };

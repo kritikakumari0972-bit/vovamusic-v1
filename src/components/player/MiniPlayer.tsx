@@ -146,7 +146,7 @@ export const MiniPlayer: React.FC = () => {
       data-banner-secondary={bannerPalette.secondary}
       data-transition-phase={trackTransitionPhase}
       style={bannerStyle}
-      className={`fixed bottom-[calc(68px+env(safe-area-inset-bottom))] md:bottom-3.5 left-2.5 right-2.5 md:left-4 md:right-4 max-w-5xl mx-auto z-40 rounded-2xl border border-white/10 shadow-[0_14px_38px_rgba(0,0,0,0.56)] bg-[var(--nm-surface-mini-player)] backdrop-blur-xl select-none mini-player-enter transition-[opacity,transform,background-color,box-shadow] duration-[360ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+      className={`fixed bottom-[calc(68px+env(safe-area-inset-bottom))] md:bottom-3.5 left-2.5 right-2.5 md:left-4 md:right-4 max-w-5xl mx-auto z-40 rounded-2xl border border-white/10 shadow-[0_14px_38px_rgba(0,0,0,0.56)] bg-[var(--nm-surface-mini-player)] select-none mini-player-enter transition-[opacity,transform,background-color,box-shadow] duration-[360ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
         showFullPlayer
           ? 'opacity-0 translate-y-6 scale-[0.96] pointer-events-none'
           : 'opacity-100 translate-y-0 scale-100 pointer-events-auto'
@@ -164,7 +164,7 @@ export const MiniPlayer: React.FC = () => {
           referrerPolicy="no-referrer"
           decoding="async"
           onError={() => setImgError(true)}
-          className="w-full h-full object-cover blur-2xl scale-125 opacity-32 saturate-150 transform-gpu"
+          className="w-full h-full object-cover blur-lg scale-110 opacity-24 saturate-125"
         />
         <div className="absolute inset-0 bg-[var(--nm-surface-mini-scrim)]" />
         <div

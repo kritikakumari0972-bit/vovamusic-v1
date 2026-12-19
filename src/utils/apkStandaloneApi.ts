@@ -62,6 +62,11 @@ import {
 } from '../services/ai/searchIntelligence';
 
 const SAAVN_BASE = 'https://www.jiosaavn.com/api.php';
+const SAAVN_REGION_HEADERS: Record<string, string> = {
+  'Accept-Language': 'en-IN,en;q=0.9',
+  'X-Forwarded-For': '49.36.0.1',
+  'X-Real-IP': '49.36.0.1',
+};
 const DEEZER_BASE = 'https://api.deezer.com';
 const ITUNES_BASE = 'https://itunes.apple.com';
 const AUDIUS_BASE = 'https://discoveryprovider.audius.co/v1';
@@ -143,7 +148,7 @@ async function querySaavnSongs(query: string, limit = 20, page = 1): Promise<Tra
   const url = `${SAAVN_BASE}?__call=search.getResults&q=${encodeURIComponent(
     query.trim()
   )}&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=${limit}&p=${page}`;
-  const data = await nativeHttpJson<any>(url, { timeoutMs: 11000 });
+  const data = await nativeHttpJson<any>(url, { timeoutMs: 11000, headers: SAAVN_REGION_HEADERS });
   const results = Array.isArray(data?.results) ? data.results : [];
   return filterCleanSaavnItems(results, query);
 }
@@ -415,7 +420,7 @@ export async function resolveDirectAudioUrlStandalone(params: {
       const detailUrl = `${SAAVN_BASE}?__call=song.getDetails&pids=${encodeURIComponent(
         saavnId
       )}&_format=json&_marker=0&api_version=4&ctx=web6dot0`;
-      const detail = await nativeHttpJson<any>(detailUrl, { timeoutMs: 8500 });
+      const detail = await nativeHttpJson<any>(detailUrl, { timeoutMs: 8500, headers: SAAVN_REGION_HEADERS });
       const songObj = Array.isArray(detail?.songs)
         ? detail.songs[0]
         : detail?.[saavnId] || detail?.songs?.[saavnId];
@@ -432,41 +437,54 @@ export async function resolveDirectAudioUrlStandalone(params: {
   const searchQuery = [title, artist].filter(Boolean).join(' ').trim();
   if (!searchQuery) return '';
 
-  // 1. Search JioSaavn (320kbps full master AAC/MP4) with strict title + artist verification
+  // 1. Search JioSaavn (320kbps full master AAC/MP4) with multi-artist query fallbacks and strict verification
   try {
-    const candidates = await querySaavnSongs(searchQuery, 12, 1);
-    if (candidates.length === 0 && title) {
-      const byTitle = await querySaavnSongs(title, 12, 1);
-      candidates.push(...byTitle);
+    const querySet = new Set<string>();
+    querySet.add(searchQuery);
+    if (artist) {
+      const splitArtists = artist
+        .split(/[,;&]+|\b(?:feat|ft|featuring|with|x)\b\.?/i)
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 3 && !/^(?:various|unknown|artist|original)$/i.test(s));
+      for (const part of splitArtists.slice(0, 3)) {
+        if (title) querySet.add(`${title} ${part}`);
+      }
     }
+    if (title) querySet.add(title);
+
     const normTitle = MatchingEngine.extractCoreTitle(title || searchQuery);
     const normArtist = MatchingEngine.normalize(MatchingEngine.extractPrimaryArtist(artist));
     const sigArtistWords = significantArtistWords(normArtist);
 
-    const ranked = candidates
-      .filter((c) => isStandaloneMatchedTrack(c, title || searchQuery, artist))
-      .map((t) => {
-        let s = 0;
-        const ct = MatchingEngine.extractCoreTitle(t.title);
-        const na = MatchingEngine.normalize(t.artist);
-        if (normTitle && ct === normTitle) s += 90;
-        else if (normTitle && (ct.includes(normTitle) || normTitle.includes(ct))) s += 55;
-        if (sigArtistWords.length > 0 && sigArtistWords.some((w) => new RegExp(`(?:^|\\s)${w}(?:\\s|$)`).test(na))) {
-          s += 60;
-        } else if (!normArtist) {
-          s += 40;
-        }
-        if ((t.playCount || 0) >= 5000) s += 20;
-        else if ((t.playCount || 0) > 0 && (t.playCount || 0) < 500) s -= 80;
-        if (extractDirectCdnFromStreamPath(t.availableSources?.[0]?.streamUrl)) s += 20;
-        return { t, s };
-      })
-      .filter((x) => x.s >= 110)
-      .sort((a, b) => b.s - a.s);
+    for (const q of Array.from(querySet)) {
+      const candidates = await querySaavnSongs(q, 15, 1);
+      if (candidates.length === 0) continue;
 
-    for (const c of ranked) {
-      const direct = extractDirectCdnFromStreamPath(c.t.availableSources?.[0]?.streamUrl);
-      if (direct) return direct;
+      const ranked = candidates
+        .filter((c) => isStandaloneMatchedTrack(c, title || searchQuery, artist))
+        .map((t) => {
+          let s = 0;
+          const ct = MatchingEngine.extractCoreTitle(t.title);
+          const na = MatchingEngine.normalize(t.artist);
+          if (normTitle && ct === normTitle) s += 90;
+          else if (normTitle && (ct.includes(normTitle) || normTitle.includes(ct))) s += 55;
+          if (sigArtistWords.length > 0 && sigArtistWords.some((w) => new RegExp(`(?:^|\\s)${w}(?:\\s|$)`).test(na))) {
+            s += 60;
+          } else if (!normArtist) {
+            s += 40;
+          }
+          if ((t.playCount || 0) >= 5000) s += 20;
+          else if ((t.playCount || 0) > 0 && (t.playCount || 0) < 500) s -= 80;
+          if (extractDirectCdnFromStreamPath(t.availableSources?.[0]?.streamUrl)) s += 20;
+          return { t, s };
+        })
+        .filter((x) => x.s >= 110)
+        .sort((a, b) => b.s - a.s);
+
+      for (const c of ranked) {
+        const direct = extractDirectCdnFromStreamPath(c.t.availableSources?.[0]?.streamUrl);
+        if (direct) return direct;
+      }
     }
   } catch {}
 

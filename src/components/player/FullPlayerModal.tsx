@@ -521,12 +521,12 @@ export const FullPlayerModal: React.FC = () => {
               customization.blurIntensity === 'off'
                 ? 'blur-none opacity-20'
                 : customization.blurIntensity === 'rich'
-                ? 'blur-3xl opacity-55'
-                : 'blur-2xl opacity-42'
-            } scale-125 saturate-150 transform-gpu`}
+                ? 'blur-2xl opacity-50'
+                : 'blur-xl opacity-38'
+            } scale-110 saturate-125`}
           />
           <div
-            className="absolute inset-0 opacity-75 transition-all duration-500"
+            className="absolute inset-0 opacity-75 transition-opacity duration-500"
             style={{
               background: `radial-gradient(ellipse at 24% 26%, ${bannerPalette.glowStrong}, transparent 58%), radial-gradient(ellipse at 76% 74%, ${bannerPalette.glowSoft}, transparent 58%)`,
             }}
@@ -937,7 +937,7 @@ export const FullPlayerModal: React.FC = () => {
                 <>
                   <div
                     aria-hidden="true"
-                    className={`pointer-events-none absolute -inset-8 rounded-full blur-3xl scale-105 transform-gpu transition-all duration-500 ${
+                    className={`pointer-events-none absolute -inset-10 rounded-full transition-opacity duration-500 ${
                       isPlaying ? 'opacity-70' : 'opacity-35'
                     }`}
                     style={{
@@ -946,8 +946,8 @@ export const FullPlayerModal: React.FC = () => {
                   />
                   <div
                     aria-hidden="true"
-                    className={`pointer-events-none absolute -inset-5 rounded-full bg-cover bg-center blur-2xl scale-105 transform-gpu transition-opacity duration-300 ${
-                      isPlaying ? 'opacity-45' : 'opacity-25'
+                    className={`pointer-events-none absolute -inset-5 rounded-full bg-cover bg-center blur-lg scale-105 transition-opacity duration-300 ${
+                      isPlaying ? 'opacity-35' : 'opacity-20'
                     }`}
                     style={{ backgroundImage: `url(${activeArtwork})` }}
                   />
@@ -957,7 +957,7 @@ export const FullPlayerModal: React.FC = () => {
                 <div
                   key={`halo-${currentTrack.id}-${trackTransitionSeq}`}
                   aria-hidden="true"
-                  className="pointer-events-none absolute -inset-10 rounded-full blur-2xl nm-song-enter-halo z-0"
+                  className="pointer-events-none absolute -inset-12 rounded-full nm-song-enter-halo z-0"
                   style={{
                     background: `radial-gradient(circle, ${bannerPalette.primary} 0%, ${bannerPalette.glowStrong} 42%, transparent 74%)`,
                   }}

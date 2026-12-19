@@ -3,9 +3,6 @@ import {
   motion,
   AnimatePresence,
   MotionConfig,
-  useMotionValue,
-  useSpring,
-  useTransform,
 } from 'motion/react';
 import { Play, Pause, Heart, ChevronLeft, ChevronRight, ArrowUpRight } from 'lucide-react';
 import { Playlist, Track } from '../../types/music';
@@ -137,19 +134,6 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
   const [heartPulse, setHeartPulse] = useState(0);
 
   const stageRef = useRef<HTMLDivElement>(null);
-  const mouseX = useMotionValue(0);
-  const mouseY = useMotionValue(0);
-  const smoothX = useSpring(mouseX, { stiffness: 160, damping: 20, mass: 0.5 });
-  const smoothY = useSpring(mouseY, { stiffness: 160, damping: 20, mass: 0.5 });
-  const rotateY = useTransform(smoothX, [-0.5, 0.5], [-10, 10]);
-  const rotateX = useTransform(smoothY, [-0.5, 0.5], [8, -8]);
-  const spotX = useTransform(smoothX, [-0.5, 0.5], ['20%', '80%']);
-  const spotY = useTransform(smoothY, [-0.5, 0.5], ['15%', '85%']);
-  const spotlightBg = useTransform(
-    [spotX, spotY],
-    ([x, y]) =>
-      `radial-gradient(520px circle at ${x} ${y}, rgba(255,255,255,0.12), transparent 62%)`
-  );
 
   const safeTracks = tracks.slice(0, 5);
   const currentIdx = safeTracks.length > 0 ? activeIdx % safeTracks.length : 0;
@@ -208,17 +192,8 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
   const albumLabel = cleanAlbumLabel(activeTrack.album, activeTrack.title);
   const durationLabel = formatDuration(activeTrack.durationSeconds);
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = stageRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    mouseX.set((e.clientX - rect.left) / rect.width - 0.5);
-    mouseY.set((e.clientY - rect.top) / rect.height - 0.5);
-  };
-
   const handleMouseLeave = () => {
     setIsPausedByHover(false);
-    mouseX.set(0);
-    mouseY.set(0);
   };
 
   const stepSlide = (dir: -1 | 1) => {
@@ -237,19 +212,18 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.55, ease: EASE_OUT_EXPO }}
       onMouseEnter={() => setIsPausedByHover(true)}
-      onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
       aria-label="Featured spotlight"
       className="nm-keep-dark relative overflow-hidden rounded-[28px] bg-[#0b0c16] shadow-[0_30px_80px_-28px_rgba(0,0,0,0.65)]"
     >
-      {/* Cross-fading blurred artwork backdrop */}
+      {/* Cross-fading static-scale blurred artwork backdrop (no animated blur scaling) */}
       <AnimatePresence mode="sync">
         <motion.div
           key={`hero-bg-${activeTrack.id}-${heroArt}`}
-          initial={{ opacity: 0, scale: 1.04 }}
-          animate={{ opacity: 1, scale: 1 }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.85, ease: EASE_OUT_EXPO }}
+          transition={{ duration: 0.7, ease: EASE_OUT_EXPO }}
           className="absolute inset-0 pointer-events-none"
         >
           <img
@@ -259,19 +233,12 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
             aria-hidden="true"
             referrerPolicy="no-referrer"
             onError={() => setImgErrors((prev) => ({ ...prev, [activeTrack.id]: true }))}
-            className="nm-ambient-drift w-full h-full object-cover blur-[56px] saturate-[1.45] opacity-70"
+            className="nm-ambient-drift w-full h-full object-cover blur-2xl saturate-125 opacity-55"
           />
           <div className="absolute inset-0 bg-gradient-to-r from-[#070811]/92 via-[#090a14]/72 to-[#090a14]/42" />
           <div className="absolute inset-0 bg-gradient-to-t from-[#070811]/90 via-transparent to-black/25" />
         </motion.div>
       </AnimatePresence>
-
-      {/* Subtle cursor-following specular wash */}
-      <motion.div
-        aria-hidden="true"
-        style={{ background: spotlightBg }}
-        className="hidden md:block absolute inset-0 pointer-events-none z-[1]"
-      />
 
       {/* Main content stage */}
       <div className="relative z-10 flex flex-col-reverse md:flex-row md:items-center justify-between gap-7 md:gap-8 px-6 pt-8 pb-6 sm:px-10 sm:pt-11 sm:pb-8 lg:px-12 lg:py-11 min-h-[340px] sm:min-h-[380px] lg:min-h-[420px]">
@@ -280,10 +247,10 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
           <AnimatePresence mode="wait">
             <motion.div
               key={`hero-copy-${activeTrack.id}`}
-              initial={{ opacity: 0, y: 18, filter: 'blur(6px)' }}
-              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-              exit={{ opacity: 0, y: -12, filter: 'blur(4px)' }}
-              transition={{ duration: 0.42, ease: EASE_OUT_EXPO }}
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.34, ease: EASE_OUT_EXPO }}
               className="space-y-3"
             >
               <div className="flex items-center gap-2 text-xs font-medium text-white/70">
@@ -359,10 +326,10 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
               whileHover={{ scale: 1.08 }}
               whileTap={{ scale: 0.88 }}
               aria-label={isFav ? `Remove ${activeTrack.title} from liked` : `Like ${activeTrack.title}`}
-              className={`w-12 h-12 rounded-full flex items-center justify-center backdrop-blur-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${
+              className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${
                 isFav
-                  ? 'bg-rose-500/25 text-rose-400 ring-1 ring-rose-400/50'
-                  : 'bg-white/10 text-white/90 hover:bg-white/20 ring-1 ring-white/15'
+                  ? 'bg-rose-500/28 text-rose-400 ring-1 ring-rose-400/50'
+                  : 'bg-white/12 text-white/90 hover:bg-white/22 ring-1 ring-white/15'
               }`}
             >
               <motion.span
@@ -383,7 +350,7 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
                   onClick={() => stepSlide(-1)}
                   whileTap={{ scale: 0.9 }}
                   aria-label="Previous featured track"
-                  className="w-10 h-10 rounded-full flex items-center justify-center bg-white/10 hover:bg-white/20 text-white/85 hover:text-white backdrop-blur-md transition-colors cursor-pointer"
+                  className="w-10 h-10 rounded-full flex items-center justify-center bg-white/12 hover:bg-white/22 text-white/85 hover:text-white transition-colors cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </motion.button>
@@ -392,7 +359,7 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
                   onClick={() => stepSlide(1)}
                   whileTap={{ scale: 0.9 }}
                   aria-label="Next featured track"
-                  className="w-10 h-10 rounded-full flex items-center justify-center bg-white/10 hover:bg-white/20 text-white/85 hover:text-white backdrop-blur-md transition-colors cursor-pointer"
+                  className="w-10 h-10 rounded-full flex items-center justify-center bg-white/12 hover:bg-white/22 text-white/85 hover:text-white transition-colors cursor-pointer"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </motion.button>
@@ -401,12 +368,9 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
           </div>
         </div>
 
-        {/* Right column: Interactive 3D Vinyl & Floating Sleeve (visible on mobile too) */}
-        <div
-          className="relative flex items-center justify-center md:justify-end shrink-0 pr-14 sm:pr-16 lg:pr-20 self-center md:self-auto"
-          style={{ perspective: 1100 }}
-        >
-          <motion.div
+        {/* Right column: Floating Sleeve & Spinning Vinyl Disc (flat compositor-safe layers) */}
+        <div className="relative flex items-center justify-center md:justify-end shrink-0 pr-14 sm:pr-16 lg:pr-20 self-center md:self-auto">
+          <div
             onClick={handlePrimaryPlay}
             role="button"
             tabIndex={0}
@@ -417,8 +381,7 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
                 handlePrimaryPlay();
               }
             }}
-            style={{ rotateX, rotateY, transformStyle: 'preserve-3d' }}
-            className="group/stage relative w-[164px] h-[164px] sm:w-[210px] sm:h-[210px] md:w-[238px] md:h-[238px] lg:w-[268px] lg:h-[268px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 rounded-2xl"
+            className="group/stage relative w-[164px] h-[164px] sm:w-[210px] sm:h-[210px] md:w-[238px] md:h-[238px] lg:w-[268px] lg:h-[268px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 rounded-2xl transition-transform duration-300 ease-out hover:-translate-y-1"
           >
             {/* Expanding soundwave ripple rings while playing */}
             {isThisPlaying && (
@@ -434,10 +397,13 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
               </>
             )}
 
-            {/* Soft contact glow behind sleeve */}
+            {/* Soft radial contact glow behind sleeve (no blur-3xl inside transform layer) */}
             <div
               aria-hidden="true"
-              className="absolute -inset-4 rounded-full bg-white/12 blur-3xl opacity-50 transition-opacity duration-500 group-hover/stage:opacity-85"
+              className="absolute -inset-6 rounded-full pointer-events-none opacity-65 transition-opacity duration-500 group-hover/stage:opacity-90"
+              style={{
+                background: 'radial-gradient(circle at center, rgba(255,255,255,0.16) 0%, transparent 68%)',
+              }}
             />
 
             {/* Spinning Vinyl Disc sliding out from behind sleeve */}
@@ -512,7 +478,7 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
                 </div>
               </motion.div>
             </AnimatePresence>
-          </motion.div>
+          </div>
         </div>
       </div>
 
@@ -657,7 +623,7 @@ const ShelfCard: React.FC<ShelfCardProps> = React.memo(
             )}
 
           {(isThisPlaying || isThisBuffering) && (
-            <div className="absolute top-2.5 left-2.5 h-6 px-2 rounded-md bg-black/70 backdrop-blur-sm flex items-center pointer-events-none">
+            <div className="absolute top-2.5 left-2.5 h-6 px-2 rounded-md bg-black/78 flex items-center pointer-events-none">
               {isThisBuffering ? (
                 <SonicBufferingIndicator size="xs" variant="dark" label={`Loading ${track.title}`} />
               ) : (
@@ -1071,7 +1037,7 @@ const MoodStrip: React.FC<{ moods: MoodCardData[] }> = ({ moods }) => {
                     {mood.caption}
                   </div>
                 </div>
-                <span className="w-8 h-8 rounded-full bg-white/20 backdrop-blur-md text-white flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:bg-white group-hover:text-[#09090b]">
+                <span className="w-8 h-8 rounded-full bg-white/22 text-white flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:bg-white group-hover:text-[#09090b]">
                   <ArrowUpRight className="w-4 h-4" />
                 </span>
               </div>

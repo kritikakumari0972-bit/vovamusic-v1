@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, lazy, Suspense } from 'react';
+import { MotionConfig } from 'motion/react';
 import { PlayerProvider, usePlayer } from './services/player/playerContext';
 import { initCapacitorNativeBridge } from './utils/capacitorBridge';
 import { Sidebar, ActiveNavTab } from './components/layout/Sidebar';
@@ -405,8 +406,10 @@ function AppContent() {
 
 export default function App() {
   return (
-    <PlayerProvider>
-      <AppContent />
-    </PlayerProvider>
+    <MotionConfig reducedMotion="user">
+      <PlayerProvider>
+        <AppContent />
+      </PlayerProvider>
+    </MotionConfig>
   );
 }

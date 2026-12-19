@@ -172,14 +172,15 @@ export const ParticleRainBackground: React.FC = () => {
     const syncDimensions = () => {
       width = window.innerWidth;
       height = window.innerHeight;
-      dpr = Math.min(window.devicePixelRatio || 1, isLowPowerDevice || width < 768 ? 1 : 1.25);
+      const isLargeTvDisplay = width >= 1600;
+      dpr = Math.min(window.devicePixelRatio || 1, isLowPowerDevice || width < 768 || isLargeTvDisplay ? 1 : 1.15);
       canvas.width = Math.max(1, Math.floor(width * dpr));
       canvas.height = Math.max(1, Math.floor(height * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const maxCount = isLowPowerDevice || width < 768 ? 22 : 40;
-      const minCount = isLowPowerDevice || width < 768 ? 14 : 20;
-      const targetCount = Math.min(maxCount, Math.max(minCount, Math.floor((width * height) / 44000)));
+      const maxCount = isLowPowerDevice || width < 768 ? 20 : isLargeTvDisplay ? 24 : 32;
+      const minCount = isLowPowerDevice || width < 768 ? 12 : 18;
+      const targetCount = Math.min(maxCount, Math.max(minCount, Math.floor((width * height) / 48000)));
       if (particles.length === 0) {
         particles = Array.from({ length: targetCount }, () =>
           createParticle(width, height, true)
