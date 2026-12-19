@@ -99,6 +99,7 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, onPlayQueue }) => {
       {/* Artwork Container */}
       <div className="nm-keep-dark relative aspect-square w-full rounded-xl overflow-hidden bg-neutral-900 mb-3 shadow-md">
         <img
+          key={`${track.id}-${getTrackArtwork(track)}`}
           src={imgError ? generateDistinctiveArtworkUrl(track.title, track.artist) : getTrackArtwork(track)}
           alt={track.title}
           referrerPolicy="no-referrer"

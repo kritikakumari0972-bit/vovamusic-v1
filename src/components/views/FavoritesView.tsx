@@ -95,6 +95,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
         />
         {heroArt && (
           <img
+            key={`fav-bg-${heroArt}`}
             src={heroArt}
             alt=""
             aria-hidden="true"

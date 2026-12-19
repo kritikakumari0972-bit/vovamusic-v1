@@ -38,12 +38,109 @@ import {
   isPlaylistOrCompilationAlbum,
   isCompilationArtworkUrl,
 } from '../../utils/artworkHelper';
+import {
+  artistsShareVerifiedPerson,
+  extractTrackVariantTag,
+  isTributeOrImpostorArtist,
+} from '../../services/ai/songDetectorGuardrails';
+import { shouldSuppressCoverAlbum, scoreSearchAlbum } from '../../services/ai/junkMusicFilter';
 import { SonicFetchingAnimation } from '../common/SonicFetchingAnimation';
+import type { PreferredTrackBanner } from '../layout/Header';
 
 interface SearchTrigger {
   query: string;
   mode: 'standard' | 'ai';
   nonce: number;
+  preferredBanner?: PreferredTrackBanner;
+}
+
+function extractFromMovieHint(title?: string): string {
+  const m = String(title || '').match(/[\(\[]\s*from\s+["'‘“]+([^"'\”\)\]]{3,})["'’”]*\s*[\)\]]/i);
+  return m?.[1] ? MatchingEngine.normalize(m[1]).trim() : '';
+}
+
+function applyBannerContinuityAndGuard(
+  tracks: Track[],
+  searchText: string,
+  preferredBanner?: PreferredTrackBanner
+): Track[] {
+  const out = tracks.map((t) => ({ ...t }));
+  const bannerArt = preferredBanner ? normalizeArtworkUrl(preferredBanner.artworkUrl) : '';
+  if (
+    preferredBanner &&
+    bannerArt &&
+    !isCompilationArtworkUrl(bannerArt) &&
+    !/^https?:\/\/i\.ytimg\.com\//i.test(bannerArt)
+  ) {
+    const bannerCore = MatchingEngine.extractCoreTitle(preferredBanner.title);
+    const bannerVariant = extractTrackVariantTag(preferredBanner.title);
+    const bannerMovie = extractFromMovieHint(preferredBanner.title);
+    const bannerId = String(preferredBanner.id || '');
+    for (const t of out) {
+      const cleanTid = String(t.id || '');
+      const idMatch = Boolean(
+        bannerId &&
+          (bannerId === cleanTid ||
+            bannerId === `sv-${cleanTid.replace(/^saavn-/, '')}` ||
+            bannerId === `dz-${cleanTid.replace(/^deezer-/, '')}` ||
+            t.availableSources?.some(
+              (s) =>
+                (s.provider === 'saavn' && bannerId === `sv-${s.providerTrackId}`) ||
+                (s.provider === 'deezer' && bannerId === `dz-${s.providerTrackId}`)
+            ))
+      );
+      const tCore = MatchingEngine.extractCoreTitle(t.title);
+      const coreMatch = Boolean(bannerCore && tCore && tCore === bannerCore);
+      if (!idMatch && !coreMatch) continue;
+      if (extractTrackVariantTag(t.title) !== bannerVariant) continue;
+      const tMovie = extractFromMovieHint(t.title);
+      if (bannerMovie && tMovie && !bannerMovie.includes(tMovie) && !tMovie.includes(bannerMovie)) {
+        continue;
+      }
+      if (!idMatch) {
+        const personCheck = artistsShareVerifiedPerson(t.artist || '', preferredBanner.subtitle || '');
+        if (personCheck.isFirstNameSoundalikeMismatch || !personCheck.matched) continue;
+      }
+      t.artworkUrl = bannerArt;
+      t.highResArtworkUrl = bannerArt;
+      break;
+    }
+  }
+
+  const seenArtOwner = new Map<string, { coreTitle: string; albumNorm: string; artist: string }>();
+  for (const t of out) {
+    const rawArt = normalizeArtworkUrl(t.highResArtworkUrl || t.artworkUrl);
+    if (!rawArt) continue;
+    const dzMatch = rawArt.match(/\/images\/cover\/([a-z0-9]+)\//i);
+    const artKey = dzMatch?.[1]
+      ? `dzcover:${dzMatch[1].toLowerCase()}`
+      : rawArt.split('?')[0].replace(/-\d+x\d+\./, '.').replace(/\/\d+x\d+bb/, '/artwork').toLowerCase();
+    const coreT = MatchingEngine.extractCoreTitle(t.title);
+    const albNorm =
+      t.album && !isPlaylistOrCompilationAlbum(t.album, t.artist, t.title, searchText)
+        ? MatchingEngine.normalizeBaseAlbumForArt(t.album)
+        : '';
+    const owner = seenArtOwner.get(artKey);
+    if (owner) {
+      const sameAlbum = Boolean(
+        albNorm &&
+          owner.albumNorm &&
+          (albNorm === owner.albumNorm || albNorm.includes(owner.albumNorm) || owner.albumNorm.includes(albNorm))
+      );
+      const sameTitle = Boolean(coreT && owner.coreTitle && coreT === owner.coreTitle);
+      const sameArtist = Boolean(
+        !sameTitle && !sameAlbum && artistsShareVerifiedPerson(t.artist || '', owner.artist || '').matched
+      );
+      const albumsDiffer = Boolean(albNorm && owner.albumNorm && !sameAlbum);
+      if (albumsDiffer || (!sameAlbum && !sameTitle && !sameArtist)) {
+        t.artworkUrl = '';
+        t.highResArtworkUrl = '';
+      }
+    } else {
+      seenArtOwner.set(artKey, { coreTitle: coreT, albumNorm: albNorm, artist: t.artist || '' });
+    }
+  }
+  return out;
 }
 
 interface SearchViewProps {
@@ -152,7 +249,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const lastHandledNonceRef = useRef<number>(0);
   const lastImmediateSearchRef = useRef<{ query: string; timestamp: number } | null>(null);
 
-  const handleSearch = async (textToSearch: string) => {
+  const handleSearch = async (textToSearch: string, preferredBanner?: PreferredTrackBanner) => {
     const q = textToSearch.trim();
     if (!q) return;
 
@@ -174,30 +271,59 @@ export const SearchView: React.FC<SearchViewProps> = ({
       const data = await SearchEngine.searchComprehensive(q, controller.signal);
       setDetectedIntent(data.intent);
       setArtists(data.artists);
-      const primaryArtLow = (data.intent?.detectedPrimaryArtist?.name || data.artists?.[0]?.name || '').trim().toLowerCase();
+      const primaryArtName = (data.intent?.detectedPrimaryArtist?.name || data.artists?.[0]?.name || '').trim();
+      const primaryArtLow = primaryArtName.toLowerCase();
+      const topTrackRefs = (data.tracks || []).slice(0, 4).map((t) => ({
+        coreTitle: MatchingEngine.extractCoreTitle(t.title),
+        artist: t.artist || '',
+        album: t.album,
+      }));
       setAlbums(
-        (data.albums || []).filter((alb) => {
-          if (
-            !alb?.title ||
-            isPlaylistOrCompilationAlbum(alb.title, alb.artist, undefined, q) ||
-            isCompilationArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl)
-          ) {
-            return false;
-          }
-          const albTitleLow = alb.title.toLowerCase();
-          const albArtLow = (alb.artist || '').toLowerCase();
-          if (
-            primaryArtLow.length >= 4 &&
-            Number(alb.totalTracks || 1) <= 2 &&
-            albTitleLow.includes(primaryArtLow) &&
-            !albArtLow.includes(primaryArtLow)
-          ) {
-            return false;
-          }
-          return true;
-        })
+        (data.albums || [])
+          .filter((alb) => {
+            if (
+              !alb?.title ||
+              isPlaylistOrCompilationAlbum(alb.title, alb.artist, undefined, q) ||
+              isCompilationArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl) ||
+              MatchingEngine.isJunkTrack(alb.title, alb.artist || '', q, alb.title)
+            ) {
+              return false;
+            }
+            const albTitleLow = alb.title.toLowerCase();
+            const albArtLow = (alb.artist || '').toLowerCase();
+            if (
+              primaryArtLow.length >= 4 &&
+              Number(alb.totalTracks || 1) <= 2 &&
+              albTitleLow.includes(primaryArtLow) &&
+              !albArtLow.includes(primaryArtLow)
+            ) {
+              return false;
+            }
+            return !shouldSuppressCoverAlbum({
+              album: { title: alb.title, artist: alb.artist, totalTracks: alb.totalTracks, releaseDate: alb.releaseDate },
+              query: q,
+              topTracks: topTrackRefs,
+              topArtistName: primaryArtName,
+              isArtistQuery: Boolean(data.intent?.isArtistQuery),
+            });
+          })
+          .sort(
+            (a, b) =>
+              scoreSearchAlbum({
+                album: { title: b.title, artist: b.artist, totalTracks: b.totalTracks, releaseDate: b.releaseDate },
+                query: q,
+                topTrack: topTrackRefs[0],
+                topArtistName: primaryArtName,
+              }) -
+              scoreSearchAlbum({
+                album: { title: a.title, artist: a.artist, totalTracks: a.totalTracks, releaseDate: a.releaseDate },
+                query: q,
+                topTrack: topTrackRefs[0],
+                topArtistName: primaryArtName,
+              })
+          )
       );
-      setResults(data.tracks);
+      setResults(applyBannerContinuityAndGuard(data.tracks, q, preferredBanner));
 
       const missingPortraits = (data.artists || [])
         .filter((a) => !normalizeArtworkUrl(a.imageUrl))
@@ -235,7 +361,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
     }
   };
 
-  const handleAiSearch = async (textToSearch: string) => {
+  const handleAiSearch = async (textToSearch: string, preferredBanner?: PreferredTrackBanner) => {
     const q = textToSearch.trim();
     if (!q) return;
 
@@ -301,10 +427,17 @@ export const SearchView: React.FC<SearchViewProps> = ({
         );
       };
       const isTrackAuthoritative = (t: Track) => {
+        if (isTributeOrImpostorArtist(t.artist || '', q)) return false;
         const rawRank = Number(t.rank || 0);
         const effRank = rawRank === 100000 ? 0 : rawRank;
         const srcCount = new Set((t.availableSources || []).map((s) => s.provider)).size;
-        return (t.playCount || 0) >= 30_000 || effRank >= 120_000 || srcCount >= 2;
+        const isExactSingleStudio = Boolean(
+          isTrackExactForQuery(t) &&
+            (t.primarySource === 'saavn' || t.primarySource === 'deezer' || t.primarySource === 'itunes') &&
+            !isPlaylistOrCompilationAlbum(t.album, t.artist, t.title, q) &&
+            ((t.playCount || 0) === 0 || (t.playCount || 0) >= 1_000)
+        );
+        return (t.playCount || 0) >= 5_000 || effRank >= 80_000 || srcCount >= 2 || isExactSingleStudio;
       };
       const strongDirectCatalogTrack =
         !isCat && !hasExplicitNonTitleCue && wordCount <= 6
@@ -388,9 +521,15 @@ export const SearchView: React.FC<SearchViewProps> = ({
       }
 
       const combinedTracks: Track[] = [];
+      const preferCatalogFirst = Boolean(
+        strongDirectCatalogTrack && !aiFoundLyricOrClue && !aiFoundMovieSoundtrack && !isUrlOrClueOrLyric
+      );
+      if (preferCatalogFirst && catalogData?.tracks) {
+        combinedTracks.push(...catalogData.tracks);
+      }
       if (!isCat && !isDirectArtistSearch && aiHasValidMatch && aiRes?.verifiedTrack) combinedTracks.push(aiRes.verifiedTrack);
       if (!isCat && !isDirectArtistSearch && aiHasValidMatch && Array.isArray(aiRes?.relatedTracks)) combinedTracks.push(...aiRes.relatedTracks);
-      if (catalogData?.tracks) {
+      if (!preferCatalogFirst && catalogData?.tracks) {
         if (hasDetectedRealSong && aiFoundLyricOrClue && (aiDetMode === 'lyrics' || aiDetMode === 'clue' || aiDetMode === 'url')) {
           const coreDetectedTitle = MatchingEngine.extractCoreTitle(detectedTitle);
           combinedTracks.push(
@@ -445,9 +584,10 @@ export const SearchView: React.FC<SearchViewProps> = ({
           !mustPinDetected &&
           orderedPool.length > 0 &&
           verifiedIndex !== 0 &&
-          MatchingEngine.phraseTokenCoverage(q, `${orderedPool[0].title} ${orderedPool[0].artist}`) >= 0.72 &&
-          ((orderedPool[0].playCount || 0) >= 50_000 || (orderedPool[0].rank || 0) >= 150_000) &&
-          (orderedPool[0].playCount || 0) >= (aiRes.verifiedTrack.playCount || 0);
+          ((isTrackExactForQuery(orderedPool[0]) && isTrackAuthoritative(orderedPool[0]) && !isTrackExactForQuery(aiRes.verifiedTrack)) ||
+            (MatchingEngine.phraseTokenCoverage(q, `${orderedPool[0].title} ${orderedPool[0].artist}`) >= 0.72 &&
+              ((orderedPool[0].playCount || 0) >= 50_000 || (orderedPool[0].rank || 0) >= 150_000) &&
+              (orderedPool[0].playCount || 0) >= (aiRes.verifiedTrack.playCount || 0)));
         if (!topIsStrongerCatalog) {
           if (verifiedIndex > 0) {
             const [pinned] = orderedPool.splice(verifiedIndex, 1);
@@ -507,36 +647,63 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
       setDetectedIntent(nextIntent);
       setArtists(artistDetection.artists);
-      const primaryArtLow = (
+      const primaryArtName = (
         artistDetection.primaryArtist?.name ||
         artistDetection.artists?.[0]?.name ||
         ''
-      )
-        .trim()
-        .toLowerCase();
+      ).trim();
+      const primaryArtLow = primaryArtName.toLowerCase();
+      const topTrackRefs = finalTracks.slice(0, 4).map((t) => ({
+        coreTitle: MatchingEngine.extractCoreTitle(t.title),
+        artist: t.artist || '',
+        album: t.album,
+      }));
       setAlbums(
-        (catalogData?.albums || []).filter((alb) => {
-          if (
-            !alb?.title ||
-            isPlaylistOrCompilationAlbum(alb.title, alb.artist, undefined, q) ||
-            isCompilationArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl)
-          ) {
-            return false;
-          }
-          const albTitleLow = alb.title.toLowerCase();
-          const albArtLow = (alb.artist || '').toLowerCase();
-          if (
-            primaryArtLow.length >= 4 &&
-            Number(alb.totalTracks || 1) <= 2 &&
-            albTitleLow.includes(primaryArtLow) &&
-            !albArtLow.includes(primaryArtLow)
-          ) {
-            return false;
-          }
-          return true;
-        })
+        (catalogData?.albums || [])
+          .filter((alb) => {
+            if (
+              !alb?.title ||
+              isPlaylistOrCompilationAlbum(alb.title, alb.artist, undefined, q) ||
+              isCompilationArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl) ||
+              MatchingEngine.isJunkTrack(alb.title, alb.artist || '', q, alb.title)
+            ) {
+              return false;
+            }
+            const albTitleLow = alb.title.toLowerCase();
+            const albArtLow = (alb.artist || '').toLowerCase();
+            if (
+              primaryArtLow.length >= 4 &&
+              Number(alb.totalTracks || 1) <= 2 &&
+              albTitleLow.includes(primaryArtLow) &&
+              !albArtLow.includes(primaryArtLow)
+            ) {
+              return false;
+            }
+            return !shouldSuppressCoverAlbum({
+              album: { title: alb.title, artist: alb.artist, totalTracks: alb.totalTracks, releaseDate: alb.releaseDate },
+              query: q,
+              topTracks: topTrackRefs,
+              topArtistName: primaryArtName,
+              isArtistQuery: Boolean(nextIntent.isArtistQuery),
+            });
+          })
+          .sort(
+            (a, b) =>
+              scoreSearchAlbum({
+                album: { title: b.title, artist: b.artist, totalTracks: b.totalTracks, releaseDate: b.releaseDate },
+                query: q,
+                topTrack: topTrackRefs[0],
+                topArtistName: primaryArtName,
+              }) -
+              scoreSearchAlbum({
+                album: { title: a.title, artist: a.artist, totalTracks: a.totalTracks, releaseDate: a.releaseDate },
+                query: q,
+                topTrack: topTrackRefs[0],
+                topArtistName: primaryArtName,
+              })
+          )
       );
-      setResults(finalTracks);
+      setResults(applyBannerContinuityAndGuard(finalTracks, canonicalKeywords || q, preferredBanner));
 
       const missingPortraits = artistDetection.artists
         .filter((a) => !normalizeArtworkUrl(a.imageUrl))
@@ -598,9 +765,9 @@ export const SearchView: React.FC<SearchViewProps> = ({
     lastImmediateSearchRef.current = { query: trimmed, timestamp: Date.now() };
 
     if (searchTrigger.mode === 'ai') {
-      handleAiSearch(trimmed);
+      handleAiSearch(trimmed, searchTrigger.preferredBanner);
     } else {
-      handleSearch(trimmed);
+      handleSearch(trimmed, searchTrigger.preferredBanner);
     }
   }, [searchTrigger]);
 
@@ -869,6 +1036,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     <h2 className="text-base font-bold text-white tracking-tight">Top result</h2>
                     <div className="nm-keep-dark group relative isolate overflow-hidden rounded-2xl bg-[#10111b] border border-white/10 hover:border-white/20 p-5 sm:p-6 min-h-[224px] flex flex-col justify-between gap-5 transition">
                       <img
+                        key={`backdrop-${results[0].id}-${getTrackArtwork(results[0])}`}
                         src={getTrackArtwork(results[0])}
                         alt=""
                         aria-hidden="true"
@@ -888,6 +1056,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                           className="relative w-24 h-24 rounded-xl overflow-hidden bg-neutral-900 shrink-0 shadow-2xl border border-white/10 cursor-pointer"
                         >
                           <img
+                            key={`cover-${results[0].id}-${getTrackArtwork(results[0])}`}
                             src={getTrackArtwork(results[0])}
                             alt={results[0].title}
                             referrerPolicy="no-referrer"
@@ -1027,6 +1196,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                   >
                     <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-neutral-900 mb-2.5 shadow-md">
                       <img
+                        key={`alb-${alb.id}-${normalizeArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl)}`}
                         src={normalizeArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl) || generateDistinctiveArtworkUrl(alb.title, alb.artist)}
                         alt={alb.title}
                         referrerPolicy="no-referrer"
@@ -1069,6 +1239,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
               return (
                 <section className="nm-keep-dark relative isolate overflow-hidden rounded-2xl bg-[#10111b] border border-white/10 p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-5">
                   <img
+                    key={`sv-art-bg-${primaryArt.name}-${artImg}`}
                     src={artImg}
                     alt=""
                     aria-hidden="true"
@@ -1087,6 +1258,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                   >
                     <div className="w-20 h-20 rounded-full overflow-hidden bg-neutral-900 border border-white/20 shrink-0 shadow-xl">
                       <img
+                        key={`sv-art-av-${primaryArt.name}-${artImg}`}
                         src={artImg}
                         alt={primaryArt.name}
                         referrerPolicy="no-referrer"
@@ -1170,6 +1342,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                   >
                     <div className="w-24 h-24 rounded-full overflow-hidden bg-neutral-900 mb-3 border border-white/10 shadow-md">
                       <img
+                        key={`sv-art-card-${art.id}-${getArtistAvatarUrl(art.name, art.imageUrl)}`}
                         src={getArtistAvatarUrl(art.name, art.imageUrl)}
                         alt={art.name}
                         referrerPolicy="no-referrer"

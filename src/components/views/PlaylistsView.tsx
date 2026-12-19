@@ -465,6 +465,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
                       </div>
                     ) : explicitCover ? (
                       <img
+                        key={`pls-cov-${pl.id}-${explicitCover}`}
                         src={explicitCover}
                         alt={pl.title}
                         referrerPolicy="no-referrer"

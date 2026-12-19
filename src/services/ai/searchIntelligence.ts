@@ -778,7 +778,7 @@ export function analyzeMusicQuery(rawInput: string): AnalyzedMusicQuery {
 // ============================================================================
 
 const JUNK_SUGGESTION_RE =
-  /\b(?:whatsapp\s+status|status\s+video|ringtone|mp3\s+download|song\s+download|full\s+movie|reaction|karaoke|8d\s+audio|capcut|template|new\s+episode|full\s+episode|today'?s?\s+episode|serial|tv\s+show|promo|trailer)\b/i;
+  /\b(?:whatsapp\s+status|status\s+video|ringtone|mp3\s+download|song\s+download|full\s+movie|reaction|karaoke|8d\s+audio|capcut|template|new\s+episode|full\s+episode|today'?s?\s+episode|serial|tv\s+show|promo|trailer|reprise|jalraj|instrumental|tribute|cover\s+version|slowed)\b/i;
 
 function matchesLatinQueryPrefixOrSubstr(qLower: string, title: string, subtitle: string): boolean {
   if (qLower.length < 3 || !/^[a-z0-9\s'-]+$/.test(qLower)) return true;
@@ -811,8 +811,14 @@ export function mergeSearchSuggestions(input: {
 
   const pushPick = (pick: SearchQuickPick) => {
     const titleClean = pick.title.replace(/\s+/g, ' ').trim();
+    const subClean = pick.subtitle.replace(/\s+/g, ' ').trim();
     if (!titleClean || titleClean.length < 2) return;
-    if (JUNK_SUGGESTION_RE.test(titleClean) && !JUNK_SUGGESTION_RE.test(qLower)) return;
+    if (
+      (JUNK_SUGGESTION_RE.test(titleClean) || JUNK_SUGGESTION_RE.test(subClean)) &&
+      !JUNK_SUGGESTION_RE.test(qLower)
+    ) {
+      return;
+    }
     const key = `${pick.type}:${titleClean.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
     if (!key.split(':')[1]) return;
 

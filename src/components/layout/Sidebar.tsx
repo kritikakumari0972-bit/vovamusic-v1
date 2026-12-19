@@ -20,6 +20,7 @@ import { Playlist } from '../../types/music';
 import { dbService } from '../../services/storage/indexedDbService';
 import { generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
 import { NovaMusicLogo } from '../common/NovaMusicLogo';
+import { motion } from 'motion/react';
 
 export type ActiveNavTab =
   | 'home'
@@ -156,26 +157,36 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const Icon = item.icon;
     const isActive = activeTab === item.id;
     return (
-      <button
+      <motion.button
         key={item.id}
         type="button"
         onClick={() => onSelectTab(item.id)}
+        whileTap={{ scale: 0.97 }}
+        transition={{ type: 'spring', stiffness: 460, damping: 28 }}
         title={isCollapsed ? item.label : undefined}
         aria-label={item.label}
         aria-current={isActive ? 'page' : undefined}
-        className={`w-full flex items-center rounded-xl text-[13px] transition-[color] duration-150 cursor-pointer ${
+        className={`relative w-full flex items-center rounded-xl text-[13px] transition-colors duration-150 cursor-pointer ${
           isCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2'
         } ${
           isActive
-            ? 'nm-nav-active text-white font-semibold'
-            : 'text-neutral-400 font-medium hover:text-white hover:bg-white/[0.06]'
+            ? 'text-white font-semibold'
+            : 'text-neutral-400 font-medium hover:text-white hover:bg-white/[0.05]'
         }`}
       >
-        <div className={`flex items-center min-w-0 ${isCollapsed ? 'justify-center' : 'gap-3'}`}>
+        {isActive && (
+          <motion.span
+            layoutId="nm-sidebar-active-pill"
+            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+            aria-hidden="true"
+            className="nm-nav-active absolute inset-0 rounded-xl pointer-events-none"
+          />
+        )}
+        <div className={`relative z-10 flex items-center min-w-0 ${isCollapsed ? 'justify-center' : 'gap-3'}`}>
           <Icon
-            className={`w-[17px] h-[17px] shrink-0 ${
+            className={`w-[17px] h-[17px] shrink-0 transition-transform duration-150 ${
               isActive
-                ? 'text-[var(--nm-accent-primary)]'
+                ? 'text-[var(--nm-accent-primary)] scale-105'
                 : item.id === 'favorites' && favoritesCount > 0
                 ? 'text-rose-400'
                 : 'text-neutral-400'
@@ -185,14 +196,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
         {!isCollapsed && typeof item.count === 'number' && item.count > 0 && (
           <span
-            className={`text-[11px] tabular-nums shrink-0 ${
+            className={`relative z-10 text-[11px] tabular-nums shrink-0 ${
               isActive ? 'text-white/90 font-semibold' : 'text-neutral-500'
             }`}
           >
             {item.count}
           </span>
         )}
-      </button>
+      </motion.button>
     );
   };
 
@@ -287,6 +298,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     >
                       {pl.coverUrl ? (
                         <img
+                          key={`sb-col-${pl.id}-${pl.coverUrl}`}
                           src={pl.coverUrl}
                           alt={pl.title}
                           referrerPolicy="no-referrer"
@@ -350,6 +362,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           <div className="w-8 h-8 rounded-lg overflow-hidden bg-white/[0.06] border border-[var(--nm-border)] shrink-0 flex items-center justify-center">
                             {pl.coverUrl ? (
                               <img
+                                key={`sb-exp-${pl.id}-${pl.coverUrl}`}
                                 src={pl.coverUrl}
                                 alt={pl.title}
                                 referrerPolicy="no-referrer"

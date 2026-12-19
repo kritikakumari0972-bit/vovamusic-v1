@@ -181,6 +181,7 @@ export const AddToPlaylistModal: React.FC<AddToPlaylistModalProps> = ({ track, o
                     <div className="w-8 h-8 rounded-lg bg-neutral-800 overflow-hidden flex items-center justify-center shrink-0">
                       {pl.coverUrl ? (
                         <img
+                          key={`atp-${pl.id}-${pl.coverUrl}`}
                           src={pl.coverUrl}
                           alt={pl.title}
                           referrerPolicy="no-referrer"

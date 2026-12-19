@@ -3,6 +3,11 @@ import {
   CANONICAL_CLASSIC_TITLE_ALIASES,
   canonicalClassicTitleKey,
 } from './classicCatalogRegistry.ts';
+import {
+  COMMON_NON_DISTINCTIVE_ARTIST_TOKENS,
+  isKnownCoverOrKnockoffArtist,
+  hasWholeWordToken,
+} from './junkMusicFilter.ts';
 
 export function decodeBasicHtmlEntities(text: string): string {
   return String(text || '')
@@ -482,8 +487,11 @@ export function isTributeOrImpostorArtist(artist: string, rawQuery = ''): boolea
   ) {
     return true;
   }
+  if (isKnownCoverOrKnockoffArtist(a, rawQuery)) {
+    return true;
+  }
   if (
-    /\.(?:live|band|official)\b/i.test(a) ||
+    /\.(?:live|band|official|piano|guitar|flute|violin|sax|covers?|beats?)\b/i.test(a) ||
     /\b(?:sad\s+vibes|dark\s+vibes|lofi\s+vibes|tribute\s+(?:band|players|to)|cover\s+band|sound[\s-]?alike|united\s+studio\s+orchestra|countdown\s+singers|goldplay|sing\s+king|kidz\s+bop|rockabye\s+baby|vitamin\s+string\s+quartet|power\s+music\s+workout)\b/i.test(
       a
     )
@@ -531,12 +539,12 @@ export function extractTrackVariantTag(title: string): string {
   const tagText = parenTags.join(' ').trim();
   const checkText = tagText || t;
   if (/\b(?:slowed|sped\s*up|speed\s*up|reverb|lofi|lo[\s-]?fi|low\s+fidelity|nightcore|daycore|8d|9d|16d|24d|hardstyle|hypertechno|chipmunks?)\b/i.test(checkText)) return 'lofi-speed';
-  if (/\bphonk\b/i.test(checkText) || /\bbrazilian\s*phonk\b/i.test(t)) return 'phonk';
-  if (/\b(?:acoustic|unplugged|a\s*capp?ella|acapp?ella|vocals?\s+only)\b/i.test(checkText)) return 'acoustic';
-  if (/\b(?:reloaded|reprise|recreated|remake|reimagined|revival)\b|(?:bollywood|classic|retro|old)\s+revisited|\brevisited\s+vol/i.test(checkText)) return 'reloaded';
+  if (/\b(?:phonk|ultrafunk|brazilian\s*funk)\b/i.test(checkText) || /\b(?:brazilian\s*phonk|ultrafunk)\b/i.test(t)) return 'phonk';
+  if (/\b(?:acoustic|unplugged|restrung|a\s*capp?ella|acapp?ella|vocals?\s+only)\b/i.test(checkText)) return 'acoustic';
+  if (/\b(?:reloaded|reprise|recreated|remake|reimagined|revival|20(?:1\d|2\d)\s+version)\b|(?:bollywood|classic|retro|old)\s+revisited|\brevisited\s+vol/i.test(checkText)) return 'reloaded';
   if (/\b(?:vers[ií]on\s+salsa|salsa(?:\s+version)?|vers[ií]on\s+cumbia|cumbia|merengue|bachata|reggae(?:\s+version)?|reggaeton(?:\s+version)?|bossa(?:\s+nova)?)\b/i.test(checkText)) return 'latin-alt';
   if (
-    /\b(?:indian\s+version|hindi\s+version|punjabi\s+version|tamil\s+version|telugu\s+version|bengali\s+version|english\s+version|spanish\s+version|korean\s+version|film\s+version|unreale?a?sed(?:\s+version)?|version\s+by)\b/i.test(checkText) ||
+    /\b(?:indian\s+version|hindi\s+version|punjabi\s+(?:female\s+|male\s+)?version|arabic\s+version|tamil\s+version|telugu\s+version|bengali\s+version|bhojpuri\s+version|english\s+version|spanish\s+version|korean\s+version|french\s+version|female\s+version|male\s+version|sad\s+version|sufi\s+version|film\s+version|trending\s+version|edited\s+version|alternate\s+lyrics|tv\s+(?:size|version|edit)|unreale?a?sed(?:\s+version)?|version\s+by|female\s+reply|male\s+reply|reply\s+version|english\s+rendition|hindi\s+rendition|piano\s+rendition|rendition)\b/i.test(t) ||
     (tagText &&
       /\b[a-z][a-z\s.'-]{2,}\s+version\b/i.test(tagText) &&
       !/\b(?:album|original|single|radio|deluxe|clean|explicit|standard|international|master|remaster(?:ed)?|soundtrack|motion\s+picture)\s+version\b/i.test(tagText))
@@ -544,19 +552,21 @@ export function extractTrackVariantTag(title: string): string {
     return 'alt-version';
   }
   if (
-    /\b(?:remix|rework|bootleg|mashup|flip)\b/i.test(checkText) ||
+    /\b(?:remix|rmix|rework|bootleg|mashup|flip|future\s+bass|slap\s+house|tech\s+house|afro\s+house|with\s+beats|type\s+beat)\b/i.test(checkText) ||
+    /\b(?:with\s+beats|type\s+beat)\b/i.test(t) ||
     /\b(?:club|extended|vip|dj|dance|dancehall|house|deep\s*house|trap|chill|dub(?:\s*up)?|radio|dhol|party|dumber|unwind|mega)\s*mix\b/i.test(checkText) ||
     (tagText && /\bmix\b/i.test(tagText) && !/\balbum\s+version\b/i.test(tagText))
   ) {
     return 'remix';
   }
   if (
-    /\b(?:karaoke|instrumental|piano\s+version|guitar\s+version|flute\s+version|violin\s+version|bgm|theme\s+music)\b/i.test(checkText) ||
+    /\b(?:karaoke|instrumental|piano\s+(?:version|cover|rendition|chill|special)|for\s+piano|guitar\s+version|flute\s+(?:version|fusion)|violin\s+version|saxophone\s+version|bgm|theme\s+music)\b/i.test(checkText) ||
     (tagText && /^\s*(?:music|bgm)\s*$/i.test(tagText))
   ) {
     return 'instrumental';
   }
-  if (tagText && /\b(?:live|concert|mtv\s+unplugged)\b/i.test(tagText)) return 'live';
+  if (tagText && /\b(?:live|concert|mtv\s+unplugged|from\s+the\s+first\s+take)\b/i.test(tagText)) return 'live';
+  if (/\bfrom\s+the\s+first\s+take\b/i.test(t)) return 'live';
   if (tagText && /\b(?:demo|alternate|unreale?a?sed|leaked?)\b/i.test(tagText)) return 'demo';
   return '';
 }
@@ -843,36 +853,56 @@ export function artistsShareVerifiedPerson(artistA: string, artistB: string): {
   for (const pa of partsA) {
     for (const pb of partsB) {
       if (pa === pb) return { matched: true, isFirstNameSoundalikeMismatch: false };
-      if (Math.min(pa.length, pb.length) >= 4 && (pa.includes(pb) || pb.includes(pa))) {
-        return { matched: true, isFirstNameSoundalikeMismatch: false };
-      }
 
       const ta = pa.split(' ').filter((w) => w.length >= 2);
       const tb = pb.split(' ').filter((w) => w.length >= 2);
       if (ta.length === 0 || tb.length === 0) continue;
 
       if (ta.length === 1 || tb.length === 1) {
-        if (tokenFuzzySim(pa, pb) >= 0.86) return { matched: true, isFirstNameSoundalikeMismatch: false };
-        // Handle stage aliases like "A.R. Rahman" vs "Rahman"
+        if (ta.length === 1 && tb.length === 1 && tokenFuzzySim(pa, pb) >= 0.86) {
+          return { matched: true, isFirstNameSoundalikeMismatch: false };
+        }
+        // Handle stage aliases like "A.R. Rahman" vs "Rahman", never matching common stopwords/surnames ("king", "kumar", "singh")
         const longer = ta.length > 1 ? ta : tb;
         const single = ta.length === 1 ? ta[0] : tb[0];
-        if (single.length >= 4 && longer.some((tok) => tokenFuzzySim(single, tok) >= 0.90)) {
+        if (
+          single.length >= 5 &&
+          !COMMON_NON_DISTINCTIVE_ARTIST_TOKENS.has(single) &&
+          longer.some(
+            (tok) =>
+              !COMMON_NON_DISTINCTIVE_ARTIST_TOKENS.has(tok) &&
+              (tok === single || tokenFuzzySim(single, tok) >= 0.92)
+          )
+        ) {
           return { matched: true, isFirstNameSoundalikeMismatch: false };
         }
         continue;
       }
 
-      // Both have >= 2 tokens (e.g. "Atif Aslam" vs "Aatif Rehman", "Atif Aslam" vs "Atif Rashid")
-      let matchedTokens = 0;
-      for (const x of ta) {
-        if (tb.some((y) => tokenFuzzySim(x, y) >= 0.84)) {
-          matchedTokens++;
-        }
-      }
-      if (matchedTokens >= 2 && matchedTokens / Math.min(ta.length, tb.length) >= 0.75) {
+      // Whole-phrase containment for multi-word credits (e.g. "yo yo honey singh" contains "honey singh")
+      if (
+        (ta.length >= 2 && tb.length >= 2) &&
+        ((pa.length >= 6 && hasWholeWordToken(pb, pa)) || (pb.length >= 6 && hasWholeWordToken(pa, pb)))
+      ) {
         return { matched: true, isFirstNameSoundalikeMismatch: false };
       }
-      if (matchedTokens === 1) {
+
+      // Both have >= 2 tokens (e.g. "Atif Aslam" vs "Aatif Rehman", "Atif Aslam" vs "Atif Rashid")
+      let matchedTokens = 0;
+      let matchedDistinctiveTokens = 0;
+      for (const x of ta) {
+        const hit = tb.find((y) => tokenFuzzySim(x, y) >= 0.84);
+        if (hit) {
+          matchedTokens++;
+          if (!COMMON_NON_DISTINCTIVE_ARTIST_TOKENS.has(x) && !COMMON_NON_DISTINCTIVE_ARTIST_TOKENS.has(hit)) {
+            matchedDistinctiveTokens++;
+          }
+        }
+      }
+      if (matchedTokens >= 2 && matchedDistinctiveTokens >= 1 && matchedTokens / Math.min(ta.length, tb.length) >= 0.75) {
+        return { matched: true, isFirstNameSoundalikeMismatch: false };
+      }
+      if (matchedTokens === 1 && matchedDistinctiveTokens === 1) {
         hasFirstNameMismatch = true;
       }
     }

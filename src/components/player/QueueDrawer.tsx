@@ -344,6 +344,7 @@ export const QueueDrawer: React.FC = () => {
                   <div className="flex items-center gap-3 min-w-0 flex-1">
                     <div className="w-11 h-11 rounded-xl bg-neutral-900 overflow-hidden shrink-0 relative border border-white/10">
                       <img
+                        key={`qd-cur-${currentTrack.id}-${getTrackArtwork(currentTrack)}`}
                         src={getTrackArtwork(currentTrack)}
                         alt={currentTrack.title}
                         referrerPolicy="no-referrer"
@@ -447,6 +448,7 @@ export const QueueDrawer: React.FC = () => {
                         </span>
                         <div className="w-9 h-9 rounded-lg bg-neutral-900 overflow-hidden shrink-0 relative border border-white/5">
                           <img
+                            key={`qd-up-${track.id}-${getTrackArtwork(track)}`}
                             src={getTrackArtwork(track)}
                             alt={track.title}
                             referrerPolicy="no-referrer"
@@ -682,6 +684,7 @@ export const QueueDrawer: React.FC = () => {
                         >
                           <div className="w-9 h-9 rounded-lg bg-neutral-900 overflow-hidden shrink-0 relative border border-white/5">
                             <img
+                              key={`qd-hist-${track.id}-${getTrackArtwork(track)}`}
                               src={getTrackArtwork(track)}
                               alt={track.title}
                               referrerPolicy="no-referrer"

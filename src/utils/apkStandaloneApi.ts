@@ -360,7 +360,10 @@ function significantArtistWords(normArtist: string): string[] {
 function isStandaloneMatchedTrack(cand: Track, reqTitle: string, reqArtist: string): boolean {
   const isOriginal = !/\b(cover|remix|slowed|reverb|lofi|lo-fi|nightcore|sped up|karaoke|instrumental|chipmunk|hardstyle|live|acoustic)\b/i.test(reqTitle);
   const metaLower = `${cand.title} ${cand.artist} ${cand.album || ''}`.toLowerCase();
-  if (MatchingEngine.isFakeCompilationOrBootleg(cand.title, cand.artist, cand.album, reqTitle)) {
+  if (
+    MatchingEngine.isFakeCompilationOrBootleg(cand.title, cand.artist, cand.album, reqTitle) ||
+    (isOriginal && MatchingEngine.isJunkTrack(cand.title, cand.artist, reqTitle, cand.album))
+  ) {
     return false;
   }
   if (
@@ -1772,21 +1775,26 @@ export async function handleApkStandaloneApi(
       querySaavnSongs(lookupQ, 6, 1),
       queryITunesSongs(lookupQ, 4),
     ]);
-    const svList = saavn.status === 'fulfilled' ? saavn.value : [];
-    const itList = itunes.status === 'fulfilled' ? itunes.value : [];
+    const isCleanSuggestTrack = (t: Track) =>
+      Boolean(t?.title) &&
+      !MatchingEngine.isJunkTrack(t.title, t.artist || '', lookupQ, t.album) &&
+      !isPlaylistOrCompilationAlbum(t.album, t.artist, t.title, lookupQ) &&
+      !isCompilationArtworkUrl(t.highResArtworkUrl || t.artworkUrl);
+    const svList = (saavn.status === 'fulfilled' ? saavn.value : []).filter(isCleanSuggestTrack);
+    const itList = (itunes.status === 'fulfilled' ? itunes.value : []).filter(isCleanSuggestTrack);
     const merged = mergeSearchSuggestions({
       query: lookupQ,
       saavnSongs: svList.slice(0, 4).map((t) => ({
         id: t.id,
         title: t.title,
         subtitle: t.artist,
-        image: t.artworkUrl,
+        image: normalizeArtworkUrl(t.highResArtworkUrl || t.artworkUrl),
       })),
       deezerTracks: itList.slice(0, 3).map((t) => ({
         id: t.id,
         title: t.title,
         artist: t.artist,
-        image: t.artworkUrl,
+        image: normalizeArtworkUrl(t.highResArtworkUrl || t.artworkUrl),
       })),
       ytSuggestions: [...svList, ...itList].map((t) => `${t.title} ${t.artist.split(',')[0].trim()}`).slice(0, 8),
     });

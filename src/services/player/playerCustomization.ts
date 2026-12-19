@@ -1,4 +1,9 @@
 import { PlayerLayoutId } from './playbackMemory';
+import {
+  DEFAULT_LYRIC_ANIMATION_ID,
+  LyricAnimationId,
+  resolveLyricAnimationId,
+} from './lyricAnimations';
 
 export type ArtworkDisplayStyle = 'square' | 'rounded' | 'circle' | 'vinyl' | 'card3d';
 export type SeekBarStyle = 'wave' | 'waveform' | 'neon_bar' | 'minimal';
@@ -41,6 +46,7 @@ export interface PlayerCustomizationSettings {
   particleRainEnabled: boolean;
   reduceAnimations: boolean;
   visualizerMaxFps: 30 | 60;
+  lyricAnimation: LyricAnimationId;
   gestures: GestureConfig;
 }
 
@@ -130,6 +136,7 @@ export const DEFAULT_CUSTOMIZATION: PlayerCustomizationSettings = {
   particleRainEnabled: false,
   reduceAnimations: false,
   visualizerMaxFps: 60,
+  lyricAnimation: DEFAULT_LYRIC_ANIMATION_ID,
   gestures: {
     swipeHorizontalTrack: true,
     swipeUpQueue: true,
@@ -159,6 +166,7 @@ export function loadPlayerCustomization(): PlayerCustomizationSettings {
     return {
       ...DEFAULT_CUSTOMIZATION,
       ...parsed,
+      lyricAnimation: resolveLyricAnimationId(parsed?.lyricAnimation),
       gestures: {
         ...DEFAULT_CUSTOMIZATION.gestures,
         ...(parsed?.gestures || {}),

@@ -158,6 +158,7 @@ export const MiniPlayer: React.FC = () => {
         className="pointer-events-none absolute inset-0 rounded-2xl overflow-hidden"
       >
         <img
+          key={`mini-bg-${currentTrack.id}-${artworkSrc}`}
           src={artworkSrc}
           alt=""
           referrerPolicy="no-referrer"
@@ -247,6 +248,7 @@ export const MiniPlayer: React.FC = () => {
               />
             )}
             <img
+              key={`mini-art-${currentTrack.id}-${artworkSrc}`}
               src={artworkSrc}
               alt={currentTrack.title}
               referrerPolicy="no-referrer"

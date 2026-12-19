@@ -3,7 +3,7 @@ import { PlayerProvider, usePlayer } from './services/player/playerContext';
 import { initCapacitorNativeBridge } from './utils/capacitorBridge';
 import { Sidebar, ActiveNavTab } from './components/layout/Sidebar';
 import { MobileNav } from './components/layout/MobileNav';
-import { Header } from './components/layout/Header';
+import { Header, type PreferredTrackBanner } from './components/layout/Header';
 import { OfflineBanner } from './components/layout/OfflineBanner';
 import { MiniPlayer } from './components/player/MiniPlayer';
 import { FullPlayerModal } from './components/player/FullPlayerModal';
@@ -81,7 +81,12 @@ function ViewRouteFallback() {
 function AppContent() {
   const [activeTab, setActiveTab] = useState<ActiveNavTab>('home');
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchTrigger, setSearchTrigger] = useState<{ query: string; mode: 'standard' | 'ai'; nonce: number } | null>(null);
+  const [searchTrigger, setSearchTrigger] = useState<{
+    query: string;
+    mode: 'standard' | 'ai';
+    nonce: number;
+    preferredBanner?: PreferredTrackBanner;
+  } | null>(null);
   const [isAiSearching, setIsAiSearching] = useState(false);
   const [selectedPlaylist, setSelectedPlaylist] = useState<Playlist | null>(null);
   const [selectedArtist, setSelectedArtist] = useState<string | null>(null);
@@ -184,23 +189,23 @@ function AppContent() {
     scrollMainTop();
   };
 
-  const handleOpenSearchWithQuery = (query: string) => {
+  const handleOpenSearchWithQuery = (query: string, preferredBanner?: PreferredTrackBanner) => {
     setSelectedPlaylist(null);
     setSelectedArtist(null);
     setSelectedAlbum(null);
     setSearchQuery(query);
     setActiveTab('search');
-    setSearchTrigger((prev) => ({ query, mode: 'standard', nonce: (prev?.nonce ?? 0) + 1 }));
+    setSearchTrigger((prev) => ({ query, mode: 'standard', nonce: (prev?.nonce ?? 0) + 1, preferredBanner }));
     scrollMainTop();
   };
 
-  const handleAiSearchWithQuery = (query: string) => {
+  const handleAiSearchWithQuery = (query: string, preferredBanner?: PreferredTrackBanner) => {
     setSelectedPlaylist(null);
     setSelectedArtist(null);
     setSelectedAlbum(null);
     setSearchQuery(query);
     setActiveTab('search');
-    setSearchTrigger((prev) => ({ query, mode: 'ai', nonce: (prev?.nonce ?? 0) + 1 }));
+    setSearchTrigger((prev) => ({ query, mode: 'ai', nonce: (prev?.nonce ?? 0) + 1, preferredBanner }));
     scrollMainTop();
   };
 
@@ -255,8 +260,8 @@ function AppContent() {
           }}
           onOpenSearch={() => handleNavigate('search')}
           onNavigateHome={() => handleNavigate('home')}
-          onSearchSubmit={(q) => handleAiSearchWithQuery(q)}
-          onAiSearch={(q) => handleAiSearchWithQuery(q)}
+          onSearchSubmit={(q, banner) => handleAiSearchWithQuery(q, banner)}
+          onAiSearch={(q, banner) => handleAiSearchWithQuery(q, banner)}
           onOpenArtist={handleOpenArtist}
           isAiSearching={isAiSearching}
         />

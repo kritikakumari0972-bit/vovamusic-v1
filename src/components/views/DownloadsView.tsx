@@ -286,6 +286,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({ onNavigate }) => {
                 <div className="flex items-center gap-3.5 min-w-0 flex-1">
                   <div className="nm-keep-dark relative w-12 h-12 rounded-xl overflow-hidden bg-neutral-900 shrink-0">
                     <img
+                      key={`dl-${item.id}-${getTrackArtwork(item)}`}
                       src={getTrackArtwork(item)}
                       alt={item.title}
                       referrerPolicy="no-referrer"

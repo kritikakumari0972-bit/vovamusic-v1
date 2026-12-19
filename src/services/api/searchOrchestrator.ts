@@ -519,17 +519,20 @@ export class SearchOrchestrator {
     const query = intent.cleanQuery || trimmed;
     const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
     const { hasArtistCue } = this.extractArtistSubject(trimmed);
-    const looksLikeExplicitClue =
+    const hasHardNonTitleSyntax =
       /https?:\/\/[^\s]+/i.test(trimmed) ||
       /[\u0900-\u097F]/.test(trimmed) ||
       Boolean(extractCrossoverOperands(trimmed)) ||
-      /^(lyrics?:|what song|which song|who sings|find song|song where|song that|konsa gaana|gaana konsa|kaun\s*sa gaana|woh wala|wo wala)/i.test(trimmed) ||
-      /\b(lyrics?|chorus|verse|goes like|movie|film|season|series|kdrama|anime|ost|bgm|theme|scene|saree|whistl|humming|original|ringtone|90s|80s|70s)\b/i.test(trimmed);
+      /^(lyrics?:|what song|which song|who sings|who sang|find song|song where|song that|konsa gaana|gaana konsa|kaun\s*sa gaana|woh wala|wo wala)/i.test(trimmed) ||
+      /\b(lyrics?:?|chorus|verse|goes like|movie\s+songs?|film\s+songs?|soundtrack|ost|full\s+album|season\s+\d|episode\s+\d|scene|saree|whistl|humming|entry\s+song)\b/i.test(trimmed);
+    const looksLikeExplicitClue =
+      hasHardNonTitleSyntax ||
+      /\b(kdrama|anime|bgm|ringtone|90s|80s|70s)\b/i.test(trimmed);
     const looksLikeLyricOrPrompt =
       !options?.skipAiDetect &&
       !intent.isCategorySearch &&
       !hasArtistCue &&
-      (looksLikeExplicitClue || wordCount >= 4 || generateSpacedQueryVariants(trimmed).length > 0);
+      (looksLikeExplicitClue || wordCount >= 5 || generateSpacedQueryVariants(trimmed).length > 0);
 
     // 1. Query unified catalog search + merged AI song detection seamlessly
     try {
@@ -595,12 +598,19 @@ export class SearchOrchestrator {
         );
       };
       const hasStrongCatalogHit = rawTracks.slice(0, 5).some((tr) => {
+        if (MatchingEngine.isJunkTrack(tr.title, tr.artist, trimmed, tr.album)) return false;
         const effRank = normalizeEffectiveDeezerRank(tr.rank);
         const sourcesCount = new Set((tr.availableSources || []).map((s) => s.provider)).size;
+        const tCore = MatchingEngine.extractCoreTitle(tr.title);
+        const isExactSingleStudio =
+          Boolean(qCoreNorm && tCore && tCore === qCoreNorm) &&
+          (tr.primarySource === 'saavn' || tr.primarySource === 'deezer' || tr.primarySource === 'itunes') &&
+          !(tr.playCount && tr.playCount > 0 && tr.playCount < 1_000);
         const hasPop =
-          (tr.playCount || 0) >= 30_000 ||
-          effRank >= 120_000 ||
-          (sourcesCount >= 2 && (effRank >= 80_000 || (tr.playCount || 0) >= 15_000));
+          (tr.playCount || 0) >= 5_000 ||
+          effRank >= 80_000 ||
+          sourcesCount >= 2 ||
+          isExactSingleStudio;
         return hasPop && isDirectExactTrack(tr);
       });
       if (
@@ -616,7 +626,7 @@ export class SearchOrchestrator {
 
       const aiConflictsWithDirectCatalog = Boolean(
         hasStrongCatalogHit &&
-          !looksLikeExplicitClue &&
+          !hasHardNonTitleSyntax &&
           wordCount <= 6 &&
           aiResult?.verifiedTrack &&
           !isDirectExactTrack(aiResult.verifiedTrack)
@@ -660,7 +670,7 @@ export class SearchOrchestrator {
           Boolean(detTitle) &&
           mode !== 'movie' &&
           aiTracks.length > 0 &&
-          (mode === 'url' || ((mode === 'lyrics' || mode === 'clue') && (!hasStrongCatalogHit || looksLikeExplicitClue)));
+          (mode === 'url' || ((mode === 'lyrics' || mode === 'clue') && (!hasStrongCatalogHit || hasHardNonTitleSyntax)));
         const filteredRaw = shouldFilterUnrelatedRaw
           ? rawTracks.filter((tr) => {
               const coreTrTitle = MatchingEngine.extractCoreTitle(tr.title);
@@ -680,14 +690,17 @@ export class SearchOrchestrator {
       const effectiveQuery =
         !isCrossoverQuery &&
         aiHasValidMatch &&
-        (!hasStrongCatalogHit || looksLikeExplicitClue) &&
+        (!hasStrongCatalogHit || hasHardNonTitleSyntax) &&
         aiResult?.aiDetection?.detectedFromMode !== 'movie' &&
         aiResult?.aiDetection?.searchKeywords
           ? aiResult.aiDetection.searchKeywords
           : trimmed;
       const mergedTracks = MatchingEngine.deduplicateAndMerge(rawTracks, effectiveQuery);
       const rankedTracks = RankingEngine.rank(mergedTracks, intent, effectiveQuery);
-      let finalTracks = rankedTracks.length > 0 ? rankedTracks : rawTracks;
+      let finalTracks =
+        rankedTracks.length > 0
+          ? rankedTracks
+          : rawTracks.filter((t) => !MatchingEngine.isJunkTrack(t.title, t.artist, trimmed, t.album));
 
       if (aiHasValidMatch && aiResult?.verifiedTrack && !intent.isCategorySearch && aiResult.aiDetection?.detectedFromMode !== 'movie') {
         const vTrack = aiResult.verifiedTrack;
@@ -696,18 +709,21 @@ export class SearchOrchestrator {
           detMode === 'url' ||
           (detMode === 'typo' && !hasStrongCatalogHit) ||
           isExplicitCrossoverOrEditQuery(trimmed) ||
-          ((detMode === 'lyrics' || detMode === 'clue') && (!hasStrongCatalogHit || looksLikeExplicitClue));
+          ((detMode === 'lyrics' || detMode === 'clue') && (!hasStrongCatalogHit || hasHardNonTitleSyntax));
         const vIdx = finalTracks.findIndex(
           (t) => t.id === vTrack.id || MatchingEngine.isSameRecording(t, vTrack, effectiveQuery)
         );
         const topMatchesQueryDirectly =
           finalTracks.length > 0 &&
-          MatchingEngine.phraseTokenCoverage(trimmed, `${finalTracks[0].title} ${finalTracks[0].artist}`) >= 0.72;
+          (isDirectExactTrack(finalTracks[0]) ||
+            MatchingEngine.phraseTokenCoverage(trimmed, `${finalTracks[0].title} ${finalTracks[0].artist}`) >= 0.72);
         const topHasEqualOrBetterAuthority =
           !mustPinDetectedTop &&
           vIdx !== 0 &&
           topMatchesQueryDirectly &&
-          ((finalTracks[0].playCount || 0) >= 250_000 || normalizeEffectiveDeezerRank(finalTracks[0].rank) >= 140_000);
+          (hasStrongCatalogHit ||
+            (finalTracks[0].playCount || 0) >= 100_000 ||
+            normalizeEffectiveDeezerRank(finalTracks[0].rank) >= 120_000);
         if (!topHasEqualOrBetterAuthority) {
           if (vIdx > 0) {
             const [pinned] = finalTracks.splice(vIdx, 1);

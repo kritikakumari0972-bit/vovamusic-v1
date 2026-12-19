@@ -292,6 +292,7 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
       <section className="nm-keep-dark relative isolate overflow-hidden rounded-3xl bg-[#10111b] border border-white/10 p-6 sm:p-8 flex flex-col sm:flex-row items-center sm:items-end gap-6">
         {ambientArt ? (
           <img
+            key={`pld-bg-${livePlaylist.id}-${ambientArt}`}
             src={ambientArt}
             alt=""
             aria-hidden="true"
@@ -324,6 +325,7 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
             </div>
           ) : livePlaylist.coverUrl ? (
             <img
+              key={`pld-cov-${livePlaylist.id}-${livePlaylist.coverUrl}`}
               src={livePlaylist.coverUrl}
               alt={livePlaylist.title}
               referrerPolicy="no-referrer"
@@ -493,6 +495,7 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
                       onClick={() => playTrack(candidate, candidateSongsToPick)}
                     >
                       <img
+                        key={`pld-cand-${candidate.id}-${getTrackArtwork(candidate)}`}
                         src={getTrackArtwork(candidate)}
                         alt={candidate.title}
                         referrerPolicy="no-referrer"

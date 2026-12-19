@@ -145,6 +145,7 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({ album, onBack,
       {/* Ambient Blurred Album Hero */}
       <section className="nm-keep-dark relative isolate overflow-hidden rounded-3xl bg-[#10111b] border border-white/10 p-6 sm:p-8 flex flex-col sm:flex-row items-center sm:items-end gap-6">
         <img
+          key={`alb-bg-${album.id}-${coverUrl}`}
           src={coverUrl}
           alt=""
           aria-hidden="true"
@@ -158,6 +159,7 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({ album, onBack,
 
         <div className="relative z-10 w-44 h-44 sm:w-52 sm:h-52 rounded-2xl overflow-hidden bg-neutral-900 border border-white/15 shadow-2xl shrink-0">
           <img
+            key={`alb-cov-${album.id}-${coverUrl}`}
             src={coverUrl}
             alt={album.title}
             referrerPolicy="no-referrer"

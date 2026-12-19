@@ -29,6 +29,7 @@ import {
   Mic,
   BarChart3,
   Smartphone,
+  Sparkles,
 } from 'lucide-react';
 import {
   DEFAULT_APK_API_BASE,
@@ -78,6 +79,7 @@ import { PlayerLayoutId } from '../../services/player/playbackMemory';
 import { ActiveNavTab } from '../layout/Sidebar';
 import type { SmartLibraryTab } from './SmartLibraryView';
 import { TrackAudioSpecsModal } from '../player/TrackAudioSpecsModal';
+import { LyricAnimationPicker } from '../settings/LyricAnimationPicker';
 import { getTrackArtwork } from '../../utils/artworkHelper';
 
 interface SettingsViewProps {
@@ -88,6 +90,7 @@ interface SettingsViewProps {
 type SettingsCategoryId =
   | 'sec-appearance'
   | 'sec-player-ui'
+  | 'sec-lyrics'
   | 'sec-audio'
   | 'sec-playback'
   | 'sec-visualizers'
@@ -114,6 +117,12 @@ const SETTINGS_CATEGORIES: Array<{
     label: 'Player & Layout',
     icon: Layout,
     keywords: 'player interface layout vinyl classic minimal 3d fullscreen glass artwork seek bar button shape parallax aura neon particle codec badge export import',
+  },
+  {
+    id: 'sec-lyrics',
+    label: 'Lyrics',
+    icon: Sparkles,
+    keywords: 'lyrics lyrical animation kinetic glow glitch 3d wave cinema bounce fade karaoke sync motion effects',
   },
   {
     id: 'sec-audio',
@@ -1063,6 +1072,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </section>
           )}
 
+          {/* Lyrics Animations (Settings only) */}
+          {showSec('sec-lyrics') && (
+            <section id="sec-lyrics" className="scroll-mt-16 lg:scroll-mt-6 space-y-3">
+              <div>
+                <h2 className="text-base font-bold text-white tracking-tight">Lyrics Animations</h2>
+                <p className="text-xs text-neutral-400 mt-0.5">
+                  Choose how active lines animate inside the lyrics player.
+                </p>
+              </div>
+              <LyricAnimationPicker
+                value={customization.lyricAnimation}
+                reduceAnimations={customization.reduceAnimations}
+                onChange={(lyricAnimation) => updateCustomization({ lyricAnimation })}
+              />
+            </section>
+          )}
+
           {/* Audio & EQ */}
           {showSec('sec-audio') && (
             <section id="sec-audio" className="scroll-mt-16 lg:scroll-mt-6 space-y-3">
@@ -1186,6 +1212,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <>
                       <div className="flex items-center gap-3 min-w-0">
                         <img
+                          key={`settings-cur-${currentTrack.id}-${getTrackArtwork(currentTrack)}`}
                           src={getTrackArtwork(currentTrack)}
                           alt={currentTrack.title}
                           referrerPolicy="no-referrer"

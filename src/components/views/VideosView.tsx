@@ -415,6 +415,7 @@ export const VideosView: React.FC = () => {
                   <div>
                     <div className="nm-keep-dark relative aspect-video w-full rounded-xl overflow-hidden bg-neutral-900 mb-3">
                       <img
+                        key={`vid-a-${video.id}-${video.thumbnailUrl}`}
                         src={video.thumbnailUrl}
                         alt={video.title}
                         referrerPolicy="no-referrer"
@@ -595,6 +596,7 @@ export const VideosView: React.FC = () => {
                   <div>
                     <div className="nm-keep-dark relative aspect-video w-full rounded-xl overflow-hidden bg-neutral-900 mb-3">
                       <img
+                        key={`vid-b-${video.id}-${thumb}`}
                         src={thumb}
                         alt={video.title}
                         referrerPolicy="no-referrer"

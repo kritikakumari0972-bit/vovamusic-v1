@@ -14,6 +14,7 @@ import { hasNativeVoiceSearch, startNativeVoiceRecognition } from '../../utils/n
 import type { SearchQuickPick } from '../../services/ai/searchIntelligence';
 import {
   normalizeArtworkUrl,
+  isCompilationArtworkUrl,
   getArtistAvatarUrl,
   generateDistinctiveArtworkUrl,
 } from '../../utils/artworkHelper';
@@ -62,14 +63,21 @@ interface SpeechRecognitionInstance {
 
 type VoiceState = 'idle' | 'listening' | 'analyzing';
 
+export interface PreferredTrackBanner {
+  id?: string;
+  title: string;
+  subtitle: string;
+  artworkUrl: string;
+}
+
 interface HeaderProps {
   activeTab: ActiveNavTab;
   searchQuery?: string;
   onSearchQueryChange?: (query: string) => void;
   onOpenSearch: () => void;
   onNavigateHome: () => void;
-  onSearchSubmit?: (query: string) => void;
-  onAiSearch?: (query: string) => void;
+  onSearchSubmit?: (query: string, preferredBanner?: PreferredTrackBanner) => void;
+  onAiSearch?: (query: string, preferredBanner?: PreferredTrackBanner) => void;
   onOpenArtist?: (artistName: string) => void;
   isAiSearching?: boolean;
 }
@@ -111,6 +119,8 @@ export const Header: React.FC<HeaderProps> = ({
   const suppressSuggestionsRef = useRef<boolean>(false);
   const suggestAbortRef = useRef<AbortController | null>(null);
   const suggestTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const quickPicksRef = useRef<SearchQuickPick[]>([]);
+  quickPicksRef.current = quickPicks;
 
   const cancelPendingSuggestions = useCallback(() => {
     if (suggestTimerRef.current) {
@@ -141,8 +151,52 @@ export const Header: React.FC<HeaderProps> = ({
   }, []);
 
   const executeOneClickFinder = useCallback(
-    (rawQuery: string) => {
+    (rawQuery: string, explicitBanner?: PreferredTrackBanner) => {
       const cleaned = rawQuery.trim();
+      let resolvedBanner: PreferredTrackBanner | undefined = explicitBanner;
+      if (!resolvedBanner && cleaned && quickPicksRef.current.length > 0) {
+        const cleanedCore = cleaned
+          .toLowerCase()
+          .replace(/[^a-z0-9\s]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        const matchingPick = quickPicksRef.current.find((pick) => {
+          if (pick.type !== 'track') return false;
+          const art = normalizeArtworkUrl(pick.artworkUrl);
+          if (!art || isCompilationArtworkUrl(art)) return false;
+          const pickCore = pick.title
+            .replace(/[\(\[]\s*from\s+["'‘“][^"'\”\)\]]+["'’”]*\s*[\)\]]/gi, '')
+            .replace(/[\(\[][^)\]]*(?:feat|ft|with|version|remix|edit)[^)\]]*[\)\]]/gi, '')
+            .toLowerCase()
+            .replace(/[^a-z0-9\s]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+          const subCore = (pick.subtitle || '')
+            .toLowerCase()
+            .replace(/[^a-z0-9\s]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+          const combined = subCore ? `${pickCore} ${subCore}` : pickCore;
+          return Boolean(
+            pickCore &&
+              (pickCore === cleanedCore ||
+                combined === cleanedCore ||
+                (cleanedCore.length >= 4 && combined.startsWith(`${cleanedCore} `)) ||
+                (pickCore.length >= 4 && cleanedCore.startsWith(`${pickCore} `)))
+          );
+        });
+        if (matchingPick) {
+          const art = normalizeArtworkUrl(matchingPick.artworkUrl);
+          if (art) {
+            resolvedBanner = {
+              id: matchingPick.id,
+              title: matchingPick.title,
+              subtitle: matchingPick.subtitle || '',
+              artworkUrl: art,
+            };
+          }
+        }
+      }
       suppressSuggestionsRef.current = true;
       cancelPendingSuggestions();
       setSuggestions([]);
@@ -162,9 +216,9 @@ export const Header: React.FC<HeaderProps> = ({
       inputRef.current?.blur();
       if (onSearchQueryChange) onSearchQueryChange(cleaned);
       if (onAiSearch) {
-        onAiSearch(cleaned);
+        onAiSearch(cleaned, resolvedBanner);
       } else if (onSearchSubmit) {
-        onSearchSubmit(cleaned);
+        onSearchSubmit(cleaned, resolvedBanner);
       } else {
         onOpenSearch();
       }
@@ -641,7 +695,17 @@ export const Header: React.FC<HeaderProps> = ({
       onOpenArtist(pick.title);
       return;
     }
-    executeOneClickFinder(pick.query || pick.title);
+    const verifiedArt = pick.type === 'track' ? normalizeArtworkUrl(pick.artworkUrl) : '';
+    const pickBanner: PreferredTrackBanner | undefined =
+      pick.type === 'track' && verifiedArt && !isCompilationArtworkUrl(verifiedArt)
+        ? {
+            id: pick.id,
+            title: pick.title,
+            subtitle: pick.subtitle || '',
+            artworkUrl: verifiedArt,
+          }
+        : undefined;
+    executeOneClickFinder(pick.query || pick.title, pickBanner);
   };
 
   const totalDropdownItems = quickPicks.length + suggestions.length;
@@ -835,6 +899,7 @@ export const Header: React.FC<HeaderProps> = ({
                       }`}
                     >
                       <img
+                        key={`qp-${pick.id}-${idx}-${imgSrc}`}
                         src={imgSrc}
                         alt={pick.title}
                         referrerPolicy="no-referrer"

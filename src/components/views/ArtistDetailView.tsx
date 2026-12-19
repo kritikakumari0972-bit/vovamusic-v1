@@ -120,6 +120,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
       {/* Ambient Blurred Artist Hero */}
       <section className="nm-keep-dark relative isolate overflow-hidden rounded-3xl p-6 sm:p-10 bg-[#10111b] border border-white/10 flex flex-col sm:flex-row items-center sm:items-end gap-6">
         <img
+          key={`art-bg-${artistName}-${avatar}`}
           src={avatar}
           alt=""
           aria-hidden="true"
@@ -133,6 +134,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
 
         <div className="relative z-10 w-36 h-36 sm:w-44 sm:h-44 rounded-full overflow-hidden bg-neutral-900 border-2 border-white/20 shadow-2xl shrink-0">
           <img
+            key={`art-av-${artistName}-${avatar}`}
             src={avatar}
             alt={artistName}
             referrerPolicy="no-referrer"
@@ -204,6 +206,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
               >
                 <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-neutral-900 mb-2.5 shadow-md">
                   <img
+                    key={`art-alb-${alb.id}-${alb.highResArtworkUrl || alb.artworkUrl || alb.title}`}
                     src={normalizeArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl) || generateDistinctiveArtworkUrl(alb.title, alb.artist)}
                     alt={alb.title}
                     referrerPolicy="no-referrer"

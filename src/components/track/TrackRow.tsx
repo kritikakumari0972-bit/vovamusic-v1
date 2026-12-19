@@ -146,6 +146,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
 
           <div className="w-10 h-10 rounded-lg overflow-hidden bg-neutral-900 shrink-0 relative shadow-sm border border-white/5">
             <img
+              key={`${track.id}-${getTrackArtwork(track)}`}
               src={imgError ? generateDistinctiveArtworkUrl(track.title, track.artist) : getTrackArtwork(track)}
               alt={track.title}
               referrerPolicy="no-referrer"

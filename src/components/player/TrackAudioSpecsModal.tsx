@@ -120,8 +120,10 @@ export const TrackAudioSpecsModal: React.FC<TrackAudioSpecsModalProps> = ({
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <img
+              key={`specs-${track.id}-${artwork}`}
               src={artwork}
               alt={track.title}
+              referrerPolicy="no-referrer"
               className="w-16 h-16 rounded-2xl object-cover bg-neutral-900 border border-white/10 shrink-0"
             />
             <div className="min-w-0">

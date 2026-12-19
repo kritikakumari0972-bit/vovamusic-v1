@@ -74,6 +74,42 @@ export const CANONICAL_ORIGINAL_ARTISTS: Record<string, string[]> = {
   'pehle bhi main': ['vishal mishra', 'raj shekhar'],
   'tere naam': ['udit narayan', 'alka yagnik', 'himesh reshammiya'],
   'kyon ki itna pyar': ['udit narayan', 'alka yagnik', 'himesh reshammiya'],
+  'hanuman chalisa': ['hariharan', 'gulshan kumar', 'lalit sen'],
+  'shree hanuman chalisa': ['hariharan', 'gulshan kumar', 'lalit sen'],
+  'shri hanuman chalisa': ['hariharan', 'gulshan kumar', 'lalit sen'],
+  'blue bird': ['ikimonogakari'],
+  'gurenge': ['lisa'],
+  'unravel': ['tk from ling tosite sigure', 'ling tosite sigure'],
+  'see you again': ['wiz khalifa', 'charlie puth', 'tyler the creator'],
+  'tu hai kahan': ['aur'],
+  'heeriye': ['jasleen royal', 'arijit singh'],
+  'lose yourself': ['eminem', '8 mile'],
+  'mockingbird': ['eminem'],
+  'night changes': ['one direction', 'four'],
+  'the nights': ['avicii'],
+  'saiyaara': ['mohit chauhan', 'sohail sen', 'ek tha tiger', 'faheem abdullah', 'tanishk bagchi', 'tarannum mallik'],
+  'die with a smile': ['lady gaga', 'bruno mars'],
+  'espresso': ['sabrina carpenter'],
+  'apt': ['rose', 'bruno mars'],
+  'faded': ['alan walker'],
+  'tum se': ['varun jain', 'raghav chaitanya', 'sachin jigar', 'sachin-jigar'],
+  'love dose': ['yo yo honey singh', 'honey singh', 'desi kalakaar'],
+  'kalaastar': ['yo yo honey singh', 'honey singh'],
+  'woh lamhe': ['atif aslam', 'mithoon', 'roopkumar rathod', 'roop kumar rathod', 'zeher'],
+  'woh lamhe woh baatein': ['atif aslam', 'mithoon', 'roopkumar rathod', 'roop kumar rathod', 'zeher'],
+  'kahani suno': ['kaifi khalil'],
+  'kahani suno 2 0': ['kaifi khalil'],
+  'pehli nazar mein': ['atif aslam', 'pritam', 'race'],
+  'tu jaane na': ['atif aslam', 'pritam', 'ajab prem ki ghazab kahani'],
+  'apna bana le': ['arijit singh', 'sachin jigar', 'sachin-jigar', 'bhediya'],
+  'raataan lambiyan': ['jubin nautiyal', 'asees kaur', 'tanishk bagchi', 'shershaah'],
+  'chaleya': ['arijit singh', 'shilpa rao', 'anirudh'],
+  'sapphire': ['ed sheeran', 'arijit singh'],
+  'ajeeb dastan hai yeh': ['lata mangeshkar', 'shankar jaikishan', 'dil apna aur preet parai'],
+  'shayad': ['arijit singh', 'pritam'],
+  'gerua': ['arijit singh', 'antara mitra', 'pritam'],
+  'phir bhi tumko chaahunga': ['arijit singh', 'shashaa tirupati', 'mithoon'],
+  'phir bhi tumko chahunga': ['arijit singh', 'shashaa tirupati', 'mithoon'],
 
   // Iconic 1990s Bollywood
   'tip tip barsa paani': ['udit narayan', 'alka yagnik', 'viju shah', 'mohra'],
@@ -307,7 +343,21 @@ export const CANONICAL_CLASSIC_TITLE_ALIASES: Record<string, string> = {
   'chura liya hai tumne': 'chura liya hai tumne jo dil ko',
   'chura liya': 'chura liya hai tumne jo dil ko',
   'mere sapnon ki rani': 'mere sapno ki rani',
+  'mere sapnon ki rani kab aayege': 'mere sapno ki rani',
+  'mere sapno ki rani kab aayegi': 'mere sapno ki rani',
   'mere sapno ki rani kab aayegi tu': 'mere sapno ki rani',
+  'ajeeb dastaan hai yeh': 'ajeeb dastan hai yeh',
+  'ajeeb dastan hai ye': 'ajeeb dastan hai yeh',
+  'ajeeb dastaan hai ye': 'ajeeb dastan hai yeh',
+  'ajib dastan hai yeh': 'ajeeb dastan hai yeh',
+  'ajib dastaan hai yeh': 'ajeeb dastan hai yeh',
+  'pahli nazar mein': 'pehli nazar mein',
+  'phir bhi tumko chahunga': 'phir bhi tumko chaahunga',
+  'shree hanuman chalisa': 'hanuman chalisa',
+  'shri hanuman chalisa': 'hanuman chalisa',
+  'tu hai kahaan': 'tu hai kahan',
+  'woh lamhe woh baatein': 'woh lamhe',
+  'kahani suno 2 0': 'kahani suno',
   'gulabi aankhe': 'gulabi aankhen',
   'gulabi aankhen jo teri dekhi': 'gulabi aankhen',
   'lag jaa gale': 'lag ja gale',
@@ -404,6 +454,7 @@ export const ERA_CLASSIC_ARTISTS_RE =
 export const CANONICAL_CLASSIC_ORIGINALS: Record<string, string[]> = {
   'o mere dil ke chain': ['kishore kumar', 'r d burman', 'mere jeevan saathi'],
   'mere sapno ki rani': ['kishore kumar', 's d burman', 'aradhana'],
+  'ajeeb dastan hai yeh': ['lata mangeshkar', 'shankar jaikishan', 'dil apna aur preet parai'],
   'chura liya hai tumne jo dil ko': ['asha bhosle', 'mohammed rafi', 'r d burman', 'yaadon ki baaraat'],
   'gulabi aankhen': ['mohammed rafi', 'r d burman', 'the train'],
   'lag ja gale': ['lata mangeshkar', 'madan mohan', 'woh kaun thi'],
@@ -515,43 +566,130 @@ export const CANONICAL_ORIGINAL_SEARCH_HINTS: Record<string, string> = {
   'california love': '2pac dr dre california love',
   'careless whisper': 'george michael careless whisper',
   'never gonna give you up': 'rick astley never gonna give you up',
+  'hanuman chalisa': 'shree hanuman chalisa hariharan gulshan kumar',
+  'tu hai kahan': 'tu hai kahan aur',
+  'heeriye': 'heeriye jasleen royal arijit singh',
+  'pehli nazar mein': 'pehli nazar mein atif aslam pritam race',
+  'tu jaane na': 'tu jaane na atif aslam pritam',
+  'gurenge': 'gurenge lisa',
+  'blue bird': 'blue bird ikimonogakari',
+  'unravel': 'unravel tk from ling tosite sigure',
+  'see you again': 'see you again wiz khalifa charlie puth',
+  'lose yourself': 'lose yourself eminem 8 mile',
+  'mockingbird': 'mockingbird eminem',
+  'night changes': 'night changes one direction',
+  'the nights': 'the nights avicii',
+  'saiyaara': 'saiyaara mohit chauhan ek tha tiger',
+  'love dose': 'love dose yo yo honey singh desi kalakaar',
+  'tum se': 'tum se sachin jigar varun jain',
+  'woh lamhe': 'woh lamhe woh baatein atif aslam zeher',
+  'kahani suno': 'kahani suno 2.0 kaifi khalil',
+  'ajeeb dastan hai yeh': 'ajeeb dastan hai yeh lata mangeshkar',
+  'pal pal dil ke paas': 'pal pal dil ke paas kishore kumar blackmail',
+  'die with a smile': 'die with a smile lady gaga bruno mars',
+  'espresso': 'espresso sabrina carpenter',
+  'apt': 'apt rose bruno mars',
+  'faded': 'faded alan walker',
+  'apna bana le': 'apna bana le arijit singh bhediya',
+  'raataan lambiyan': 'raataan lambiyan jubin nautiyal shershaah',
+  'chaleya': 'chaleya arijit singh jawan',
+  'sapphire': 'sapphire ed sheeran',
+  'kalaastar': 'kalaastar yo yo honey singh',
 };
+
+function normalizeArtistAlbumHay(artist: string, album = ''): string {
+  return `${artist || ''} ${album || ''}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function resolveCanonicalClassicTitleKey(title: string): string {
+  const rawKey = canonicalClassicTitleKey(title);
+  if (!rawKey) return '';
+  return CANONICAL_CLASSIC_TITLE_ALIASES[rawKey] || rawKey;
+}
+
+export function isCanonicalClassicTitle(title: string): boolean {
+  const key = canonicalClassicTitleKey(title);
+  const resolved = CANONICAL_CLASSIC_TITLE_ALIASES[key] || key;
+  if (!key) return false;
+  if (CANONICAL_CLASSIC_ORIGINALS[key] || CANONICAL_CLASSIC_ORIGINALS[resolved]) return true;
+  return Object.keys(CANONICAL_CLASSIC_ORIGINALS).some(
+    (songKey) => songKey.length >= 10 && songKey.includes(' ') && (key.startsWith(`${songKey} `) || resolved.startsWith(`${songKey} `))
+  );
+}
+
+function findBestCanonicalKey(
+  table: Record<string, string[]>,
+  rawKey: string,
+  resolvedKey: string
+): string | null {
+  if (table[rawKey]) return rawKey;
+  if (table[resolvedKey]) return resolvedKey;
+  // Only allow safe prefix matching for longer multi-word keys so short titles like "tum se" never hijack "tum se hi"
+  let bestKey: string | null = null;
+  for (const songKey of Object.keys(table)) {
+    if (songKey.length < 10 || !songKey.includes(' ')) continue;
+    if (rawKey.startsWith(`${songKey} `) || resolvedKey.startsWith(`${songKey} `)) {
+      if (!bestKey || songKey.length > bestKey.length) {
+        bestKey = songKey;
+      }
+    }
+  }
+  return bestKey;
+}
+
+function stripFromTagFromAlbum(album = ''): string {
+  const raw = String(album || '').trim();
+  if (/\b(?:vol(?:ume)?\.?\s*\d+|suhane\s+pal|music\s+world|an\s+era\s+in\s+an\s+evening|greatest\s+hits|best\s+of|romantic\s+vol)\b/i.test(raw)) {
+    return '';
+  }
+  return raw
+    .replace(/[\(\[]\s*from\s+[^)\]]+[\)\]]/gi, ' ')
+    .replace(/\bfrom\s+["'‘“][^"'\”]+["'’”]/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function hasWholePhraseMatch(haystack: string, phrase: string): boolean {
+  if (!haystack || !phrase) return false;
+  const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:^|\\s)${escaped}(?:\\s|$)`).test(haystack);
+}
 
 export function matchesCanonicalOriginalArtist(title: string, artist: string, album = ''): boolean {
   const key = canonicalClassicTitleKey(title);
   if (!key) return false;
-  const normA = `${artist || ''} ${album || ''}`
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  const isRemakeRelease = REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE.test(normA);
-  for (const [songKey, origArtists] of Object.entries(CANONICAL_ORIGINAL_ARTISTS)) {
-    if (key === songKey || key.startsWith(`${songKey} `)) {
-      if (isRemakeRelease && CANONICAL_CLASSIC_ORIGINALS[songKey]) {
-        return false;
-      }
-      return origArtists.some((oa) => normA.includes(oa));
-    }
+  const resolvedKey = CANONICAL_CLASSIC_TITLE_ALIASES[key] || key;
+  const rawHay = normalizeArtistAlbumHay(artist, album);
+  const normA = normalizeArtistAlbumHay(artist, stripFromTagFromAlbum(album));
+  if (!normA) return false;
+  const isRemakeRelease = REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE.test(rawHay);
+  const matchedKey = findBestCanonicalKey(CANONICAL_ORIGINAL_ARTISTS, key, resolvedKey);
+  if (!matchedKey) return false;
+  if (isRemakeRelease && (CANONICAL_CLASSIC_ORIGINALS[matchedKey] || CANONICAL_CLASSIC_ORIGINALS[resolvedKey])) {
+    return false;
   }
-  return false;
+  const origArtists = CANONICAL_ORIGINAL_ARTISTS[matchedKey] || [];
+  return origArtists.some((oa) => hasWholePhraseMatch(normA, normalizeArtistAlbumHay(oa)));
 }
 
 export function matchesCanonicalClassicOriginal(title: string, artist: string, album = ''): boolean {
   const key = canonicalClassicTitleKey(title);
   if (!key) return false;
-  const hay = `${artist || ''} ${album || ''}`
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE.test(hay)) return false;
-  for (const [songKey, origMarkers] of Object.entries(CANONICAL_CLASSIC_ORIGINALS)) {
-    if (key === songKey || key.startsWith(`${songKey} `)) {
-      return origMarkers.some((m) => hay.includes(m));
-    }
-  }
-  return false;
+  const resolvedKey = CANONICAL_CLASSIC_TITLE_ALIASES[key] || key;
+  const rawHay = normalizeArtistAlbumHay(artist, album);
+  const hay = normalizeArtistAlbumHay(artist, stripFromTagFromAlbum(album));
+  if (!hay) return false;
+  if (REMAKE_ARTIST_OR_ALBUM_EXCLUSION_RE.test(rawHay)) return false;
+  const matchedKey = findBestCanonicalKey(CANONICAL_CLASSIC_ORIGINALS, key, resolvedKey);
+  if (!matchedKey) return false;
+  const origMarkers = CANONICAL_CLASSIC_ORIGINALS[matchedKey] || [];
+  return origMarkers.some((m) => hasWholePhraseMatch(hay, normalizeArtistAlbumHay(m)));
 }
 
 export function isEraAuthenticArtist(artist: string): boolean {

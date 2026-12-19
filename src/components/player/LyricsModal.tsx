@@ -22,6 +22,8 @@ import { LyricsService } from '../../services/api/lyricsService';
 import { dbService } from '../../services/storage/indexedDbService';
 import { audioEqualizerEngine } from '../../services/player/audioEqualizerEngine';
 import { useTrackBannerPalette } from '../../hooks/useTrackBannerPalette';
+import { usePlayerCustomization } from '../../hooks/usePlayerCustomization';
+import { getLyricAnimationById } from '../../services/player/lyricAnimations';
 import { ArtworkNeonPalette } from '../../utils/artworkPalette';
 import { LyricsData } from '../../types/music';
 import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
@@ -276,6 +278,7 @@ export const LyricsModal: React.FC = () => {
     seekTo,
   } = usePlayer();
   const { currentTime, duration } = usePlayerTime();
+  const { customization } = usePlayerCustomization();
 
   const [lyricsData, setLyricsData] = useState<LyricsData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -934,9 +937,36 @@ export const LyricsModal: React.FC = () => {
   const offsetHint =
     offsetMs === 0 ? 'On beat' : `${Math.abs(offsetMs / 1000).toFixed(1)}s ${offsetMs > 0 ? 'earlier' : 'later'}`;
 
-  const renderWordSweepLine = (text: string, useSweep: boolean) => {
-    if (!useSweep || prefersReducedMotion || activeWordSpans.length === 0) {
+  const effectiveReducedMotion = prefersReducedMotion || customization.reduceAnimations;
+  const activeLyricAnim = useMemo(
+    () => getLyricAnimationById(customization.lyricAnimation),
+    [customization.lyricAnimation]
+  );
+
+  const renderWordSweepLine = (text: string, useSweep: boolean, animScopeKey = 'w') => {
+    if (!useSweep || effectiveReducedMotion || activeWordSpans.length === 0) {
       return text;
+    }
+    if (activeLyricAnim.wordMode) {
+      const staggerMs = 'staggerMs' in activeLyricAnim ? activeLyricAnim.staggerMs : 42;
+      return activeWordSpans.map((span, wIdx) => (
+        <React.Fragment key={`${animScopeKey}-${wIdx}-${span.text}`}>
+          <span
+            className={`lyric-word-wrap ${activeLyricAnim.activeClass}`}
+            style={{ '--ly-wi': wIdx, '--ly-stagger': `${staggerMs}ms` } as React.CSSProperties}
+          >
+            <span
+              ref={(el) => {
+                wordSpanRefs.current[wIdx] = el;
+              }}
+              className="lyrics-word-sweep"
+            >
+              {span.text}
+            </span>
+          </span>
+          {wIdx < activeWordSpans.length - 1 ? ' ' : ''}
+        </React.Fragment>
+      ));
     }
     return activeWordSpans.map((span, wIdx) => (
       <React.Fragment key={`${wIdx}-${span.text}`}>
@@ -964,7 +994,7 @@ export const LyricsModal: React.FC = () => {
       {/* Living Full-Bleed Album-Art Fluid Backdrop */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
         <img
-          key={`ly-bg-a-${currentTrack.id}`}
+          key={`ly-bg-a-${currentTrack.id}-${activeArtwork}`}
           src={activeArtwork}
           alt=""
           decoding="async"
@@ -973,7 +1003,7 @@ export const LyricsModal: React.FC = () => {
           className="absolute inset-0 w-full h-full object-cover blur-3xl scale-125 saturate-150 opacity-50 player-aura-a transform-gpu will-change-transform"
         />
         <img
-          key={`ly-bg-b-${currentTrack.id}`}
+          key={`ly-bg-b-${currentTrack.id}-${activeArtwork}`}
           src={activeArtwork}
           alt=""
           decoding="async"
@@ -1014,6 +1044,7 @@ export const LyricsModal: React.FC = () => {
           {/* Compact track identity on mobile (and on desktop during Focus cinema mode) */}
           <div className={`flex items-center gap-2.5 min-w-0 flex-1 ${isFocusMode ? '' : 'lg:hidden'}`}>
             <img
+              key={`ly-mini-${currentTrack.id}-${activeArtwork}`}
               src={activeArtwork}
               alt={currentTrack.title}
               referrerPolicy="no-referrer"
@@ -1368,7 +1399,7 @@ export const LyricsModal: React.FC = () => {
             <div className="h-7 sm:h-9" aria-hidden="true" />
           )}
 
-          <div className="w-full min-h-[120px] sm:min-h-[170px] flex items-center justify-center">
+          <div className="lyric-stage-3d w-full min-h-[120px] sm:min-h-[170px] flex items-center justify-center">
             {activeState.isInstrumentalBreak || focusLines.curIdx < 0 ? (
               <InstrumentalDots
                 active
@@ -1378,11 +1409,19 @@ export const LyricsModal: React.FC = () => {
               />
             ) : (
               <p
-                key={`focus-${focusLines.curIdx}-${currentTrack.id}`}
+                key={`focus-${focusLines.curIdx}-${currentTrack.id}-${activeLyricAnim.id}`}
                 dir="auto"
-                className={`lyrics-focus-enter max-w-4xl text-white text-balance drop-shadow-[0_4px_24px_rgba(0,0,0,0.45)] ${fontClass} ${getFocusLineSizeClass(prefs.textSize)}`}
+                className={`${
+                  !effectiveReducedMotion && !activeLyricAnim.wordMode
+                    ? `lyric-anim-base ${activeLyricAnim.activeClass}`
+                    : ''
+                } max-w-4xl text-white text-balance drop-shadow-[0_4px_24px_rgba(0,0,0,0.45)] ${fontClass} ${getFocusLineSizeClass(prefs.textSize)}`}
               >
-                {renderWordSweepLine(lyricsData.lines[focusLines.curIdx].text, true)}
+                {renderWordSweepLine(
+                  lyricsData.lines[focusLines.curIdx].text,
+                  true,
+                  `f-${focusLines.curIdx}-${activeLyricAnim.id}`
+                )}
               </p>
             )}
           </div>
@@ -1426,7 +1465,7 @@ export const LyricsModal: React.FC = () => {
               }}
             >
               <img
-                key={`ly-art-${currentTrack.id}`}
+                key={`ly-art-${currentTrack.id}-${activeArtwork}`}
                 src={activeArtwork}
                 alt={currentTrack.title}
                 referrerPolicy="no-referrer"
@@ -1681,10 +1720,21 @@ export const LyricsModal: React.FC = () => {
                             isActivelySinging && !selectMode ? 'drop-shadow-[0_2px_18px_rgba(0,0,0,0.45)]' : ''
                           }`}
                         >
-                          <span dir="auto" className="min-w-0 flex-1 break-words">
-                            {isActivelySinging && !selectMode
-                              ? renderWordSweepLine(line.text, true)
-                              : line.text}
+                          <span dir="auto" className="lyric-stage-3d min-w-0 flex-1 break-words py-0.5">
+                            {isActivelySinging && !selectMode ? (
+                              <span
+                                key={`la-${idx}-${currentTrack.id}-${activeLyricAnim.id}`}
+                                className={`inline-block w-full ${
+                                  !effectiveReducedMotion && !activeLyricAnim.wordMode
+                                    ? `lyric-anim-base ${activeLyricAnim.activeClass}`
+                                    : ''
+                                }`}
+                              >
+                                {renderWordSweepLine(line.text, true, `fl-${idx}-${activeLyricAnim.id}`)}
+                              </span>
+                            ) : (
+                              line.text
+                            )}
                           </span>
 
                           {selectMode ? (

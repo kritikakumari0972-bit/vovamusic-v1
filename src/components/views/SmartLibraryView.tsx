@@ -694,8 +694,10 @@ export const SmartLibraryView: React.FC<SmartLibraryViewProps> = ({ tabRequest }
                   >
                     <div className="flex items-center gap-3.5 min-w-0 flex-1">
                       <img
+                        key={`sl-trk-${track.id}-${getTrackArtwork(track)}`}
                         src={getTrackArtwork(track)}
                         alt={track.title}
+                        referrerPolicy="no-referrer"
                         onError={(e) => {
                           (e.target as HTMLImageElement).src = fb;
                         }}
@@ -891,8 +893,10 @@ export const SmartLibraryView: React.FC<SmartLibraryViewProps> = ({ tabRequest }
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <img
+                        key={`sl-t-${t.id}-${getTrackArtwork(t)}`}
                         src={getTrackArtwork(t)}
                         alt={t.title}
+                        referrerPolicy="no-referrer"
                         onError={(e) => {
                           (e.target as HTMLImageElement).src = fb;
                         }}
@@ -1371,8 +1375,10 @@ export const SmartLibraryView: React.FC<SmartLibraryViewProps> = ({ tabRequest }
 
                     <div className="flex items-center gap-3.5">
                       <img
+                        key={`sl-rec-${recognitionResult.track.id}-${getTrackArtwork(recognitionResult.track)}`}
                         src={getTrackArtwork(recognitionResult.track)}
                         alt={recognitionResult.track.title}
+                        referrerPolicy="no-referrer"
                         className="w-14 h-14 rounded-xl object-cover bg-neutral-900 shrink-0"
                       />
                       <div className="min-w-0 flex-1">
@@ -1420,8 +1426,10 @@ export const SmartLibraryView: React.FC<SmartLibraryViewProps> = ({ tabRequest }
                             >
                               <div className="flex items-center gap-2.5 min-w-0">
                                 <img
+                                  key={`sl-rel-${rel.id}-${getTrackArtwork(rel)}`}
                                   src={getTrackArtwork(rel)}
                                   alt={rel.title}
+                                  referrerPolicy="no-referrer"
                                   className="w-9 h-9 rounded-lg object-cover bg-neutral-900 shrink-0"
                                 />
                                 <div className="min-w-0">

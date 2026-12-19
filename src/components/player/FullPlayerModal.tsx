@@ -867,8 +867,11 @@ export const FullPlayerModal: React.FC = () => {
               <div className="flex items-center justify-between gap-2 px-1">
                 <div className="flex items-center gap-2 min-w-0">
                   <img
+                    key={`fp-vis-${currentTrack.id}-${activeArtwork}`}
                     src={activeArtwork}
                     alt={currentTrack.title}
+                    referrerPolicy="no-referrer"
+                    onError={() => setImgError(true)}
                     className="w-10 h-10 rounded-xl object-cover border border-white/15 shrink-0"
                   />
                   <div className="min-w-0">
@@ -976,6 +979,7 @@ export const FullPlayerModal: React.FC = () => {
                   }}
                 >
                   <img
+                    key={`fp-out-${outgoingTrackVisual.artwork}`}
                     src={outgoingTrackVisual.artwork}
                     alt=""
                     referrerPolicy="no-referrer"
@@ -1019,6 +1023,7 @@ export const FullPlayerModal: React.FC = () => {
                 } overflow-hidden bg-neutral-900 transition-[box-shadow,transform] duration-300`}
               >
                 <img
+                  key={`fp-main-${currentTrack.id}-${activeArtwork}`}
                   src={activeArtwork}
                   alt={currentTrack.title}
                   referrerPolicy="no-referrer"
@@ -1660,6 +1665,7 @@ export const FullPlayerModal: React.FC = () => {
                   >
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <img
+                        key={`fp-q-${t.id}-${getTrackArtwork(t)}`}
                         src={getTrackArtwork(t)}
                         alt={t.title}
                         referrerPolicy="no-referrer"
@@ -1745,6 +1751,7 @@ export const FullPlayerModal: React.FC = () => {
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <img
+                          key={`fp-auto-${t.id}-${getTrackArtwork(t)}`}
                           src={getTrackArtwork(t)}
                           alt={t.title}
                           referrerPolicy="no-referrer"

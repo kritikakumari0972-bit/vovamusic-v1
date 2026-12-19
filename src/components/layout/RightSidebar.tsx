@@ -301,6 +301,7 @@ export const RightSidebar: React.FC = () => {
         >
           {nowPlayingCover ? (
             <img
+              key={`rs-np-${currentTrack?.id || 'none'}-${nowPlayingCover}`}
               src={nowPlayingCover}
               alt={currentTrack?.title || 'Now Playing'}
               referrerPolicy="no-referrer"
@@ -534,6 +535,7 @@ export const RightSidebar: React.FC = () => {
 
                     <div className="relative w-10 h-10 shrink-0">
                       <img
+                        key={`rs-chart-${activeTab}-${track.id}-${artworkSrc}`}
                         src={artworkSrc}
                         alt={primaryLabel}
                         referrerPolicy="no-referrer"
