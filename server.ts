@@ -14093,7 +14093,7 @@ async function fetchSaavnMasterById(saavnId: string, reqTitle = '', reqArtist = 
   return null;
 }
 
-function scoreSaavnCandidate(item: any, rawTitle: string, rawArtist: string): number {
+function scoreSaavnCandidate(item: any, rawTitle: string, rawArtist: string, expectedDurationSec = 0): number {
   if (!item?.title || !item?.more_info?.encrypted_media_url) return -1;
   const dur = parseInt(item.more_info?.duration || '0', 10);
   if (!dur || dur < 75) return -1; // Reject short previews/teasers
@@ -14140,7 +14140,7 @@ function scoreSaavnCandidate(item: any, rawTitle: string, rawArtist: string): nu
   }
   if (isJunkMusicText(candTitleLower, rawTitle)) return -1;
 
-  // Whole-word Title matching
+  // Whole-word Title matching with deduplicated tokens + extra-word guard (stops "Jeena Jeena" -> "Ek Pal Ka Jeena")
   const reqNormTitle = normalizeForComparison(cleanTitleForMatch(rawTitle));
   const candNormTitle = normalizeForComparison(cleanTitleForMatch(candTitleRaw));
   const reqLookup = cleanTitleForLookup(rawTitle);
@@ -14148,24 +14148,47 @@ function scoreSaavnCandidate(item: any, rawTitle: string, rawArtist: string): nu
   if (!reqNormTitle || !candNormTitle) return -1;
 
   let score = 0;
-  const reqTokens = reqNormTitle.split(' ').filter((w) => w.length >= 2);
+  const reqTokensAll = reqNormTitle.split(' ').filter((w) => w.length >= 2);
+  const reqTokens = Array.from(new Set(reqTokensAll));
+  const candTokensAll = candNormTitle.split(' ').filter((w) => w.length >= 2);
+  const candUniqueSet = new Set(candTokensAll);
+  const extraCandWords = Array.from(candUniqueSet).filter((w) => !reqTokens.includes(w));
+
   if (candNormTitle === reqNormTitle || (reqLookup && candLookup === reqLookup)) {
     score += 220;
   } else if (reqTokens.length === 1) {
-    if (candNormTitle.startsWith(`${reqNormTitle} `) && candNormTitle.split(' ').length <= 3) {
+    // Handles single-word and repeated-word titles like "Bones" or "Jeena Jeena" strictly
+    const startsExact = candNormTitle.startsWith(`${reqNormTitle} `) && extraCandWords.length <= 1;
+    if (startsExact && candTokensAll.length <= reqTokensAll.length + 1) {
       score += 120;
     } else {
       return -1;
     }
   } else if (reqTokens.length > 0 && reqTokens.every((w) => hasWholeWord(candNormTitle, w))) {
-    score += 135;
+    if (extraCandWords.length > 2) {
+      return -1;
+    }
+    score += extraCandWords.length === 0 ? 150 : 120;
   } else if (
     reqTokens.length >= 3 &&
-    reqTokens.filter((w) => hasWholeWord(candNormTitle, w)).length / reqTokens.length >= 0.75
+    reqTokens.filter((w) => hasWholeWord(candNormTitle, w)).length / reqTokens.length >= 0.75 &&
+    extraCandWords.length <= 2
   ) {
     score += 95;
   } else {
     return -1; // Title mismatch
+  }
+
+  // Duration sanity guard when caller supplies expected track duration (rejects wrong versions / medleys / different songs)
+  if (expectedDurationSec >= 60 && dur > 0) {
+    const diff = Math.abs(dur - expectedDurationSec);
+    const ratio = dur / expectedDurationSec;
+    if (diff > 55 && (ratio < 0.72 || ratio > 1.32)) {
+      return -1;
+    }
+    if (diff <= 8) score += 85;
+    else if (diff <= 20) score += 35;
+    else if (diff > 35) score -= 75;
   }
 
   // Whole-word Artist matching (handles multi-artist credits & minor devotional spelling differences)
@@ -14231,7 +14254,12 @@ function scoreSaavnCandidate(item: any, rawTitle: string, rawArtist: string): nu
   return score;
 }
 
-async function findBestSaavnMasterUrl(rawTitle: string, rawArtist: string, saavnId = ''): Promise<string | null> {
+async function findBestSaavnMasterUrl(
+  rawTitle: string,
+  rawArtist: string,
+  saavnId = '',
+  expectedDurationSec = 0
+): Promise<string | null> {
   if (saavnId) {
     const exactById = await fetchSaavnMasterById(saavnId, rawTitle, rawArtist);
     if (exactById) return exactById;
@@ -14242,9 +14270,7 @@ async function findBestSaavnMasterUrl(rawTitle: string, rawArtist: string, saavn
   if (!cleanT) return null;
 
   const querySet = new Set<string>();
-  if (cleanA) querySet.add(`${cleanT} ${cleanA}`);
-
-  // Add secondary/featured artist variants for multi-artist credits (e.g. "Vishal & Shekhar & Atif Aslam" -> "Dil Diyan Gallan Atif Aslam")
+  // Split multi-artist credits early so JioSaavn receives crisp artist queries instead of jammed multi-credit strings
   const splitArtists = decodeHtmlEntities(rawArtist || '')
     .split(/[,;&]+|\b(?:feat|ft|featuring|with|x)\b\.?/i)
     .map((s) => s.trim())
@@ -14252,6 +14278,7 @@ async function findBestSaavnMasterUrl(rawTitle: string, rawArtist: string, saavn
   for (const part of splitArtists.slice(0, 3)) {
     querySet.add(`${cleanT} ${part}`);
   }
+  if (cleanA) querySet.add(`${cleanT} ${cleanA}`);
   querySet.add(cleanT);
 
   const queries = Array.from(querySet);
@@ -14262,14 +14289,14 @@ async function findBestSaavnMasterUrl(rawTitle: string, rawArtist: string, saavn
     let bestItem: any = null;
     let bestScore = -1;
     for (const item of results) {
-      const sc = scoreSaavnCandidate(item, rawTitle, rawArtist);
+      const sc = scoreSaavnCandidate(item, rawTitle, rawArtist, expectedDurationSec);
       if (sc > bestScore) {
         bestScore = sc;
         bestItem = item;
       }
     }
 
-    const minScore = cleanA ? 210 : 140;
+    const minScore = cleanA ? 230 : 150;
     if (bestItem && bestScore >= minScore) {
       const dec = await resolveWorkingSaavnUrl(bestItem.more_info.encrypted_media_url);
       if (dec && dec.startsWith('http')) {
@@ -14904,8 +14931,13 @@ async function proxyProgressiveAudio(
       streamedBytes += value.byteLength;
       if (!res.write(Buffer.from(value))) {
         await new Promise<void>((resolve) => {
-          res.once('drain', resolve);
-          res.once('close', resolve);
+          const onDone = () => {
+            res.off('drain', onDone);
+            res.off('close', onDone);
+            resolve();
+          };
+          res.once('drain', onDone);
+          res.once('close', onDone);
         });
       }
     }
@@ -14947,13 +14979,11 @@ function transcodeAndStream(sourceUrl: string, cacheFile: string, req: Request, 
       '-y',
       '-thread_queue_size', '1024',
       '-fflags', '+discardcorrupt+genpts',
-      '-reconnect', '1',
-      '-reconnect_streamed', '1',
-      '-reconnect_delay_max', '2',
+      ...(isHls ? [] : ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '2']),
       '-i', sourceUrl,
       '-vn',
       '-c:a', 'libmp3lame',
-      '-b:a', '256k',
+      '-b:a', '320k',
       '-ar', '44100',
       '-id3v2_version', '3',
       '-f', 'mp3',
@@ -15176,6 +15206,10 @@ app.get('/api/stream/audio', async (req: Request, res: Response) => {
     const artist = decodeHtmlEntities(req.query.artist as string || '');
     const saavnId = (req.query.saavnId as string || '').trim();
     const youtubeId = (req.query.youtubeId as string || '').trim();
+    const rawDuration = parseFloat(String(req.query.duration || '0'));
+    const expectedDurationSec = Number.isFinite(rawDuration) && rawDuration >= 45 && rawDuration <= 3600
+      ? Math.round(rawDuration)
+      : 0;
 
     if (!title && !artist && !saavnId && !youtubeId) {
       res.status(400).send('Missing title or artist');
@@ -15183,10 +15217,10 @@ app.get('/api/stream/audio', async (req: Request, res: Response) => {
     }
 
     const cleanKey = buildAudioStreamCacheKey(title, artist, saavnId || youtubeId);
-    const cacheFile = `/tmp/audio_cache/v10_${cleanKey}.mp3`;
+    const cacheFile = `/tmp/audio_cache/v11_${cleanKey}.mp3`;
     const explicitStreamUrl = (req.query.streamUrl as string || '').trim();
 
-    // 1. Serve immediately from v8 hash-isolated cache ONLY if > 900KB (full-length track)
+    // 1. Serve immediately from v11 hash-isolated cache ONLY if > 900KB (full-length track)
     if (fs.existsSync(cacheFile)) {
       const sz = fs.statSync(cacheFile).size;
       if (sz > 900000) {
@@ -15213,10 +15247,10 @@ app.get('/api/stream/audio', async (req: Request, res: Response) => {
       }
     }
 
-    // 3. Query JioSaavn (exact track ID first, then verified title + artist match with _320 -> _160 -> _96 fallback)
+    // 3. Query JioSaavn (exact track ID first, then verified title + artist + duration match with _320 -> _160 fallback)
     if (saavnId || (cleanT && !isExplicitCrossoverOrEditQuery(title))) {
       try {
-        const saavnMaster = await findBestSaavnMasterUrl(title, artist, saavnId);
+        const saavnMaster = await findBestSaavnMasterUrl(title, artist, saavnId, expectedDurationSec);
         if (saavnMaster && (await deliverAudioStream(saavnMaster, cacheFile, req, res))) {
           resolvedAudioUrlCache.set(cleanKey, { url: saavnMaster, ts: Date.now() });
           return;
@@ -15443,7 +15477,7 @@ async function ensureCachedMasterAudio(
   const title = sanitizeFilename(decodedTitle);
   const artist = sanitizeFilename(decodedArtist);
   const cleanKey = buildAudioStreamCacheKey(decodedTitle, decodedArtist, saavnId);
-  const cachedAudio = `/tmp/audio_cache/v10_${cleanKey}.mp3`;
+  const cachedAudio = `/tmp/audio_cache/v11_${cleanKey}.mp3`;
 
   if (fs.existsSync(cachedAudio) && fs.statSync(cachedAudio).size > 250000) {
     return { filePath: cachedAudio };

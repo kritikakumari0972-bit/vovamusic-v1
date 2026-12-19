@@ -76,9 +76,9 @@ function applyBannerContinuityAndGuard(
     const bannerVariant = extractTrackVariantTag(preferredBanner.title);
     const bannerMovie = extractFromMovieHint(preferredBanner.title);
     const bannerId = String(preferredBanner.id || '');
-    for (const t of out) {
+    const isIdMatch = (t: Track) => {
       const cleanTid = String(t.id || '');
-      const idMatch = Boolean(
+      return Boolean(
         bannerId &&
           (bannerId === cleanTid ||
             bannerId === `sv-${cleanTid.replace(/^saavn-/, '')}` ||
@@ -89,21 +89,33 @@ function applyBannerContinuityAndGuard(
                 (s.provider === 'deezer' && bannerId === `dz-${s.providerTrackId}`)
             ))
       );
-      const tCore = MatchingEngine.extractCoreTitle(t.title);
-      const coreMatch = Boolean(bannerCore && tCore && tCore === bannerCore);
-      if (!idMatch && !coreMatch) continue;
-      if (extractTrackVariantTag(t.title) !== bannerVariant) continue;
-      const tMovie = extractFromMovieHint(t.title);
-      if (bannerMovie && tMovie && !bannerMovie.includes(tMovie) && !tMovie.includes(bannerMovie)) {
-        continue;
-      }
-      if (!idMatch) {
-        const personCheck = artistsShareVerifiedPerson(t.artist || '', preferredBanner.subtitle || '');
-        if (personCheck.isFirstNameSoundalikeMismatch || !personCheck.matched) continue;
-      }
+    };
+
+    let matched = false;
+    for (const t of out) {
+      if (!isIdMatch(t)) continue;
       t.artworkUrl = bannerArt;
       t.highResArtworkUrl = bannerArt;
+      matched = true;
       break;
+    }
+
+    if (!matched) {
+      for (const t of out) {
+        const tCore = MatchingEngine.extractCoreTitle(t.title);
+        const coreMatch = Boolean(bannerCore && tCore && tCore === bannerCore);
+        if (!coreMatch) continue;
+        if (extractTrackVariantTag(t.title) !== bannerVariant) continue;
+        const tMovie = extractFromMovieHint(t.title);
+        if (bannerMovie && tMovie && !bannerMovie.includes(tMovie) && !tMovie.includes(bannerMovie)) {
+          continue;
+        }
+        const personCheck = artistsShareVerifiedPerson(t.artist || '', preferredBanner.subtitle || '');
+        if (personCheck.isFirstNameSoundalikeMismatch || !personCheck.matched) continue;
+        t.artworkUrl = bannerArt;
+        t.highResArtworkUrl = bannerArt;
+        break;
+      }
     }
   }
 
@@ -129,10 +141,10 @@ function applyBannerContinuityAndGuard(
       );
       const sameTitle = Boolean(coreT && owner.coreTitle && coreT === owner.coreTitle);
       const sameArtist = Boolean(
-        !sameTitle && !sameAlbum && artistsShareVerifiedPerson(t.artist || '', owner.artist || '').matched
+        artistsShareVerifiedPerson(t.artist || '', owner.artist || '').matched
       );
       const albumsDiffer = Boolean(albNorm && owner.albumNorm && !sameAlbum);
-      if (albumsDiffer || (!sameAlbum && !sameTitle && !sameArtist)) {
+      if (albumsDiffer && !sameTitle && !sameArtist) {
         t.artworkUrl = '';
         t.highResArtworkUrl = '';
       }

@@ -44,7 +44,8 @@ describe('Full-length audio stream resolution guards', () => {
     expect(serverSrc).toContain('isArtistNameStuffedImpostor(candTitleRaw, impostorCheckArtistStr, plays, 0)');
     expect(serverSrc).not.toContain('isArtistNameStuffedImpostor(candTitleRaw, allArtistStr, plays, 0)');
     expect(serverSrc).toContain("'X-Forwarded-For': '49.36.0.1'");
-    expect(serverSrc).toContain('/tmp/audio_cache/v10_');
+    expect(serverSrc).toContain('/tmp/audio_cache/v11_');
+    expect(serverSrc).toContain('expectedDurationSec');
   });
 
   it('keeps Indian region headers and multi-artist query fallbacks in apkStandaloneApi', () => {

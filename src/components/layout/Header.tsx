@@ -179,10 +179,7 @@ export const Header: React.FC<HeaderProps> = ({
           const combined = subCore ? `${pickCore} ${subCore}` : pickCore;
           return Boolean(
             pickCore &&
-              (pickCore === cleanedCore ||
-                combined === cleanedCore ||
-                (cleanedCore.length >= 4 && combined.startsWith(`${cleanedCore} `)) ||
-                (pickCore.length >= 4 && cleanedCore.startsWith(`${pickCore} `)))
+              (pickCore === cleanedCore || combined === cleanedCore)
           );
         });
         if (matchingPick) {

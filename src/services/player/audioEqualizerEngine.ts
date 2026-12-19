@@ -810,11 +810,11 @@ class AudioEqualizerEngine {
         surroundWet.gain.value = 0;
 
         const limiter = this.ctx.createDynamicsCompressor();
-        limiter.threshold.value = -0.3;
-        limiter.knee.value = 3.0;
-        limiter.ratio.value = 2.0;
-        limiter.attack.value = 0.005;
-        limiter.release.value = 0.2;
+        limiter.threshold.value = 0;
+        limiter.knee.value = 0;
+        limiter.ratio.value = 1.0;
+        limiter.attack.value = 0.003;
+        limiter.release.value = 0.15;
 
         const makeupGain = this.ctx.createGain();
         makeupGain.gain.value = 1.0;
@@ -953,9 +953,9 @@ class AudioEqualizerEngine {
         this.limiterNode.ratio.setTargetAtTime(6.0, now, ramp);
         this.limiterNode.knee.setTargetAtTime(12.0, now, ramp);
       } else {
-        this.limiterNode.threshold.setTargetAtTime(-0.3, now, ramp);
-        this.limiterNode.ratio.setTargetAtTime(2.0, now, ramp);
-        this.limiterNode.knee.setTargetAtTime(3.0, now, ramp);
+        this.limiterNode.threshold.setTargetAtTime(0, now, ramp);
+        this.limiterNode.ratio.setTargetAtTime(1.0, now, ramp);
+        this.limiterNode.knee.setTargetAtTime(0, now, ramp);
       }
     }
   }

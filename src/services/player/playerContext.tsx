@@ -693,15 +693,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     let chosen = '';
     if (attachedStream.startsWith('/api/stream/audio')) {
       chosen = attachedStream;
-      if (saavnTrackId && !chosen.includes('saavnId=')) {
-        chosen += `&saavnId=${encodeURIComponent(saavnTrackId)}`;
-      }
     } else if (attachedStream.startsWith('http')) {
       chosen = `/api/stream/audio?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}&streamUrl=${encodeURIComponent(attachedStream)}`;
-      if (saavnTrackId) chosen += `&saavnId=${encodeURIComponent(saavnTrackId)}`;
     } else {
       chosen = `/api/stream/audio?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}`;
-      if (saavnTrackId) chosen += `&saavnId=${encodeURIComponent(saavnTrackId)}`;
+    }
+    if (saavnTrackId && !chosen.includes('saavnId=')) {
+      chosen += `&saavnId=${encodeURIComponent(saavnTrackId)}`;
+    }
+    if (track.durationSeconds && track.durationSeconds >= 45 && !chosen.includes('duration=')) {
+      chosen += `&duration=${Math.round(track.durationSeconds)}`;
     }
     return resolveApiUrl(chosen);
   };
@@ -782,6 +783,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           : durationRef.current || currentTrackRef.current?.durationSeconds || null;
       const target = resolveResumeSeekTarget(pending.positionSeconds, knownDur);
       if (target <= 0.25) {
+        pendingResumeSeekRef.current = null;
+        return false;
+      }
+      if (audio.seekable && audio.seekable.length === 0 && audio.readyState >= 2) {
         pendingResumeSeekRef.current = null;
         return false;
       }
@@ -1832,17 +1837,26 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }
         }
 
+        // Guard against premature crossfade / EOF auto-advance when progressive streams temporarily report a short duration
+        const reportedDur = Number.isFinite(audio.duration) ? audio.duration : 0;
+        const expectedTrackDur = currentTrackRef.current?.durationSeconds || 0;
+        const isDurationReliableForEnd =
+          reportedDur >= 15 &&
+          (expectedTrackDur < 60 || reportedDur >= expectedTrackDur * 0.72);
+
         // Seamless automatic crossfade before track end when Crossfade is enabled in Settings
-        const autoCf = shouldTriggerAutoCrossfade({
-          currentTime: curPos,
-          duration: audio.duration || 0,
-          playbackSpeed: playbackSpeedRef.current,
-          crossfadeSeconds: crossfadeSecondsRef.current,
-          repeatMode: repeatModeRef.current,
-          isPaused: audio.paused,
-          alreadyTriggered: crossfadeTriggeredForSessionRef.current,
-          isVideoSuspended: audioSuspendedForVideoRef.current,
-        });
+        const autoCf = isDurationReliableForEnd
+          ? shouldTriggerAutoCrossfade({
+              currentTime: curPos,
+              duration: reportedDur,
+              playbackSpeed: playbackSpeedRef.current,
+              crossfadeSeconds: crossfadeSecondsRef.current,
+              repeatMode: repeatModeRef.current,
+              isPaused: audio.paused,
+              alreadyTriggered: crossfadeTriggeredForSessionRef.current,
+              isVideoSuspended: audioSuspendedForVideoRef.current,
+            })
+          : { trigger: false, fadeDurationMs: 0 };
         if (autoCf.trigger) {
           const hasNextTarget =
             (queueRef.current.length > 0 &&
@@ -1859,16 +1873,18 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         // Recover if browser audio stalls right at track tail without firing `ended`
         if (
           audio.ended ||
-          isNearEndProgressStalled({
-            currentTime: curPos,
-            duration: audio.duration || 0,
-            isPlaying: !audio.paused,
-            isVideoSuspended: audioSuspendedForVideoRef.current,
-            isTrackLoading: isTrackLoadingRef.current,
-            readyState: audio.readyState,
-            lastAdvanceAtMs: lastTimeAdvanceAtRef.current,
-            nowMs,
-          })
+          (isDurationReliableForEnd &&
+            audio.readyState >= 2 &&
+            isNearEndProgressStalled({
+              currentTime: curPos,
+              duration: reportedDur,
+              isPlaying: !audio.paused,
+              isVideoSuspended: audioSuspendedForVideoRef.current,
+              isTrackLoading: isTrackLoadingRef.current,
+              readyState: audio.readyState,
+              lastAdvanceAtMs: lastTimeAdvanceAtRef.current,
+              nowMs,
+            }))
         ) {
           triggerEndedOnce();
         }
@@ -1932,6 +1948,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const saavnId = saavnSource?.providerTrackId || '';
         const shouldUseDirectCdn =
           Boolean(directFallbackUrl) && (attempt === 2 || isNativeMobileRuntime());
+        const savedPosBeforeRetry =
+          Number.isFinite(audio.currentTime) && audio.currentTime > 1.5
+            ? audio.currentTime
+            : currentTimeRef.current > 1.5
+            ? currentTimeRef.current
+            : 0;
+        const knownMaxDur =
+          Number.isFinite(audio.duration) && audio.duration > 10
+            ? audio.duration
+            : cur.durationSeconds || 0;
+        const resumeAtSec =
+          savedPosBeforeRetry > 1.5 && (!knownMaxDur || savedPosBeforeRetry < knownMaxDur - 3)
+            ? savedPosBeforeRetry
+            : 0;
 
         setPlaybackError('Reconnecting audio...');
 
@@ -1959,10 +1989,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               });
             }
             if (!nextUrl) {
+              const durParam = cur.durationSeconds && cur.durationSeconds >= 45 ? `&duration=${Math.round(cur.durationSeconds)}` : '';
               nextUrl = resolveApiUrl(
                 `/api/stream/audio?title=${encodeURIComponent(cur.title)}&artist=${encodeURIComponent(cur.artist)}${
                   saavnId ? `&saavnId=${encodeURIComponent(saavnId)}` : ''
-                }`
+                }${durParam}`
               );
             }
             if (
@@ -1978,6 +2009,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             if (audio.crossOrigin === 'anonymous' || audioEqualizerEngine.isGraphAttached()) {
               audioEqualizerEngine.teardownForNativeFallback();
               targetAudio = mountNativeAudio();
+            }
+            if (resumeAtSec > 1.5) {
+              pendingResumeSeekRef.current = { trackId: cur.id, positionSeconds: resumeAtSec };
             }
             targetAudio.crossOrigin = null;
             audioEqualizerEngine.setAttachedCorsReadable(false);
@@ -2133,6 +2167,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       if (/^blob:|^data:/i.test(curSrc) || curAudio.crossOrigin === 'anonymous') {
         audioEqualizerEngine.ensureGraph(audioEqualizerEngine.hasVisualizerConsumers());
+        return;
+      }
+      // Do not tear down & reload a non-seekable live stream mid-playback just to enable a visualizer
+      if (curAudio.seekable && curAudio.seekable.length === 0 && !curAudio.paused && !audioEqualizerEngine.needsActiveDsp()) {
         return;
       }
       const prevTime = curAudio.currentTime || 0;
