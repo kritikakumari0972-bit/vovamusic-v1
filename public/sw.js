@@ -13,10 +13,6 @@ self.addEventListener('activate', (event) => {
       try {
         await self.registration.unregister();
       } catch {}
-      try {
-        const clientList = await self.clients.matchAll({ type: 'window' });
-        clientList.forEach((client) => client.navigate(client.url));
-      } catch {}
     })()
   );
 });

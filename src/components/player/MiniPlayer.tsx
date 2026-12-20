@@ -164,7 +164,7 @@ export const MiniPlayer: React.FC = () => {
           referrerPolicy="no-referrer"
           decoding="async"
           onError={() => setImgError(true)}
-          className="w-full h-full object-cover blur-lg scale-110 opacity-24 saturate-125"
+          className="w-full h-full object-cover blur-md scale-110 opacity-24 saturate-125 [transform:translateZ(0)]"
         />
         <div className="absolute inset-0 bg-[var(--nm-surface-mini-scrim)]" />
         <div

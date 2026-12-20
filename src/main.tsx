@@ -1,30 +1,47 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 import { initColorPlate } from './services/theme/colorPlates';
-import { installNativeApiBridge } from './utils/apiBase';
+import { installNativeApiBridge, isNativeMobileRuntime } from './utils/apiBase';
 
 if (typeof window !== 'undefined') {
   installNativeApiBridge();
   initColorPlate();
+
+  // Recover seamlessly once if a lazy-loaded chunk hash changed after a deployment
+  window.addEventListener('vite:preloadError', (event) => {
+    try {
+      const key = 'novamusic_preload_retried';
+      if (window.sessionStorage?.getItem(key) === '1') return;
+      window.sessionStorage?.setItem(key, '1');
+      event.preventDefault();
+      window.location.reload();
+    } catch {}
+  });
+
   try {
-    if ('serviceWorker' in navigator) {
+    const isNative = isNativeMobileRuntime();
+    if (import.meta.env.PROD && !isNative) {
+      registerSW({
+        immediate: true,
+        onRegisteredSW() {
+          try {
+            window.sessionStorage?.removeItem('novamusic_preload_retried');
+          } catch {}
+        },
+        onRegisterError() {
+          // Silently ignore SW registration errors in restricted browsers/iframes
+        },
+      });
+    } else if ('serviceWorker' in navigator) {
+      // Keep native Capacitor APK (local bundled assets) and dev mode free of SW interception
       navigator.serviceWorker
         .getRegistrations()
         .then((regs) => {
           regs.forEach((reg) => {
             reg.unregister().catch(() => {});
-          });
-        })
-        .catch(() => {});
-    }
-    if ('caches' in window) {
-      caches
-        .keys()
-        .then((keys) => {
-          keys.forEach((key) => {
-            caches.delete(key).catch(() => {});
           });
         })
         .catch(() => {});

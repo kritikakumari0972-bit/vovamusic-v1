@@ -7,7 +7,6 @@ import { MobileNav } from './components/layout/MobileNav';
 import { Header, type PreferredTrackBanner } from './components/layout/Header';
 import { OfflineBanner } from './components/layout/OfflineBanner';
 import { MiniPlayer } from './components/player/MiniPlayer';
-import { FullPlayerModal } from './components/player/FullPlayerModal';
 import { LoadingScreen } from './components/layout/LoadingScreen';
 import { ParticleRainBackground } from './components/layout/ParticleRainBackground';
 import { HomeView } from './components/views/HomeView';
@@ -65,6 +64,9 @@ const EqualizerModal = lazy(() =>
 const QueueDrawer = lazy(() =>
   import('./components/player/QueueDrawer').then((m) => ({ default: m.QueueDrawer }))
 );
+const FullPlayerModal = lazy(() =>
+  import('./components/player/FullPlayerModal').then((m) => ({ default: m.FullPlayerModal }))
+);
 
 function ViewRouteFallback() {
   return (
@@ -103,11 +105,19 @@ function AppContent() {
     setShowEqualizerModal,
     showQueueDrawer,
     setShowQueueDrawer,
+    inPlayerVideoMode,
+    setInPlayerVideoMode,
   } = usePlayer();
 
   useEffect(() => {
     applyCustomizationToDom(loadPlayerCustomization());
   }, []);
+
+  useEffect(() => {
+    if (!showFullPlayer && inPlayerVideoMode) {
+      setInPlayerVideoMode(false);
+    }
+  }, [showFullPlayer, inPlayerVideoMode, setInPlayerVideoMode]);
 
   const backStateRef = useRef({
     showEqualizerModal,
@@ -383,7 +393,11 @@ function AppContent() {
         />
 
         {/* Global Modals: Full Player, Lyrics, Equalizer, and Queue */}
-        <FullPlayerModal />
+        {showFullPlayer && (
+          <Suspense fallback={null}>
+            <FullPlayerModal />
+          </Suspense>
+        )}
         {showLyricsModal && (
           <Suspense fallback={null}>
             <LyricsModal />

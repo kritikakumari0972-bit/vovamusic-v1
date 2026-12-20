@@ -23,7 +23,7 @@ const easeOutExpo = (x: number) => (x >= 1 ? 1 : 1 - Math.pow(2, -10 * x));
 
 export const LoadingScreen: React.FC<LoadingScreenProps> = ({
   onComplete,
-  minDurationMs = 1750,
+  minDurationMs = 950,
 }) => {
   const uid = useId().replace(/:/g, '');
   const bgId = `nm-splash-bg-${uid}`;
@@ -31,7 +31,9 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
   const coreId = `nm-splash-core-${uid}`;
   const orbitId = `nm-splash-orbit-${uid}`;
 
-  const skipSplash = (() => {
+  // Lock skip decision ONCE on mount so writing sessionStorage inside useEffect
+  // can never flip skipSplash on a subsequent re-render and cancel the dismiss timers.
+  const [skipSplash] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
     try {
       if (new URLSearchParams(window.location.search).get('autostart') === '1') return true;
@@ -41,13 +43,15 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
       return false;
     }
     return false;
-  })();
+  });
 
   const [exiting, setExiting] = useState(skipSplash);
   const [visible, setVisible] = useState(!skipSplash);
   const barRef = useRef<HTMLDivElement | null>(null);
   const doneRef = useRef(false);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
   const dismiss = useCallback(() => {
     if (doneRef.current) return;
@@ -56,22 +60,33 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
       barRef.current.style.transform = 'scaleX(1)';
     }
     setExiting(true);
+    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
     hideTimerRef.current = setTimeout(() => {
+      hideTimerRef.current = null;
       setVisible(false);
-      onComplete?.();
-    }, 440);
-  }, [onComplete]);
+      onCompleteRef.current?.();
+    }, 280);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (hideTimerRef.current) {
+        clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (skipSplash) {
-      onComplete?.();
+      onCompleteRef.current?.();
       return;
     }
     try {
       window.sessionStorage?.setItem('novamusic_boot_seen', '1');
     } catch {}
 
-    const durationMs = Math.max(900, minDurationMs);
+    const durationMs = Math.max(450, minDurationMs);
     const startTime = performance.now();
     let rafId = 0;
 
@@ -102,15 +117,15 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
 
     rafId = requestAnimationFrame(tick);
     window.addEventListener('keydown', onKeyDown);
-    const safetyTimer = setTimeout(dismiss, durationMs + 320);
+    // Hard fallback so throttled/backgrounded WebViews can never hang on splash
+    const safetyTimer = setTimeout(dismiss, durationMs + 180);
 
     return () => {
       cancelAnimationFrame(rafId);
       clearTimeout(safetyTimer);
       window.removeEventListener('keydown', onKeyDown);
-      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
     };
-  }, [dismiss, minDurationMs, onComplete, skipSplash]);
+  }, [dismiss, minDurationMs, skipSplash]);
 
   if (!visible) return null;
 
@@ -119,12 +134,14 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
       onClick={dismiss}
       role="status"
       aria-label="Loading NovaMusic"
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden select-none cursor-pointer transition-[opacity,transform] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-        exiting ? 'opacity-0 scale-[1.02] pointer-events-none' : 'opacity-100 scale-100'
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden select-none cursor-pointer transition-[opacity,transform] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        exiting ? 'opacity-0 scale-[1.015] pointer-events-none' : 'opacity-100 scale-100'
       }`}
       style={{
         background:
           'radial-gradient(circle at 50% 42%, #171033 0%, #09071A 52%, #04030B 100%)',
+        transform: 'translateZ(0)',
+        willChange: 'opacity, transform',
       }}
     >
       {/* Pure radial-gradient atmosphere washes — zero blur filters for zero flicker across TVs/boards/PCs */}

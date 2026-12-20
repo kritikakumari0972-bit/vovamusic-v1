@@ -369,6 +369,8 @@ export const ParticleRainBackground: React.FC = () => {
       aria-hidden="true"
       className="pointer-events-none fixed inset-0 z-0 overflow-hidden transition-[background] duration-300"
       style={{
+        contain: 'strict',
+        transform: 'translate3d(0, 0, 0)',
         background: `linear-gradient(135deg, ${activePlate.surfaces.bgCanvasFrom} 0%, ${activePlate.surfaces.bgCanvasVia} 50%, ${activePlate.surfaces.bgCanvasTo} 100%)`,
       }}
     >
@@ -379,7 +381,13 @@ export const ParticleRainBackground: React.FC = () => {
           background: activePlate.particles.aurora,
         }}
       />
-      {rainEnabled && <canvas ref={canvasRef} className="relative h-full w-full" />}
+      {rainEnabled && (
+        <canvas
+          ref={canvasRef}
+          className="relative h-full w-full"
+          style={{ transform: 'translate3d(0, 0, 0)' }}
+        />
+      )}
     </div>
   );
 };

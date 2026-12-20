@@ -52,6 +52,7 @@
 
   html {
     height: 100%;
+    background-color: var(--nm-bg-base);
     overscroll-behavior: none;
     -webkit-text-size-adjust: 100%;
     scrollbar-width: thin;
@@ -938,47 +939,47 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
 }
 
 .nm-splash-aura {
-  animation: nmSplashAuraPulse 3.6s ease-in-out infinite;
+  animation: nmSplashAuraPulse 2.8s ease-in-out infinite;
 }
 
 .nm-splash-ring {
-  animation: nmSplashRingExpand 2.35s cubic-bezier(0.16, 0.84, 0.36, 1) infinite both;
+  animation: nmSplashRingExpand 1.9s cubic-bezier(0.16, 0.84, 0.36, 1) infinite both;
 }
 
 .nm-splash-orbit {
-  animation: nmSplashOrbitSpin 12s linear infinite;
+  animation: nmSplashOrbitSpin 9s linear infinite;
 }
 
 .nm-splash-orbit-rev {
-  animation: nmSplashOrbitSpin 18s linear infinite reverse;
+  animation: nmSplashOrbitSpin 14s linear infinite reverse;
 }
 
 .nm-splash-emblem {
-  animation: nmSplashEmblemIn 640ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: nmSplashEmblemIn 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .nm-splash-sheen {
-  animation: nmSplashSheen 2.1s cubic-bezier(0.32, 0.08, 0.24, 1) both;
+  animation: nmSplashSheen 1.2s cubic-bezier(0.32, 0.08, 0.24, 1) both;
 }
 
 .nm-splash-bar {
   transform-box: fill-box;
   transform-origin: center center;
-  animation: nmSplashWave 1.05s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  animation: nmSplashWave 0.9s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
 }
 
 .nm-splash-star {
   transform-box: fill-box;
   transform-origin: center center;
-  animation: nmSplashStarIn 580ms cubic-bezier(0.22, 1, 0.36, 1) 240ms both;
+  animation: nmSplashStarIn 420ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
 }
 
 .nm-splash-word {
-  animation: nmSplashWordRise 560ms cubic-bezier(0.22, 1, 0.36, 1) 220ms both;
+  animation: nmSplashWordRise 400ms cubic-bezier(0.22, 1, 0.36, 1) 100ms both;
 }
 
 .nm-splash-track-in {
-  animation: nmSplashProgressReveal 480ms cubic-bezier(0.22, 1, 0.36, 1) 320ms both;
+  animation: nmSplashProgressReveal 320ms cubic-bezier(0.22, 1, 0.36, 1) 160ms both;
 }
 
 /* Cool Romantic Animated Background Aurora Orbs */
@@ -1030,19 +1031,13 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   animation: romanticOrbFloatC 27s ease-in-out infinite;
 }
 
-/* Dynamic Song-Banner Neon Borders & Flowing Progress Bars */
-@property --nm-neon-angle {
-  syntax: '<angle>';
-  inherits: true;
-  initial-value: 0deg;
-}
-
-@keyframes songBannerNeonOrbit {
-  0% {
-    --nm-neon-angle: 0deg;
+/* Dynamic Song-Banner Neon Borders & Flowing Progress Bars (GPU compositor friendly — no per-frame mask repaint) */
+@keyframes songBannerNeonPulse {
+  0%, 100% {
+    opacity: 0.62;
   }
-  100% {
-    --nm-neon-angle: 360deg;
+  50% {
+    opacity: 0.96;
   }
 }
 
@@ -1058,7 +1053,7 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
 @layer components {
   .nm-banner-neon-border {
     --nm-neon-border-width: 1.5px;
-    --nm-neon-border-opacity: 0.92;
+    --nm-neon-border-opacity: 0.85;
   }
 }
 
@@ -1068,8 +1063,8 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   inset: 0;
   border-radius: inherit;
   padding: var(--nm-neon-border-width);
-  background: conic-gradient(
-    from var(--nm-neon-angle, 0deg),
+  background: linear-gradient(
+    135deg,
     var(--nm-song-primary, #22d3ee),
     var(--nm-song-secondary, #38bdf8),
     var(--nm-song-tertiary, #a855f7),
@@ -1083,16 +1078,18 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   opacity: var(--nm-neon-border-opacity);
   pointer-events: none;
   z-index: 25;
+  transform: translateZ(0);
+  will-change: opacity;
   transition: opacity 0.35s ease;
 }
 
 .nm-banner-neon-border-active::before {
-  animation: songBannerNeonOrbit 5.5s linear infinite;
+  animation: songBannerNeonPulse 3.6s ease-in-out infinite;
 }
 
 .nm-banner-neon-border-paused::before {
-  opacity: 0.48;
-  animation: songBannerNeonOrbit 16s linear infinite;
+  opacity: 0.42;
+  animation: none;
 }
 
 .nm-banner-flowing-bar {
