@@ -71,10 +71,31 @@ const DEEZER_BASE = 'https://api.deezer.com';
 const ITUNES_BASE = 'https://itunes.apple.com';
 const AUDIUS_BASE = 'https://discoveryprovider.audius.co/v1';
 
-const HOME_FEED_CACHE_TTL_MS = 10 * 60 * 1000;
-let cachedHomeFeedPayload: { expiresAt: number; payload: any } | null = null;
+let cachedHomeFeedPayload: { cycleKey: string; nextRefreshAt: number; payload: any } | null = null;
 let inflightHomeFeedPromise: Promise<any> | null = null;
 const portraitCache = new Map<string, { imageUrl: string; fanCount?: number }>();
+
+function getStandalone12HourCycle(tzOffsetMinutes = 0): { cycleKey: string; dailyDate: string; nextRefreshAt: number } {
+  const safeOffset = Number.isFinite(tzOffsetMinutes) ? Math.max(-840, Math.min(840, Math.round(tzOffsetMinutes))) : 0;
+  const localShiftedMs = Date.now() - safeOffset * 60_000;
+  const d = new Date(localShiftedMs);
+  const year = d.getUTCFullYear();
+  const month = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  const hour = d.getUTCHours();
+  const slot = hour < 12 ? '00' : '12';
+  const dailyDate = `${year}-${month}-${day}`;
+  const cycleKey = `${dailyDate}:${slot}`;
+  const nextSlotLocalShifted =
+    hour < 12
+      ? Date.UTC(year, d.getUTCMonth(), d.getUTCDate(), 12, 0, 0, 0)
+      : Date.UTC(year, d.getUTCMonth(), d.getUTCDate() + 1, 0, 0, 0, 0);
+  return {
+    cycleKey,
+    dailyDate,
+    nextRefreshAt: nextSlotLocalShifted + safeOffset * 60_000,
+  };
+}
 
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
@@ -98,6 +119,7 @@ function filterCleanSaavnItems(items: any[], queryContext = ''): Track[] {
   if (!Array.isArray(items)) return [];
   const junkWords = [
     'nightcore',
+    'daycore',
     'techno',
     'hypertechno',
     'hardstyle',
@@ -108,6 +130,7 @@ function filterCleanSaavnItems(items: any[], queryContext = ''): Track[] {
     'tribute',
     'slowed',
     'reverb',
+    'reverbed',
     'lofi',
     'lo-fi',
     '8d',
@@ -125,6 +148,13 @@ function filterCleanSaavnItems(items: any[], queryContext = ''): Track[] {
     'reggae version',
     'unreleased',
     'unrealesed',
+    'tiktok classics',
+    'classics version',
+    'memes & viral',
+    'filmorchester',
+    'philharmonic',
+    'stripped back',
+    're-recorded',
     'zzang',
     'ameritz',
     'pianoflood',
@@ -362,8 +392,8 @@ function significantArtistWords(normArtist: string): string[] {
   return filtered.length > 0 ? filtered : raw;
 }
 
-function isStandaloneMatchedTrack(cand: Track, reqTitle: string, reqArtist: string): boolean {
-  const isOriginal = !/\b(cover|remix|slowed|reverb|lofi|lo-fi|nightcore|sped up|karaoke|instrumental|chipmunk|hardstyle|live|acoustic)\b/i.test(reqTitle);
+function isStandaloneMatchedTrack(cand: Track, reqTitle: string, reqArtist: string, expectedDurationSec = 0): boolean {
+  const isOriginal = !/\b(cover|remix|slowed|reverb|lofi|lo-fi|nightcore|sped up|karaoke|instrumental|chipmunk|hardstyle|live|acoustic|stripped|version)\b/i.test(reqTitle);
   const metaLower = `${cand.title} ${cand.artist} ${cand.album || ''}`.toLowerCase();
   if (
     MatchingEngine.isFakeCompilationOrBootleg(cand.title, cand.artist, cand.album, reqTitle) ||
@@ -373,26 +403,36 @@ function isStandaloneMatchedTrack(cand: Track, reqTitle: string, reqArtist: stri
   }
   if (
     isOriginal &&
-    /\b(cover|remix|remake|karaoke|instrumental|tribute|slowed|reverb|nightcore|sped up|lofi|lo-fi|low fidelity|dnb flip|mashup|chipmunks?|hardstyle|hypertechno|piano special|piano house|chill house|ambient version|on vacation version|a\s*capp?ella|acapp?ella|reggae|reggaeton|bossa|salsa|unreale?a?sed|leaked?|demo|version\s+by|1 hour|loop)\b/i.test(
+    (/\b(cover|remix|remake|karaoke|instrumental|tribute|slowed|reverb|reverbed|nightcore|sped up|lofi|lo-fi|low fidelity|dnb flip|mashup|chipmunks?|hardstyle|hypertechno|piano special|piano house|chill house|ambient version|on vacation version|a\s*capp?ella|acapp?ella|reggae|reggaeton|bossa|salsa|unreale?a?sed|leaked?|demo|version\s+by|1 hour|loop|tiktok\s+classics?|classics\s+version|memes\s*&\s*viral|filmorchester|philharmonic|orchestral|symphony|stripped\s+back|re-?recorded|live(?:\s+(?:at|in|from|version|session|acoustic))?)\b/i.test(
       metaLower
-    )
+    ) ||
+      (/\(\s*[^)]*\bversion\b[^)]*\)/i.test(cand.title) && !/\(\s*(?:album|original|single|radio)\s+version\s*\)/i.test(cand.title)))
   ) {
     return false;
+  }
+  if (expectedDurationSec >= 60 && cand.durationSeconds && cand.durationSeconds > 0) {
+    const diff = Math.abs(cand.durationSeconds - expectedDurationSec);
+    const ratio = cand.durationSeconds / expectedDurationSec;
+    if (diff > 32 && (ratio < 0.8 || ratio > 1.24)) return false;
   }
   const reqNormT = MatchingEngine.extractCoreTitle(reqTitle);
   const candNormT = MatchingEngine.extractCoreTitle(cand.title);
   if (!reqNormT || !candNormT) return false;
   const reqWords = reqNormT.split(/\s+/).filter((w) => w.length >= 2);
+  const candWords = candNormT.split(/\s+/).filter((w) => w.length >= 2);
   if (reqWords.length === 1) {
     if (candNormT !== reqNormT) return false;
-  } else if (!reqWords.every((w) => candNormT.includes(w))) {
-    return false;
+  } else {
+    const hasAll = reqWords.every((w) => new RegExp(`(?:^|\\s)${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s|$)`).test(candNormT));
+    if (!hasAll) return false;
+    const extraWords = candWords.filter((w) => !reqWords.includes(w));
+    if (extraWords.length > (reqWords.length <= 2 ? 0 : 1)) return false;
   }
   const reqNormA = MatchingEngine.normalize(MatchingEngine.extractPrimaryArtist(reqArtist));
-  const candNormA = MatchingEngine.normalize(`${cand.artist} ${cand.title}`);
+  const candNormA = MatchingEngine.normalize(cand.artist);
   if (reqNormA && !/unknown|various|artist/i.test(reqNormA)) {
     const aWords = significantArtistWords(reqNormA);
-    if (aWords.length > 0 && !aWords.some((w) => new RegExp(`(?:^|\\s)${w}(?:\\s|$)`).test(candNormA))) {
+    if (aWords.length > 0 && !aWords.some((w) => new RegExp(`(?:^|\\s)${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s|$)`).test(candNormA))) {
       return false;
     }
   }
@@ -502,32 +542,36 @@ export async function resolveDirectAudioUrlStandalone(params: {
     }
   } catch {}
 
-  // 3. Fallback to iTunes/Deezer preview ONLY if strictly verified against title + artist
-  try {
-    const dzTracks = await queryDeezerSongs(searchQuery, 8);
-    const matchedDz = dzTracks.find((t) => isStandaloneMatchedTrack(t, title || searchQuery, artist));
-    const preview = matchedDz?.availableSources?.find(
-      (s) => /^https?:\/\//i.test(s.streamUrl || '') && !s.streamUrl?.includes('/api/')
-    );
-    if (preview?.streamUrl) return preview.streamUrl;
-  } catch {}
-
   return '';
 }
 
 const CATEGORY_QUERY_MAP: Record<string, string[]> = {
-  trending: ['arijit singh', 'the weeknd', 'diljit dosanjh', 'sabrina carpenter'],
+  trending: ['arijit singh', 'the weeknd', 'diljit dosanjh', 'sabrina carpenter', 'badshah'],
+  party: [
+    'kala chashma badshah',
+    'kar gayi chull',
+    'ghungroo war',
+    'nashe si chadh gayi',
+    'london thumakda',
+    'morni banke',
+    'bijlee bijlee',
+    'brown munde ap dhillon',
+    'tauba tauba karan aujla',
+    'dua lipa levitating',
+    'bruno mars uptown funk',
+    'calvin harris summer',
+  ],
   bollywood: ['arijit singh', 'pritam', 'vishal mishra', 'jubin nautiyal', 'sachin jigar'],
   '90s_bollywood': ['kumar sanu alka yagnik 90s hits', 'udit narayan 90s bollywood', 'kishore kumar lata mangeshkar evergreen'],
   '90s_english': ['backstreet boys westlife 90s', 'bryan adams roxette classic', 'whitney houston celine dion'],
   sufi: ['nusrat fateh ali khan sufi', 'rahat fateh ali khan', 'jagjit singh ghazals'],
-  punjabi: ['diljit dosanjh', 'karan aujla', 'ap dhillon', 'shubh'],
+  punjabi: ['diljit dosanjh', 'karan aujla', 'ap dhillon', 'shubh', 'sidhu moose wala'],
   haryanvi: ['dhanda nyoliwala', 'masoom sharma', 'sumit goswami', 'renuka panwar'],
   devotional: ['hanuman chalisa gulshan kumar', 'krishna bhajan jaya kishori', 'hansraj raghuwanshi', 'anuradha paudwal aarti'],
   regional: ['anirudh ravichander', 'a r rahman tamil', 'sid sriram telugu', 'devi sri prasad telugu'],
-  global: ['the weeknd', 'taylor swift', 'billie eilish', 'dua lipa'],
+  global: ['the weeknd', 'taylor swift', 'billie eilish', 'dua lipa', 'sabrina carpenter'],
   pop: ['sabrina carpenter', 'dua lipa', 'ed sheeran', 'bruno mars'],
-  phonk: ['dvrst', 'kordhell', 'hensonn', 'interworld'],
+  phonk: ['dvrst', 'kordhell', 'hensonn', 'interworld', 'moondeity', 'ghostface playa', 'sxmpra', 'pharmacist'],
   romantic: ['arijit singh love', 'ed sheeran', 'darshan raval', 'charlie puth'],
   relax: ['prateek kuhad', 'anuv jain', 'lauv', 'khalid'],
   sad: ['arijit singh', 'b praak', 'lewis capaldi', 'adele'],
@@ -536,10 +580,11 @@ const CATEGORY_QUERY_MAP: Record<string, string[]> = {
   electronic: ['alan walker', 'marshmello', 'martin garrix', 'david guetta'],
 };
 
-async function fetchCategoryTracks(categoryKey: string, limit = 12, page = 1): Promise<Track[]> {
+async function fetchCategoryTracks(categoryKey: string, limit = 16, page = 1): Promise<Track[]> {
   const pool = CATEGORY_QUERY_MAP[categoryKey] || [categoryKey || 'top hits'];
   const selectedQueries: string[] = [];
-  for (let i = 0; i < Math.min(3, pool.length); i++) {
+  const queryTake = Math.min(5, pool.length);
+  for (let i = 0; i < queryTake; i++) {
     selectedQueries.push(pool[(page - 1 + i) % pool.length]);
   }
   const useDeezer =
@@ -547,12 +592,13 @@ async function fetchCategoryTracks(categoryKey: string, limit = 12, page = 1): P
     categoryKey === 'pop' ||
     categoryKey === 'rock' ||
     categoryKey === 'electronic' ||
-    categoryKey === 'phonk';
+    categoryKey === 'phonk' ||
+    categoryKey === 'party';
 
   const batches = await Promise.allSettled(
     selectedQueries.flatMap((q) => [
-      querySaavnSongs(q, Math.max(8, Math.ceil(limit / 2)), 1),
-      useDeezer ? queryDeezerSongs(q, 8) : Promise.resolve([]),
+      querySaavnSongs(q, Math.max(10, Math.ceil(limit / 2)), 1),
+      useDeezer ? queryDeezerSongs(q, 10) : Promise.resolve([]),
     ])
   );
 
@@ -563,9 +609,9 @@ async function fetchCategoryTracks(categoryKey: string, limit = 12, page = 1): P
     }
   }
 
-  const deduped = MatchingEngine.deduplicateAndMerge(combined);
+  const deduped = MatchingEngine.deduplicateAndMerge(combined, categoryKey);
   const selected: Track[] = [];
-  const seenArtworks = new Set<string>();
+  const artworkCounts = new Map<string, number>();
   const seenTitles = new Set<string>();
   const artistCounts = new Map<string, number>();
 
@@ -588,10 +634,11 @@ async function fetchCategoryTracks(categoryKey: string, limit = 12, page = 1): P
       .replace(/\b(?:piano|special|arabic|punjabi|bengali|bhojpuri|tamil|telugu|ambient|chipmunks?|hardstyle|hypertechno|version)\b/gi, '')
       .trim();
     const artistKey = MatchingEngine.extractPrimaryArtist(t.artist);
-    if ((titleKey && seenTitles.has(titleKey)) || seenArtworks.has(artKey)) continue;
+    if (titleKey && seenTitles.has(titleKey)) continue;
+    if ((artworkCounts.get(artKey) || 0) >= 2) continue;
     if (artistKey && (artistCounts.get(artistKey) || 0) >= 2) continue;
     if (titleKey) seenTitles.add(titleKey);
-    seenArtworks.add(artKey);
+    artworkCounts.set(artKey, (artworkCounts.get(artKey) || 0) + 1);
     if (artistKey) artistCounts.set(artistKey, (artistCounts.get(artistKey) || 0) + 1);
     selected.push(t);
   }
@@ -646,164 +693,261 @@ async function resolveArtistPortrait(name: string): Promise<{ imageUrl: string; 
   return empty;
 }
 
-async function buildStandaloneHomeFeed(): Promise<any> {
-  if (cachedHomeFeedPayload && Date.now() < cachedHomeFeedPayload.expiresAt) {
-    return cachedHomeFeedPayload.payload;
-  }
-  if (inflightHomeFeedPromise) {
-    return inflightHomeFeedPromise;
-  }
+async function buildStandaloneHomeFeed(params?: URLSearchParams): Promise<any> {
+  const tzOffsetMin = parseInt(params?.get('tzOffset') || String(new Date().getTimezoneOffset()), 10) || 0;
+  const forceRefresh = params?.get('refresh') === '1' || params?.get('refresh') === 'true';
+  const { cycleKey, dailyDate, nextRefreshAt } = getStandalone12HourCycle(tzOffsetMin);
 
-  inflightHomeFeedPromise = (async () => {
-    try {
-      const [
-        trendingRes,
-        chartDzRes,
-        artistDzRes,
-        bollywood,
-        punjabi,
-        haryanvi,
-        devotional,
-        regional,
-        global,
-        pop,
-        phonk,
-        romantic,
-        relax,
-        sad,
-        motivational,
-        rock,
-        electronic,
-      ] = await Promise.all([
-        fetchCategoryTracks('trending', 14, 1),
-        nativeHttpJson<any>(`${DEEZER_BASE}/chart/0/tracks?limit=15`, { timeoutMs: 8500 }).catch(
-          () => null
-        ),
-        nativeHttpJson<any>(`${DEEZER_BASE}/chart/0/artists?limit=12`, { timeoutMs: 8500 }).catch(
-          () => null
-        ),
-        fetchCategoryTracks('bollywood', 12, 1),
-        fetchCategoryTracks('punjabi', 12, 1),
-        fetchCategoryTracks('haryanvi', 12, 1),
-        fetchCategoryTracks('devotional', 10, 1),
-        fetchCategoryTracks('regional', 12, 1),
-        fetchCategoryTracks('global', 12, 1),
-        fetchCategoryTracks('pop', 10, 1),
-        fetchCategoryTracks('phonk', 10, 1),
-        fetchCategoryTracks('romantic', 12, 1),
-        fetchCategoryTracks('relax', 10, 1),
-        fetchCategoryTracks('sad', 10, 1),
-        fetchCategoryTracks('motivational', 10, 1),
-        fetchCategoryTracks('rock', 10, 1),
-        fetchCategoryTracks('electronic', 10, 1),
-      ]);
+  let basePayload: any =
+    !forceRefresh &&
+    cachedHomeFeedPayload &&
+    cachedHomeFeedPayload.cycleKey === cycleKey &&
+    Date.now() < cachedHomeFeedPayload.nextRefreshAt
+      ? cachedHomeFeedPayload.payload
+      : null;
 
-      const chartTracksFromDz: Track[] = Array.isArray(chartDzRes?.data)
-        ? chartDzRes.data.filter((x: any) => x && x.id && x.title).map(mapDeezerTrack)
-        : [];
+  if (!basePayload) {
+    if (inflightHomeFeedPromise) {
+      basePayload = await inflightHomeFeedPromise;
+    } else {
+      const slotOffset = cycleKey.endsWith(':12') ? 2 : 1;
+      inflightHomeFeedPromise = (async () => {
+        try {
+          const [
+            trendingRes,
+            chartDzRes,
+            artistDzRes,
+            bollywood,
+            punjabi,
+            haryanvi,
+            devotional,
+            regional,
+            party,
+            global,
+            pop,
+            phonk,
+            romantic,
+            relax,
+            sad,
+            motivational,
+            rock,
+            electronic,
+          ] = await Promise.all([
+            fetchCategoryTracks('trending', 16, slotOffset),
+            nativeHttpJson<any>(`${DEEZER_BASE}/chart/0/tracks?limit=18`, { timeoutMs: 8500 }).catch(
+              () => null
+            ),
+            nativeHttpJson<any>(`${DEEZER_BASE}/chart/0/artists?limit=14`, { timeoutMs: 8500 }).catch(
+              () => null
+            ),
+            fetchCategoryTracks('bollywood', 16, slotOffset),
+            fetchCategoryTracks('punjabi', 16, slotOffset),
+            fetchCategoryTracks('haryanvi', 14, slotOffset),
+            fetchCategoryTracks('devotional', 14, slotOffset),
+            fetchCategoryTracks('regional', 14, slotOffset),
+            fetchCategoryTracks('party', 16, slotOffset),
+            fetchCategoryTracks('global', 16, slotOffset),
+            fetchCategoryTracks('pop', 14, slotOffset),
+            fetchCategoryTracks('phonk', 14, slotOffset),
+            fetchCategoryTracks('romantic', 14, slotOffset),
+            fetchCategoryTracks('relax', 14, slotOffset),
+            fetchCategoryTracks('sad', 14, slotOffset),
+            fetchCategoryTracks('motivational', 14, slotOffset),
+            fetchCategoryTracks('rock', 14, slotOffset),
+            fetchCategoryTracks('electronic', 14, slotOffset),
+          ]);
 
-      const trending = trendingRes.length > 0 ? trendingRes : [...bollywood, ...global].slice(0, 14);
-      const topCharts =
-        chartTracksFromDz.length > 0
-          ? MatchingEngine.deduplicateAndMerge([...trending.slice(0, 8), ...chartTracksFromDz]).slice(
-              0,
-              18
-            )
-          : trending;
+          const chartTracksFromDz: Track[] = Array.isArray(chartDzRes?.data)
+            ? chartDzRes.data.filter((x: any) => x && x.id && x.title).map(mapDeezerTrack)
+            : [];
 
-      const featuredArtists: Array<{
-        id: string;
-        name: string;
-        imageUrl: string;
-        genre?: string;
-        region?: 'national' | 'international' | 'moods';
-        fanCount?: number;
-        popularTrack?: string;
-        verified?: boolean;
-      }> = [];
+          const trending = trendingRes.length > 0 ? trendingRes : [...bollywood, ...global].slice(0, 16);
+          const topCharts =
+            chartTracksFromDz.length > 0
+              ? MatchingEngine.deduplicateAndMerge([...trending.slice(0, 8), ...chartTracksFromDz]).slice(
+                  0,
+                  18
+                )
+              : trending;
 
-      const seedArtistNames: Array<{ name: string; genre: string; region: 'national' | 'international' }> = [
-        { name: 'Arijit Singh', genre: 'Bollywood', region: 'national' },
-        { name: 'Shreya Ghoshal', genre: 'Bollywood', region: 'national' },
-        { name: 'Diljit Dosanjh', genre: 'Punjabi', region: 'national' },
-        { name: 'Karan Aujla', genre: 'Punjabi', region: 'national' },
-        { name: 'AP Dhillon', genre: 'Punjabi', region: 'national' },
-        { name: 'Anirudh Ravichander', genre: 'South Indian', region: 'national' },
-        { name: 'The Weeknd', genre: 'Global Pop', region: 'international' },
-        { name: 'Sabrina Carpenter', genre: 'Pop', region: 'international' },
-      ];
+          const featuredArtists: Array<{
+            id: string;
+            name: string;
+            imageUrl: string;
+            genre?: string;
+            region?: 'national' | 'international' | 'moods';
+            fanCount?: number;
+            popularTrack?: string;
+            verified?: boolean;
+          }> = [];
 
-      const resolvedSeedPortraits = await Promise.all(
-        seedArtistNames.map(async (item, idx) => {
-          const info = await resolveArtistPortrait(item.name);
-          return {
-            id: `featured-${idx}-${item.name.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
-            name: item.name,
-            imageUrl: info.imageUrl,
-            genre: item.genre,
-            region: item.region,
-            fanCount: info.fanCount,
-            verified: true,
-          };
-        })
-      );
+          const seedArtistNames: Array<{ name: string; genre: string; region: 'national' | 'international' }> = [
+            { name: 'Arijit Singh', genre: 'Bollywood', region: 'national' },
+            { name: 'Shreya Ghoshal', genre: 'Bollywood', region: 'national' },
+            { name: 'Diljit Dosanjh', genre: 'Punjabi', region: 'national' },
+            { name: 'Karan Aujla', genre: 'Punjabi', region: 'national' },
+            { name: 'AP Dhillon', genre: 'Punjabi', region: 'national' },
+            { name: 'Anirudh Ravichander', genre: 'South Indian', region: 'national' },
+            { name: 'The Weeknd', genre: 'Global Pop', region: 'international' },
+            { name: 'Sabrina Carpenter', genre: 'Pop', region: 'international' },
+          ];
 
-      featuredArtists.push(...resolvedSeedPortraits);
+          const resolvedSeedPortraits = await Promise.all(
+            seedArtistNames.map(async (item, idx) => {
+              const info = await resolveArtistPortrait(item.name);
+              return {
+                id: `featured-${idx}-${item.name.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+                name: item.name,
+                imageUrl: info.imageUrl,
+                genre: item.genre,
+                region: item.region,
+                fanCount: info.fanCount,
+                verified: true,
+              };
+            })
+          );
 
-      if (Array.isArray(artistDzRes?.data)) {
-        for (const art of artistDzRes.data) {
-          if (!art?.name) continue;
-          const img = normalizeArtworkUrl(art.picture_xl || art.picture_big || art.picture_medium);
-          if (featuredArtists.some((f) => f.name.toLowerCase() === String(art.name).toLowerCase())) {
-            continue;
+          featuredArtists.push(...resolvedSeedPortraits);
+
+          if (Array.isArray(artistDzRes?.data)) {
+            for (const art of artistDzRes.data) {
+              if (!art?.name) continue;
+              const img = normalizeArtworkUrl(art.picture_xl || art.picture_big || art.picture_medium);
+              if (featuredArtists.some((f) => f.name.toLowerCase() === String(art.name).toLowerCase())) {
+                continue;
+              }
+              featuredArtists.push({
+                id: `dz-art-${art.id}`,
+                name: String(art.name),
+                imageUrl: img,
+                genre: 'Global Charts',
+                region: 'international',
+                fanCount: typeof art.nb_fan === 'number' ? art.nb_fan : undefined,
+                verified: true,
+              });
+            }
           }
-          featuredArtists.push({
-            id: `dz-art-${art.id}`,
-            name: String(art.name),
-            imageUrl: img,
-            genre: 'Global Charts',
-            region: 'international',
-            fanCount: typeof art.nb_fan === 'number' ? art.nb_fan : undefined,
-            verified: true,
-          });
+
+          const recommendedBase = MatchingEngine.deduplicateAndMerge([
+            ...bollywood.slice(0, 4),
+            ...party.slice(0, 4),
+            ...punjabi.slice(0, 4),
+            ...pop.slice(0, 4),
+          ]).slice(0, 16);
+
+          const payload = {
+            dailyDate,
+            cycleKey,
+            nextRefreshAt,
+            trending,
+            recommended: recommendedBase,
+            party,
+            topCharts,
+            featuredArtists,
+            national: {
+              bollywood,
+              punjabi,
+              haryanvi,
+              devotional,
+              regional,
+            },
+            international: {
+              global,
+              pop,
+              party,
+              phonk,
+              romantic,
+              relax,
+              sad,
+              motivational,
+              rock,
+              electronic,
+            },
+          };
+
+          cachedHomeFeedPayload = {
+            cycleKey,
+            nextRefreshAt,
+            payload,
+          };
+          return payload;
+        } finally {
+          inflightHomeFeedPromise = null;
         }
-      }
-
-      const payload = {
-        trending,
-        topCharts,
-        featuredArtists,
-        national: {
-          bollywood,
-          punjabi,
-          haryanvi,
-          devotional,
-          regional,
-        },
-        international: {
-          global,
-          pop,
-          phonk,
-          romantic,
-          relax,
-          sad,
-          motivational,
-          rock,
-          electronic,
-        },
-      };
-
-      cachedHomeFeedPayload = {
-        expiresAt: Date.now() + HOME_FEED_CACHE_TTL_MS,
-        payload,
-      };
-      return payload;
-    } finally {
-      inflightHomeFeedPromise = null;
+      })();
+      basePayload = await inflightHomeFeedPromise;
     }
-  })();
+  }
 
-  return inflightHomeFeedPromise;
+  const userArtists = (params?.get('artists') || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 2)
+    .slice(0, 3);
+  const userGenres = (params?.get('genres') || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const userVibe = (params?.get('vibe') || '').trim().toLowerCase();
+
+  if (userArtists.length === 0 && userGenres.length === 0 && !userVibe) {
+    return { ...basePayload, personalized: false, tasteLabel: 'Picked For You' };
+  }
+
+  const artistResults = await Promise.allSettled(
+    userArtists.map((a) => querySaavnSongs(a, 6, 1))
+  );
+  const customTracks: Track[] = [];
+  for (const r of artistResults) {
+    if (r.status === 'fulfilled' && Array.isArray(r.value)) {
+      customTracks.push(...r.value);
+    }
+  }
+
+  const genrePools: Record<string, Track[]> = {
+    devotional: basePayload.national?.devotional || [],
+    bollywood: basePayload.national?.bollywood || [],
+    punjabi: basePayload.national?.punjabi || [],
+    haryanvi: basePayload.national?.haryanvi || [],
+    party: basePayload.party || [],
+    phonk: basePayload.international?.phonk || [],
+    romantic: basePayload.international?.romantic || [],
+    chill: basePayload.international?.relax || [],
+    sad: basePayload.international?.sad || [],
+    motivational: basePayload.international?.motivational || [],
+    rock: basePayload.international?.rock || [],
+    electronic: basePayload.international?.electronic || [],
+    pop: basePayload.international?.pop || [],
+    global: basePayload.international?.global || [],
+  };
+
+  const matchedGenreTracks: Track[] = [];
+  for (const g of [...userGenres, userVibe].filter(Boolean)) {
+    for (const [k, list] of Object.entries(genrePools)) {
+      if (g.includes(k) || k.includes(g)) {
+        matchedGenreTracks.push(...list.slice(0, 8));
+      }
+    }
+  }
+
+  const personalizedRec = MatchingEngine.deduplicateAndMerge([
+    ...customTracks,
+    ...matchedGenreTracks,
+    ...(basePayload.recommended || []),
+  ]).slice(0, 16);
+
+  const tasteLabel = userArtists[0]
+    ? `Picked For You · ${userArtists[0]}`
+    : userGenres[0]
+    ? `Picked For You · ${userGenres[0].replace(/\b\w/g, (c) => c.toUpperCase())}`
+    : 'Picked For You';
+
+  return {
+    ...basePayload,
+    personalized: true,
+    tasteLabel,
+    recommended: personalizedRec,
+  };
 }
 
 async function handleComprehensiveSearch(q: string): Promise<any> {
@@ -1765,7 +1909,7 @@ export async function handleApkStandaloneApi(
   }
 
   if (pathname === '/api/home/feed') {
-    const feed = await buildStandaloneHomeFeed();
+    const feed = await buildStandaloneHomeFeed(params);
     return jsonResponse(feed);
   }
 

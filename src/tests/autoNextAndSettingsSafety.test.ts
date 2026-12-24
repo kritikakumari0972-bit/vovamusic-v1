@@ -294,6 +294,30 @@ describe('autoNextResolver & song-end continuity', () => {
     expect(pickDirectAudioFallbackUrl(saavnWrapped)).toBe(
       'https://aac.saavncdn.com/kesariya_320.mp4'
     );
+
+    const previewOnlyTrack = makeTrack('fb3_preview_only', 'No Roots', 'Alice Merton', {
+      availableSources: [
+        {
+          provider: 'itunes',
+          providerTrackId: 'it_1',
+          streamUrl: 'https://audio-ssl.itunes.apple.com/itunes-assets/preview.m4a',
+          quality: '30s Preview',
+          format: 'm4a',
+          isFullTrack: false,
+          isDownloadable: false,
+        },
+        {
+          provider: 'deezer',
+          providerTrackId: 'dz_1',
+          streamUrl: 'https://cdnt-preview.dzcdn.net/api/1/1/preview.mp3',
+          quality: '30s Preview',
+          format: 'mp3',
+          isFullTrack: false,
+          isDownloadable: false,
+        },
+      ],
+    });
+    expect(pickDirectAudioFallbackUrl(previewOnlyTrack)).toBe('');
   });
 
   it('picks Auto Radio next track deterministically aligned with index 0 while avoiding skipped and immediate-repeat artists', () => {

@@ -24,6 +24,11 @@ import {
   buildTrackArtworkCandidates,
   useResilientArtwork,
 } from '../../hooks/useResilientArtwork';
+import {
+  loadInterestProfile,
+  buildTasteSummary,
+  decayScore,
+} from '../../services/player/userInterestEngine';
 
 type HomeFilterTab = 'all' | 'india' | 'global' | 'moods';
 
@@ -52,6 +57,23 @@ interface MoodCardData {
 
 const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
 const HERO_AUTO_MS = 7000;
+const HOME_FEED_LOCAL_CACHE_KEY = 'novamusic_home_feed_cache_v3';
+
+function getClient12HourCycleKey(): { cycleKey: string; nextRefreshAt: number } {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  const h = now.getHours();
+  const slot = h < 12 ? '00' : '12';
+  const nextBoundary = h < 12
+    ? new Date(y, now.getMonth(), now.getDate(), 12, 0, 5, 0).getTime()
+    : new Date(y, now.getMonth(), now.getDate() + 1, 0, 0, 5, 0).getTime();
+  return {
+    cycleKey: `${y}-${m}-${d}:${slot}`,
+    nextRefreshAt: nextBoundary,
+  };
+}
 
 function formatDuration(secs?: number): string {
   if (!secs || Number.isNaN(secs) || secs <= 0) return '';
@@ -1224,6 +1246,8 @@ export const HomeView: React.FC<HomeViewProps> = ({ onOpenArtist }) => {
 
   const [trendingTracks, setTrendingTracks] = useState<Track[]>([]);
   const [recommendedTracks, setRecommendedTracks] = useState<Track[]>([]);
+  const [partyTracks, setPartyTracks] = useState<Track[]>([]);
+  const [tasteLabel, setTasteLabel] = useState<string>('Picked For You');
   const [topChartsTracks, setTopChartsTracks] = useState<Track[]>([]);
   const [featuredArtists, setFeaturedArtists] = useState<
     Array<{ id: string; name: string; imageUrl: string; genre?: string; region?: string }>
@@ -1253,6 +1277,15 @@ export const HomeView: React.FC<HomeViewProps> = ({ onOpenArtist }) => {
     if (!data) return;
     if (Array.isArray(data.trending)) setTrendingTracks(data.trending);
     if (Array.isArray(data.recommended)) setRecommendedTracks(data.recommended);
+    if (typeof data.tasteLabel === 'string' && data.tasteLabel.trim()) {
+      setTasteLabel(data.tasteLabel.trim());
+    }
+    const incomingParty = Array.isArray(data.party)
+      ? data.party
+      : Array.isArray(data.international?.party)
+      ? data.international.party
+      : null;
+    if (incomingParty) setPartyTracks(incomingParty);
     if (Array.isArray(data.topCharts)) setTopChartsTracks(data.topCharts);
     if (Array.isArray(data.featuredArtists)) setFeaturedArtists(data.featuredArtists);
     if (data.national) {
@@ -1281,18 +1314,153 @@ export const HomeView: React.FC<HomeViewProps> = ({ onOpenArtist }) => {
 
   useEffect(() => {
     let isMounted = true;
-    fetch('/api/home/feed')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
+    let boundaryTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const loadPersonalizedFeed = async (forceFetch = false) => {
+      const { cycleKey, nextRefreshAt } = getClient12HourCycleKey();
+      const tzOffset = new Date().getTimezoneOffset();
+
+      // Gather user taste signals (favorites + listening history + interest profile)
+      const [historyEntries, favorites] = await Promise.all([
+        dbService.getHistory(30).catch(() => [] as Array<{ id: string; track: Track; timestamp: number }>),
+        dbService.getFavorites().catch(() => [] as Track[]),
+      ]);
+      const historyTracks: Track[] = historyEntries.map((h) => h.track).filter(Boolean);
+      const profile = loadInterestProfile();
+      const now = Date.now();
+      const tasteSummary = buildTasteSummary(profile, now);
+
+      const topProfileArtists = Object.values(profile.artists || {})
+        .map((entry) => ({
+          name: entry.label,
+          score: decayScore(entry.score, entry.updatedAt, now),
+        }))
+        .filter((x) => x.score >= 1.5 && Boolean(x.name))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 6)
+        .map((x) => x.name);
+
+      const historyArtists = [...favorites.slice(0, 4), ...historyTracks.slice(0, 6)]
+        .map((t) => getPrimaryArtist(t.artist))
+        .filter((a) => a && a !== 'Unknown Artist');
+
+      const mergedArtists = Array.from(new Set([...tasteSummary.topArtists, ...topProfileArtists, ...historyArtists])).slice(0, 6);
+      const topProfileVibes = Object.values(profile.vibes || {})
+        .map((entry) => ({ label: entry.label, score: decayScore(entry.score, entry.updatedAt, now) }))
+        .filter((x) => x.score >= 1.0 && Boolean(x.label))
+        .sort((a, b) => b.score - a.score)
+        .map((x) => x.label.toLowerCase());
+      const favGenres = [...favorites.slice(0, 5), ...historyTracks.slice(0, 5)]
+        .map((t) => String(t.genre || '').toLowerCase().trim())
+        .filter((g) => g && g !== 'music');
+      const mergedGenres = Array.from(new Set([...topProfileVibes, ...favGenres])).slice(0, 5);
+
+      const mergedLanguages = Array.from(
+        new Set(
+          Object.values(profile.languages || {})
+            .map((entry) => ({ label: entry.label, score: decayScore(entry.score, entry.updatedAt, now) }))
+            .filter((x) => x.score >= 1.0 && Boolean(x.label))
+            .sort((a, b) => b.score - a.score)
+            .map((x) => x.label.toLowerCase())
+        )
+      ).slice(0, 4);
+      const primaryVibe = tasteSummary.topVibe || topProfileVibes[0] || '';
+      const excludeTitles = historyTracks.slice(0, 8).map((t) => t.title).filter(Boolean);
+
+      const interestSig = `${mergedArtists.join('|')}::${mergedGenres.join('|')}::${mergedLanguages.join('|')}::${primaryVibe}`;
+
+      try {
+        const rawCache = localStorage.getItem(HOME_FEED_LOCAL_CACHE_KEY);
+        if (!forceFetch && rawCache) {
+          const parsed = JSON.parse(rawCache);
+          if (parsed?.payload) {
+            // Hydrate immediately so Home feels instant even offline/slow network
+            if (isMounted) {
+              applyFeedPayload(parsed.payload);
+              setIsLoading(false);
+            }
+            if (
+              parsed.cycleKey === cycleKey &&
+              parsed.interestSig === interestSig &&
+              Date.now() < Number(parsed.nextRefreshAt || 0)
+            ) {
+              return;
+            }
+          }
+        }
+      } catch {
+        // ignore storage parse failure
+      }
+
+      const qs = new URLSearchParams();
+      qs.set('tzOffset', String(tzOffset));
+      if (mergedArtists.length > 0) qs.set('artists', mergedArtists.join(','));
+      if (mergedGenres.length > 0) qs.set('genres', mergedGenres.join(','));
+      if (mergedLanguages.length > 0) qs.set('languages', mergedLanguages.join(','));
+      if (primaryVibe) qs.set('vibe', primaryVibe);
+      if (excludeTitles.length > 0) qs.set('exclude', excludeTitles.join(','));
+      if (forceFetch) qs.set('refresh', '1');
+
+      try {
+        const res = await fetch(`/api/home/feed?${qs.toString()}`);
+        const data = res.ok ? await res.json() : null;
         if (!isMounted || !data) return;
         applyFeedPayload(data);
-      })
-      .catch(() => {})
-      .finally(() => {
+        try {
+          localStorage.setItem(
+            HOME_FEED_LOCAL_CACHE_KEY,
+            JSON.stringify({
+              cycleKey: data.cycleKey || cycleKey,
+              nextRefreshAt: Number(data.nextRefreshAt || nextRefreshAt),
+              interestSig,
+              payload: data,
+            })
+          );
+        } catch {
+          // ignore storage quota errors
+        }
+      } catch {
+        // ignore transient network errors
+      } finally {
         if (isMounted) setIsLoading(false);
-      });
+      }
+    };
+
+    const schedule12HourRefresh = () => {
+      if (boundaryTimer) clearTimeout(boundaryTimer);
+      const { nextRefreshAt } = getClient12HourCycleKey();
+      const delay = Math.max(5000, Math.min(nextRefreshAt - Date.now() + 1500, 12 * 60 * 60 * 1000 + 5000));
+      boundaryTimer = setTimeout(() => {
+        if (!isMounted) return;
+        loadPersonalizedFeed(true).finally(() => schedule12HourRefresh());
+      }, delay);
+    };
+
+    loadPersonalizedFeed(false);
+    schedule12HourRefresh();
+
+    const handleResumeCheck = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      try {
+        const rawCache = localStorage.getItem(HOME_FEED_LOCAL_CACHE_KEY);
+        const parsed = rawCache ? JSON.parse(rawCache) : null;
+        const { cycleKey } = getClient12HourCycleKey();
+        if (!parsed || parsed.cycleKey !== cycleKey || Date.now() >= Number(parsed.nextRefreshAt || 0)) {
+          loadPersonalizedFeed(false);
+          schedule12HourRefresh();
+        }
+      } catch {
+        loadPersonalizedFeed(false);
+      }
+    };
+
+    window.addEventListener('focus', handleResumeCheck);
+    document.addEventListener('visibilitychange', handleResumeCheck);
     return () => {
       isMounted = false;
+      if (boundaryTimer) clearTimeout(boundaryTimer);
+      window.removeEventListener('focus', handleResumeCheck);
+      document.removeEventListener('visibilitychange', handleResumeCheck);
     };
   }, [applyFeedPayload]);
 
@@ -1302,7 +1470,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onOpenArtist }) => {
     setLoadingCategoryMap((prev) => ({ ...prev, [categoryKey]: true }));
     try {
       const res = await fetch(
-        `/api/home/category-more?category=${encodeURIComponent(categoryKey)}&page=${nextPage}`
+        `/api/home/category-more?category=${encodeURIComponent(categoryKey)}&page=${nextPage}&tzOffset=${new Date().getTimezoneOffset()}`
       );
       if (res.ok) {
         const data = await res.json();
@@ -1310,6 +1478,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onOpenArtist }) => {
         if (incoming.length > 0) {
           const setters: Record<string, React.Dispatch<React.SetStateAction<Track[]>>> = {
             trending: setTrendingTracks,
+            party: setPartyTracks,
             bollywood: setNationalBolly,
             punjabi: setNationalPunjabi,
             haryanvi: setNationalHaryanvi,
@@ -1358,6 +1527,14 @@ export const HomeView: React.FC<HomeViewProps> = ({ onOpenArtist }) => {
   const moodCards: MoodCardData[] = useMemo(
     () => [
       {
+        id: 'party',
+        label: 'Party Hits',
+        caption: 'Turn up the night',
+        tracks: partyTracks,
+        accentFrom: 'rgba(217, 70, 239, 0.72)',
+        accentTo: 'rgba(28, 12, 44, 0.9)',
+      },
+      {
         id: 'romantic',
         label: 'Romantic',
         caption: 'Soft melodies',
@@ -1382,14 +1559,6 @@ export const HomeView: React.FC<HomeViewProps> = ({ onOpenArtist }) => {
         accentTo: 'rgba(17, 12, 34, 0.9)',
       },
       {
-        id: 'sad',
-        label: 'Sad',
-        caption: 'Rainy mood',
-        tracks: internationalSad,
-        accentFrom: 'rgba(51, 65, 85, 0.75)',
-        accentTo: 'rgba(10, 14, 24, 0.9)',
-      },
-      {
         id: 'motivational',
         label: 'Workout',
         caption: 'High energy',
@@ -1398,7 +1567,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onOpenArtist }) => {
         accentTo: 'rgba(30, 14, 10, 0.88)',
       },
     ],
-    [internationalRomantic, internationalRelax, internationalPhonk, internationalSad, internationalMotivational]
+    [partyTracks, internationalRomantic, internationalRelax, internationalPhonk, internationalMotivational]
   );
 
   const homeArtists = useMemo(() => {
@@ -1581,17 +1750,45 @@ export const HomeView: React.FC<HomeViewProps> = ({ onOpenArtist }) => {
                 transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
                 className="space-y-10 sm:space-y-12"
               >
+                {/* Personalized Picked For You Shelf */}
+                {activeFilter === 'all' && recommendedTracks.length > 0 && (
+                  <MusicShelf
+                    sectionId="cat-recommended"
+                    categoryKey="trending"
+                    title={tasteLabel || 'Picked For You'}
+                    tracks={recommendedTracks}
+                    layout="rail"
+                    onOpenArtist={onOpenArtist}
+                    onLoadMore={handleLoadMoreCategory}
+                    isLoadingMore={Boolean(loadingCategoryMap['trending'])}
+                  />
+                )}
+
                 {/* Trending Shelf */}
                 {activeFilter === 'all' && trendingTracks.length > 0 && (
                   <MusicShelf
                     sectionId="cat-trending"
                     categoryKey="trending"
-                    title="Trending"
+                    title="Trending Now"
                     tracks={trendingTracks}
                     layout="rail"
                     onOpenArtist={onOpenArtist}
                     onLoadMore={handleLoadMoreCategory}
                     isLoadingMore={Boolean(loadingCategoryMap['trending'])}
+                  />
+                )}
+
+                {/* Party Hits Shelf */}
+                {activeFilter === 'all' && partyTracks.length > 0 && (
+                  <MusicShelf
+                    sectionId="cat-party"
+                    categoryKey="party"
+                    title="Party Hits"
+                    tracks={partyTracks}
+                    layout="rail"
+                    onOpenArtist={onOpenArtist}
+                    onLoadMore={handleLoadMoreCategory}
+                    isLoadingMore={Boolean(loadingCategoryMap['party'])}
                   />
                 )}
 
@@ -1790,6 +1987,18 @@ export const HomeView: React.FC<HomeViewProps> = ({ onOpenArtist }) => {
                       onLoadMore={handleLoadMoreCategory}
                       isLoadingMore={Boolean(loadingCategoryMap['pop'])}
                     />
+                    {activeFilter === 'global' && partyTracks.length > 0 && (
+                      <MusicShelf
+                        sectionId="cat-global-party"
+                        categoryKey="party"
+                        title="Party Hits"
+                        tracks={partyTracks}
+                        layout={shelfLayout}
+                        onOpenArtist={onOpenArtist}
+                        onLoadMore={handleLoadMoreCategory}
+                        isLoadingMore={Boolean(loadingCategoryMap['party'])}
+                      />
+                    )}
                     <MusicShelf
                       sectionId="cat-rock"
                       categoryKey="rock"
@@ -1816,6 +2025,16 @@ export const HomeView: React.FC<HomeViewProps> = ({ onOpenArtist }) => {
                 {/* Moods */}
                 {activeFilter === 'moods' && (
                   <>
+                    <MusicShelf
+                      sectionId="cat-party-moods"
+                      categoryKey="party"
+                      title="Party Hits"
+                      tracks={partyTracks}
+                      layout="grid"
+                      onOpenArtist={onOpenArtist}
+                      onLoadMore={handleLoadMoreCategory}
+                      isLoadingMore={Boolean(loadingCategoryMap['party'])}
+                    />
                     <MusicShelf
                       sectionId="cat-romantic"
                       categoryKey="romantic"

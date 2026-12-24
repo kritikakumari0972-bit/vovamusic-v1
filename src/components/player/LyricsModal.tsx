@@ -31,6 +31,7 @@ import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artw
 import { saveBlobToDevice } from '../../utils/nativeSaveFile';
 import { WavyProgressBar } from './WavyProgressBar';
 import { LyricQuoteCardModal } from './LyricQuoteCardModal';
+import { AmbientBlurredBackdrop } from './AmbientBlurredBackdrop';
 import {
   ActiveLyricState,
   LyricsFontStyle,
@@ -995,30 +996,21 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
         isClosing ? 'nm-lyrics-exit' : 'nm-lyrics-enter'
       }`}
     >
-      {/* Living Full-Bleed GPU-Composited Backdrop (No full-screen CSS Gaussian blur to eliminate desktop/smart-board flicker) */}
+      {/* Deeply Diffused Liquid-Bokeh Backdrop (Never exposes raw artwork photos, zero desktop/smart-board flicker) */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-        <img
-          key={`ly-bg-a-${currentTrack.id}-${activeArtwork}`}
-          src={activeArtwork}
-          alt=""
-          decoding="async"
-          referrerPolicy="no-referrer"
-          onError={handleArtworkError}
-          className="absolute inset-0 w-full h-full object-cover scale-105 saturate-115 opacity-16 [transform:translateZ(0)]"
+        <AmbientBlurredBackdrop
+          artworkUrl={activeArtwork}
+          palette={bannerPalette}
+          blurIntensity={customization.blurIntensity}
+          isPlaying={isPlaying}
+          reduceAnimations={prefersReducedMotion || customization.reduceAnimations}
+          variant="lyrics"
         />
         <div
           ref={auraRef}
           className="absolute inset-0 opacity-85 transform-gpu transition-[opacity] duration-500"
           style={{
             background: `radial-gradient(ellipse 68% 58% at 22% 28%, ${bannerPalette.glowStrong}, transparent 64%), radial-gradient(ellipse 62% 54% at 80% 74%, ${bannerPalette.glowSoft}, transparent 62%)`,
-          }}
-        />
-        {/* Neutral Contrast Scrim for WCAG legibility across bright & dark artwork */}
-        <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/68 to-black/92" />
-        <div
-          className="absolute inset-0"
-          style={{
-            background: 'radial-gradient(ellipse at 50% 48%, transparent 32%, rgba(5, 5, 7, 0.56) 100%)',
           }}
         />
       </div>

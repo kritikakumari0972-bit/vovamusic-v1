@@ -27,6 +27,8 @@ import {
   isUnrequestedJunkOrSlopTrack,
   parseQueryEditAllowances,
   PURE_COVER_BAND_OR_ALBUM_RE,
+  queryExplicitlyNamesArtist,
+  shouldAllowStudioRemixEdition,
   shouldSuppressSameTitleCoverTrack,
 } from '../ai/junkMusicFilter';
 
@@ -71,7 +73,7 @@ export class RankingEngine {
     const scoredTracks = tracks.map((track, index) => {
       const isHardJunk =
         MatchingEngine.isJunkTrack(track.title, track.artist, rawQuery, track.album) ||
-        isUnrequestedJunkOrSlopTrack({ title: track.title, artist: track.artist, album: track.album, query: rawQuery }) ||
+        isUnrequestedJunkOrSlopTrack({ title: track.title, artist: track.artist, album: track.album, query: rawQuery, playCount: track.playCount }) ||
         isTributeOrImpostorArtist(track.artist, rawQuery);
 
       let score = isHardJunk
@@ -148,7 +150,17 @@ export class RankingEngine {
         }
 
         // Suppress unrequested variant duplicates when a clean non-junk original of the same song exists
-        if (curVarTag && !allow.allowAnyVariant) {
+        // Never suppress when the variant is an authorized studio remix edition (e.g. KALYANI (Remix) ft. Shreya Ghoshal)
+        // or explicitly carries an artist named in the query that the base sibling lacks!
+        const allowStudioEditionVariant = shouldAllowStudioRemixEdition(
+          track.title,
+          track.artist || '',
+          track.album || '',
+          rawQuery,
+          track.playCount || 0
+        );
+        if (curVarTag && !allow.allowAnyVariant && !allowStudioEditionVariant) {
+          const curMatchesNamedArtist = queryExplicitlyNamesArtist(rawQuery, track.artist || '', curCore);
           const hasCleanOriginalSibling = tracks.some((other) => {
             if (other === track) return false;
             if (extractTrackVariantTag(other.title || '')) return false;
@@ -159,7 +171,11 @@ export class RankingEngine {
               return false;
             }
             const oCore = MatchingEngine.extractCoreTitle(other.title);
-            return Boolean(oCore && curCore && areTitleEquivalent(oCore, curCore));
+            if (!(oCore && curCore && areTitleEquivalent(oCore, curCore))) return false;
+            if (curMatchesNamedArtist && !queryExplicitlyNamesArtist(rawQuery, other.artist || '', oCore)) {
+              return false;
+            }
+            return true;
           });
           if (hasCleanOriginalSibling) {
             isUnrequestedVariantDup = true;
@@ -452,14 +468,24 @@ export class RankingEngine {
       prefs.userWantsInstrumental ||
       Boolean(prefs.explicitEditOrCrossover);
 
+    const allowNamedStudioEdition =
+      shouldAllowStudioRemixEdition(track.title, track.artist || '', track.album || '', rawNormalized, track.playCount || 0) ||
+      (Boolean(extractTrackVariantTag(track.title || '')) &&
+        queryExplicitlyNamesArtist(rawNormalized, track.artist || '', coreTitle));
+
     // 4. Version preference & authenticity
     if (version === 'original') {
       if (!explicitVariantWanted) {
         score += intent.isCategorySearch ? 300 : 220;
       }
     } else if (version === 'remix') {
-      if (prefs.userWantsRemix) {
+      if (
+        prefs.userWantsRemix ||
+        (allowNamedStudioEdition && queryExplicitlyNamesArtist(rawNormalized, track.artist || '', coreTitle))
+      ) {
         score += 1800;
+      } else if (allowNamedStudioEdition) {
+        score += 80;
       } else {
         score -= 450;
       }
@@ -525,6 +551,7 @@ export class RankingEngine {
     const varTag = extractTrackVariantTag(track.title || '');
     if (
       varTag &&
+      !allowNamedStudioEdition &&
       !prefs.explicitEditOrCrossover &&
       !prefs.userWantsRemix &&
       !prefs.userWantsSlowed &&

@@ -57,6 +57,7 @@ import { shareTextNativeOrClipboard } from '../../utils/nativeSaveFile';
 import { isSafeMediaOrLinkUrl, isValidYouTubeVideoId } from '../../utils/officialVideoMatcher';
 import { SmoothVolumeSlider } from './SmoothVolumeSlider';
 import { useResilientArtwork } from '../../hooks/useResilientArtwork';
+import { AmbientBlurredBackdrop } from './AmbientBlurredBackdrop';
 
 const SPEED_OPTIONS = [0.75, 1.0, 1.25, 1.5];
 
@@ -509,35 +510,16 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean }> = ({
         isAmoled ? 'bg-black' : 'bg-[#05060d]'
       } select-none overflow-hidden ${isClosing ? 'nm-player-exit' : 'nm-player-enter'}`}
     >
-      {/* Rich GPU-Composited Album Artwork Backdrop (Zero CSS Gaussian blur to prevent desktop flicker) */}
+      {/* Deeply Diffused Liquid-Bokeh Backdrop (Never exposes raw cover image pixels, zero desktop flicker) */}
       {!isAmoled && (
-        <div
-          className="pointer-events-none absolute inset-0 overflow-hidden"
-          aria-hidden="true"
-        >
-          <img
-            key={`bg-a-${currentTrack.id}`}
-            src={activeArtwork}
-            alt=""
-            referrerPolicy="no-referrer"
-            decoding="async"
-            onError={handleArtworkError}
-            className={`w-full h-full object-cover ${
-              customization.blurIntensity === 'off'
-                ? 'opacity-12'
-                : customization.blurIntensity === 'rich'
-                ? 'opacity-22'
-                : 'opacity-16'
-            } scale-105 saturate-115 [transform:translateZ(0)]`}
-          />
-          <div
-            className="absolute inset-0 opacity-90 transition-opacity duration-300"
-            style={{
-              background: `radial-gradient(ellipse 72% 58% at 24% 26%, ${bannerPalette.glowStrong}, transparent 62%), radial-gradient(ellipse 68% 54% at 76% 74%, ${bannerPalette.glowSoft}, transparent 62%)`,
-            }}
-          />
-          <div className="absolute inset-0 bg-gradient-to-b from-[#05060d]/82 via-[#05060d]/68 to-[#05060d]/95" />
-        </div>
+        <AmbientBlurredBackdrop
+          artworkUrl={activeArtwork}
+          palette={bannerPalette}
+          blurIntensity={customization.blurIntensity}
+          isPlaying={isPlaying}
+          reduceAnimations={customization.reduceAnimations}
+          variant="player"
+        />
       )}
 
       {isFullscreenLayout && !inPlayerVideoMode && (

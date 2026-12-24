@@ -507,6 +507,14 @@ export const SearchView: React.FC<SearchViewProps> = ({
       const titleAlreadyInQuery = Boolean(
         detectedTitle && MatchingEngine.phraseTokenCoverage(q, detectedTitle) >= 0.72
       );
+      const catalogAlreadyHasDetectedTitle = Boolean(
+        detectedTitle &&
+          catalogData?.tracks?.some(
+            (t) =>
+              MatchingEngine.phraseTokenCoverage(detectedTitle, t.title) >= 0.8 &&
+              ((t.playCount || 0) >= 15000 || (t.availableSources?.length || 0) >= 2)
+          )
+      );
       const shouldRefetchCanonicalCatalog =
         hasDetectedRealSong &&
         !aiFoundMovieSoundtrack &&
@@ -515,7 +523,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
         canonicalKeywords.toLowerCase() !== q.toLowerCase() &&
         (aiFoundLyricOrClue ||
           isExplicitLyricOrPromptSyntax ||
-          !titleAlreadyInQuery ||
+          (!titleAlreadyInQuery && !catalogAlreadyHasDetectedTitle) ||
           !catalogData ||
           catalogData.tracks.length < 3);
 
@@ -1010,6 +1018,144 @@ export const SearchView: React.FC<SearchViewProps> = ({
       {/* Results Content */}
       {!loading && searched && (
         <div className="space-y-9 sonic-enter">
+          {/* Detected Artist Spotlight ON TOP when user searches for a specific artist */}
+          {(activeTab === 'all' || activeTab === 'artists') &&
+            detectedIntent?.isArtistQuery &&
+            (detectedIntent.detectedPrimaryArtist || artists[0]) && (() => {
+              const primaryArt = detectedIntent.detectedPrimaryArtist || artists[0];
+              const artImg = getArtistAvatarUrl(primaryArt.name, primaryArt.imageUrl);
+              const artistTracks = results.filter((t) =>
+                t.artist.toLowerCase().includes(primaryArt.name.toLowerCase())
+              );
+              const queueForArtist = artistTracks.length > 0 ? artistTracks : results;
+
+              return (
+                <section className="nm-keep-dark relative isolate overflow-hidden rounded-2xl bg-[#10111b] border border-white/10 p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-5">
+                  <img
+                    key={`sv-art-bg-${primaryArt.name}-${artImg}`}
+                    src={artImg}
+                    alt=""
+                    aria-hidden="true"
+                    referrerPolicy="no-referrer"
+                    className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-105 opacity-16 [transform:translateZ(0)]"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#09090f]/92 via-[#09090f]/75 to-[#09090f]/60"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => onOpenArtist && onOpenArtist(primaryArt.name)}
+                    className="relative z-10 flex items-center gap-4 sm:gap-5 min-w-0 flex-1 w-full text-left cursor-pointer group"
+                  >
+                    <div className="w-20 h-20 rounded-full overflow-hidden bg-neutral-900 border border-white/20 shrink-0 shadow-xl">
+                      <img
+                        key={`sv-art-av-${primaryArt.name}-${artImg}`}
+                        src={artImg}
+                        alt={primaryArt.name}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const fb = getArtistAvatarUrl(primaryArt.name);
+                          if ((e.target as HTMLImageElement).src !== fb) {
+                            (e.target as HTMLImageElement).src = fb;
+                          }
+                        }}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    </div>
+
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-white/75">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                        <span>Artist</span>
+                      </div>
+                      <h2 className="text-xl sm:text-2xl font-extrabold text-white truncate group-hover:underline">
+                        {primaryArt.name}
+                      </h2>
+                      <p className="text-xs text-white/70 truncate tabular-nums">
+                        {[
+                          primaryArt.genre && primaryArt.genre !== 'Music' ? primaryArt.genre : null,
+                          primaryArt.totalAlbums ? `${primaryArt.totalAlbums} albums` : null,
+                          primaryArt.fanCount ? `${primaryArt.fanCount.toLocaleString()} listeners` : null,
+                          artistTracks.length > 0 ? `${artistTracks.length} songs` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    </div>
+                  </button>
+
+                  <div className="relative z-10 flex items-center gap-2.5 shrink-0 w-full sm:w-auto justify-end">
+                    {queueForArtist.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => playTrack(queueForArtist[0], queueForArtist, 'search')}
+                        className="nm-keep-white inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white text-neutral-950 hover:bg-neutral-200 font-bold text-xs shadow-lg transition whitespace-nowrap cursor-pointer"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>Play Top Songs</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onOpenArtist && onOpenArtist(primaryArt.name)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white font-semibold text-xs transition whitespace-nowrap cursor-pointer"
+                    >
+                      <span>View Artist</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </section>
+              );
+            })()}
+
+          {activeTab === 'all' && detectedIntent?.isArtistQuery && artists.length > 1 && (
+            <section className="space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-bold text-white tracking-tight">Artists</h2>
+                {artists.length > 6 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('artists')}
+                    className="text-xs font-semibold text-neutral-400 hover:text-white transition cursor-pointer tabular-nums"
+                  >
+                    See all {artists.length}
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
+                {artists.slice(0, 6).map((art, idx) => (
+                  <button
+                    key={`top-art-${art.id}-${idx}`}
+                    type="button"
+                    onClick={() => onOpenArtist && onOpenArtist(art.name)}
+                    className="group w-full p-3 rounded-2xl bg-white/[0.025] hover:bg-white/[0.07] border border-transparent hover:border-white/10 transition cursor-pointer text-center flex flex-col items-center"
+                  >
+                    <div className="w-24 h-24 rounded-full overflow-hidden bg-neutral-900 mb-3 border border-white/10 shadow-md">
+                      <img
+                        key={`sv-top-art-card-${art.id}-${getArtistAvatarUrl(art.name, art.imageUrl)}`}
+                        src={getArtistAvatarUrl(art.name, art.imageUrl)}
+                        alt={art.name}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const fb = getArtistAvatarUrl(art.name);
+                          if ((e.target as HTMLImageElement).src !== fb) {
+                            (e.target as HTMLImageElement).src = fb;
+                          }
+                        }}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    </div>
+                    <h3 className="font-semibold text-xs text-white truncate max-w-full">{art.name}</h3>
+                    <p className="text-[11px] text-neutral-400 truncate max-w-full mt-0.5">{art.genre || 'Artist'}</p>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
           {/* Songs Section — Spotlight Split on All tab, Full List on Songs tab */}
           {(activeTab === 'songs' || activeTab === 'all') && (
             <section className="space-y-4">
@@ -1134,8 +1280,10 @@ export const SearchView: React.FC<SearchViewProps> = ({
                   {results.length > 1 && (
                     <div className="space-y-3 min-w-0">
                       <div className="flex items-center justify-between gap-2">
-                        <h2 className="text-base font-bold text-white tracking-tight">Songs</h2>
-                        {results.length > 5 && (
+                        <h2 className="text-base font-bold text-white tracking-tight">
+                          {detectedIntent?.isCategorySearch ? 'Top matching hits' : 'Songs'}
+                        </h2>
+                        {results.length > (detectedIntent?.isCategorySearch ? 12 : 5) && (
                           <button
                             type="button"
                             onClick={() => setActiveTab('songs')}
@@ -1146,7 +1294,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                         )}
                       </div>
                       <div className="space-y-0.5">
-                        {results.slice(1, 5).map((track, idx) => (
+                        {results.slice(1, detectedIntent?.isCategorySearch ? 12 : 5).map((track, idx) => (
                           <TrackRow
                             key={`${track.id}-${idx}`}
                             track={track}
@@ -1237,99 +1385,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
             </section>
           )}
 
-          {/* Artists Section */}
-          {(activeTab === 'all' || activeTab === 'artists') &&
-            detectedIntent?.isArtistQuery &&
-            (detectedIntent.detectedPrimaryArtist || artists[0]) && (() => {
-              const primaryArt = detectedIntent.detectedPrimaryArtist || artists[0];
-              const artImg = getArtistAvatarUrl(primaryArt.name, primaryArt.imageUrl);
-              const artistTracks = results.filter((t) =>
-                t.artist.toLowerCase().includes(primaryArt.name.toLowerCase())
-              );
-              const queueForArtist = artistTracks.length > 0 ? artistTracks : results;
-
-              return (
-                <section className="nm-keep-dark relative isolate overflow-hidden rounded-2xl bg-[#10111b] border border-white/10 p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-5">
-                  <img
-                    key={`sv-art-bg-${primaryArt.name}-${artImg}`}
-                    src={artImg}
-                    alt=""
-                    aria-hidden="true"
-                    referrerPolicy="no-referrer"
-                    className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-105 opacity-16 [transform:translateZ(0)]"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#09090f]/92 via-[#09090f]/75 to-[#09090f]/60"
-                  />
-
-                  <button
-                    type="button"
-                    onClick={() => onOpenArtist && onOpenArtist(primaryArt.name)}
-                    className="relative z-10 flex items-center gap-4 sm:gap-5 min-w-0 flex-1 w-full text-left cursor-pointer group"
-                  >
-                    <div className="w-20 h-20 rounded-full overflow-hidden bg-neutral-900 border border-white/20 shrink-0 shadow-xl">
-                      <img
-                        key={`sv-art-av-${primaryArt.name}-${artImg}`}
-                        src={artImg}
-                        alt={primaryArt.name}
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          const fb = getArtistAvatarUrl(primaryArt.name);
-                          if ((e.target as HTMLImageElement).src !== fb) {
-                            (e.target as HTMLImageElement).src = fb;
-                          }
-                        }}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                    </div>
-
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-1.5 text-xs font-medium text-white/75">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                        <span>Artist</span>
-                      </div>
-                      <h2 className="text-xl sm:text-2xl font-extrabold text-white truncate group-hover:underline">
-                        {primaryArt.name}
-                      </h2>
-                      <p className="text-xs text-white/70 truncate tabular-nums">
-                        {[
-                          primaryArt.genre && primaryArt.genre !== 'Music' ? primaryArt.genre : null,
-                          primaryArt.totalAlbums ? `${primaryArt.totalAlbums} albums` : null,
-                          primaryArt.fanCount ? `${primaryArt.fanCount.toLocaleString()} listeners` : null,
-                          artistTracks.length > 0 ? `${artistTracks.length} songs` : null,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </p>
-                    </div>
-                  </button>
-
-                  <div className="relative z-10 flex items-center gap-2.5 shrink-0 w-full sm:w-auto justify-end">
-                    {queueForArtist.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => playTrack(queueForArtist[0], queueForArtist, 'search')}
-                        className="nm-keep-white inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white text-neutral-950 hover:bg-neutral-200 font-bold text-xs shadow-lg transition whitespace-nowrap cursor-pointer"
-                      >
-                        <Play className="w-3.5 h-3.5 fill-current" />
-                        <span>Play Top Songs</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => onOpenArtist && onOpenArtist(primaryArt.name)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white font-semibold text-xs transition whitespace-nowrap cursor-pointer"
-                    >
-                      <span>View Artist</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </section>
-              );
-            })()}
-
-          {(activeTab === 'all' || activeTab === 'artists') && artists.length > 0 && (
+          {(activeTab === 'artists' || (activeTab === 'all' && !detectedIntent?.isArtistQuery)) && artists.length > 0 && (
             <section className="space-y-3.5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-base font-bold text-white tracking-tight">Artists</h2>

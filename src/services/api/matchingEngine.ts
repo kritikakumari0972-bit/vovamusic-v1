@@ -20,6 +20,9 @@ import {
   isSelfTitledOrEmptyAlbum,
   isUnrequestedJunkOrSlopTrack,
   matchesCanonicalAlbumAnchor,
+  parseQueryEditAllowances,
+  queryExplicitlyNamesArtist,
+  shouldAllowStudioRemixEdition,
 } from '../ai/junkMusicFilter';
 
 export type VersionType = 'original' | 'remix' | 'slowed' | 'cover' | 'live' | 'instrumental';
@@ -271,6 +274,7 @@ export class MatchingEngine {
     const q = (query || '').toLowerCase();
     const combined = `${t} ${a} ${al}`;
 
+    const qAllow = parseQueryEditAllowances(query);
     if (isUnrequestedJunkOrSlopTrack({ title, artist, album, query })) {
       return true;
     }
@@ -286,16 +290,20 @@ export class MatchingEngine {
     }
 
     if (
-      /\b(vocals only|vocal only|acapp?ella|a\s*capp?ella|inspired by(?!\s+(?:the\s+)?(?:motion\s+picture|film|movie|series|show|anime|game|original))|reimagined|recreated|synthwave|chiptune|8[- ]?bit|music box|rock am ring|live from apple music|apple\s+music\s+live:?|t[\s-]*series\s+acoustics|the\s+unwind\s+mix|unwind\s+mix|covers?\s+at\s+work|soft\s+bollywood\s+covers?|melodies\s+of\b|moments\s+with\b|bollywood\s+revisited|revisited\s+vol|unplugged cover|nu rock city|unofficial music video|unofficial video|unofficial audio|sound-?alike|phonk|piano\s+(?:special|version|cover)|piano\s+house|chill\s+house|hypertechno|hardstyle|ambient\s+version|on\s+vacation\s+version|arabic\s+version|reggae\s+version|reggaeton\s+version|unreale?a?sed|version\s+by|chipmunks?|low\s+fidelity|dnb\s+flip)\b|\(\s*[^)]*\bflip\b[^)]*\)/i.test(
+      /\b(vocals only|vocal only|acapp?ella|a\s*capp?ella|inspired by(?!\s+(?:the\s+)?(?:motion\s+picture|film|movie|series|show|anime|game|original))|reimagined|recreated|synthwave|chiptune|8[- ]?bit|music box|rock am ring|live from apple music|apple\s+music\s+live:?|t[\s-]*series\s+acoustics|the\s+unwind\s+mix|unwind\s+mix|covers?\s+at\s+work|soft\s+bollywood\s+covers?|melodies\s+of\b|moments\s+with\b|bollywood\s+revisited|revisited\s+vol|unplugged cover|nu rock city|unofficial music video|unofficial video|unofficial audio|sound-?alike|piano\s+(?:special|version|cover)|piano\s+house|chill\s+house|hypertechno|hardstyle|ambient\s+version|on\s+vacation\s+version|arabic\s+version|reggae\s+version|reggaeton\s+version|unreale?a?sed|version\s+by|chipmunks?|low\s+fidelity|dnb\s+flip|full\s+jukebox|audio\s+jukebox|video\s+jukebox|capcut|velocity\s+edit|alight\s+motion|trending\s+reels|yt\s+shorts|youtube\s+shorts|car\s+bass\s+mix|full\s+bass\s+mix|dj\s+tapori|suno\s*ai|udio\s*ai)\b|\(\s*[^)]*\bflip\b[^)]*\)/i.test(
         combined
       ) &&
+      !qAllow.allowAnyVariant &&
       !isExplicitCrossoverOrEditQuery(q)
     ) {
       return true;
     }
+    if (!qAllow.allowPhonk && /\b(?:phonk|montagem|ultrafunk)\b/i.test(combined)) {
+      return true;
+    }
 
     if (
-      /\b(hits\s*-\s*hindi|pop\s*hits\s*20\d{2}|top\s*hits\s*20\d{2}|non[\s-]?stop\s*(?:hits|party|jukebox)|best\s*of\s*bollywood\s*20\d{2}|all\s*time\s*hits\s*collection|wedding\s*sangeet\s*hits\s*20\d{2}|grand theft auto\s*(?:vi|6)|gtavi|young manhood|donatable organs|sad hours|game\s+day\s+rap|pura\s+poes[ií]a|rediscovered\s+gems|talented\s+[a-z]+|star\s+studded|dinner\s+with\s+the\s+parents|javeda\s+sufiaana|i[\s-]*popstar\s*:?\s*vol|(?:winter|summer|autumn|spring)\s+diaries|ninetys\s+love|love\s+ballads\s+collection|one\s+love\s+one\s+life|the\s+ultimate\s*[-–]\s*[a-z]+|pyaar\s+ka\s+jaadu|happy\s+vibes|battle\s+of\s+bands|low\s+fidelity|dnb\s+flip)\b/i.test(
+      /\b(hits\s*-\s*hindi|pop\s*hits\s*20\d{2}|top\s*hits\s*20\d{2}|non[\s-]?stop\s*(?:hits|party|jukebox)|best\s*of\s*bollywood\s*20\d{2}|all\s*time\s*hits\s*collection|wedding\s*sangeet\s*hits\s*20\d{2}|grand theft auto\s*(?:vi|6)|gtavi|young manhood|donatable organs|sad hours|game\s+day\s+rap|pura\s+poes[ií]a|rediscovered\s+gems|talented\s+[a-z]+|star\s+studded|dinner\s+with\s+the\s+parents|javeda\s+sufiaana|i[\s-]*popstar\s*:?\s*vol|(?:winter|summer|autumn|spring)\s+diaries|ninetys\s+love|love\s+ballads\s+collection|one\s+love\s+one\s+life|the\s+ultimate\s*[-–]\s*[a-z]+|pyaar\s+ka\s+jaadu|happy\s+vibes|battle\s+of\s+bands|low\s+fidelity|dnb\s+flip|top\s+(?:10|15|20|25|50|100)\s+(?:songs?|hits?))\b/i.test(
         al
       ) ||
       /\b(grand theft auto\s*(?:vi|6)|gtavi)\b/i.test(combined)
@@ -303,7 +311,7 @@ export class MatchingEngine {
       return true;
     }
 
-    if (/\b(jenny clifford|ragged insomnia|midnight til morning|northern lights quintet|your anxiety buddy|dark vibes|sad vibes|lofi vibes|melody fall|revolutionary singer|goldplay|zzang|ameritz|pianoflood|emeraldwave|glowave|melodyz\s+town|atlantic\s+notes|instrutalica|whoss\s+records|allude\s+collective|chartwave|vynx\s+dance|hardaf|lumina\s+lux|deep\s+wave|dhruv\s+gandhi)\b/i.test(combined)) {
+    if (/\b(jenny clifford|ragged insomnia|midnight til morning|northern lights quintet|your anxiety buddy|dark vibes|sad vibes|lofi vibes|melody fall|revolutionary singer|goldplay|zzang|ameritz|pianoflood|emeraldwave|glowave|melodyz\s+town|atlantic\s+notes|instrutalica|whoss\s+records|allude\s+collective|chartwave|vynx\s+dance|hardaf|lumina\s+lux|deep\s+wave|dhruv\s+gandhi|slowed\s+vibes|reverb\s+king|suno\s+ai|udio\s+ai|dj\s+tapori|dj\s+remix\s+king|trending\s+reels|viral\s+shorts|capcut\s+music)\b/i.test(combined)) {
       return true;
     }
 
@@ -607,6 +615,12 @@ export class MatchingEngine {
       'soft bollywood covers',
       'apple music live',
       'bollywood revisited',
+      'tiktok classics',
+      'classics version',
+      'memes & viral',
+      'filmorchester',
+      'stripped back',
+      're-recorded',
     ];
 
     const optionalModifiers = [
@@ -626,8 +640,11 @@ export class MatchingEngine {
     }
 
     const explicitEditOrCrossover = isExplicitCrossoverOrEditQuery(q);
+    const allowStudioRemix = shouldAllowStudioRemixEdition(title, artist || '', album || '', q);
+    const allowAltVer = parseQueryEditAllowances(q).allowAltVersion || Boolean(artist && queryExplicitlyNamesArtist(q, artist, title));
     for (const mod of optionalModifiers) {
       if (explicitEditOrCrossover && (mod === 'remix' || mod === 'mashup')) continue;
+      if (allowStudioRemix && mod === 'remix') continue;
       if (!this.containsKeyword(q, mod) && this.containsKeyword(combined, mod)) {
         return true;
       }
@@ -640,6 +657,7 @@ export class MatchingEngine {
 
     if (
       !explicitEditOrCrossover &&
+      !allowAltVer &&
       !/\b(?:mix|remix|version|cover|phonk)\b/i.test(q) &&
       /\(\s*[^)]*\b(?:mix|indian\s+version|film\s+version|hindi\s+version|punjabi\s+version)\b[^)]*\)/i.test(t) &&
       !/\(\s*(?:album|original|single|radio)\s+(?:version|edit)\s*\)/i.test(t)

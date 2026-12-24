@@ -339,16 +339,22 @@ export function pickDirectAudioFallbackUrl(track: Track | null | undefined): str
     return '';
   };
 
+  const isPreviewUrl = (url: string): boolean => {
+    const lower = url.toLowerCase();
+    return (
+      lower.includes('dzcdn.net') ||
+      lower.includes('itunes.apple.com') ||
+      lower.includes('audio-ssl.itunes') ||
+      lower.includes('/preview') ||
+      lower.includes('preview.')
+    );
+  };
+
   for (const s of track.availableSources) {
     if (s.isFullTrack !== false) {
       const candidate = extractCdnUrl(s.streamUrl);
-      if (candidate) return candidate;
+      if (candidate && !isPreviewUrl(candidate)) return candidate;
     }
-  }
-
-  for (const s of track.availableSources) {
-    const candidate = extractCdnUrl(s.streamUrl);
-    if (candidate) return candidate;
   }
 
   return '';

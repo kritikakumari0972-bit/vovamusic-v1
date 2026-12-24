@@ -15,6 +15,11 @@ import {
   isExplicitCrossoverOrEditQuery,
   normalizeEffectiveDeezerRank,
 } from '../ai/songDetectorGuardrails';
+import {
+  normalizeCommonMusicTypos,
+  buildCoreCatalogLookupQuery,
+  queryExplicitlyNamesArtist,
+} from '../ai/junkMusicFilter';
 
 export interface ComprehensiveSearchResults {
   intent: SearchIntent;
@@ -49,6 +54,10 @@ const ARTIST_INTENT_CUE_REGEX =
   /^(?:all\s+|best\s+of\s+|top\s+|latest\s+|popular\s+|hit\s+|hits\s+(?:of|by)\s+|songs?\s+(?:of|by)\s+|tracks?\s+(?:of|by)\s+|music\s+(?:of|by)\s+)+/i;
 
 export class SearchOrchestrator {
+  private static comprehensiveCache = new Map<string, { data: ComprehensiveSearchResults; ts: number }>();
+  private static aiDetectCache = new Map<string, { data: AiDetectionResult | null; ts: number }>();
+  private static readonly CLIENT_CACHE_TTL_MS = 2 * 60 * 1000;
+
   /**
    * Extract clean artist search subject from natural-language artist phrases
    * e.g. "songs by Arijit Singh" -> "Arijit Singh"
@@ -402,8 +411,14 @@ export class SearchOrchestrator {
       intent.genre = 'Devotional';
       intent.targetType = 'bhajan';
     } else if (
-      categoryPhrase('(?:party|club|dance|dj|bhangra|disco|nachne|weekend|wedding|sangeet|barati|mehfil)').test(q) ||
-      /^(?:party songs|club songs|dance songs|party hits|superhit party|party dance|bhangra hits|dj songs)$/i.test(q)
+      categoryPhrase('(?:phonks?|drift\\s+phonk|brazilian\\s+phonk|aggressive\\s+phonk|gym\\s+phonk|cowbell\\s+phonk|montagems?)', true).test(q) ||
+      /\b(?:phonks?|drift\s+phonk|brazilian\s+phonk|aggressive\s+phonk|gym\s+phonk|cowbell\s+phonk)\b/i.test(q)
+    ) {
+      intent.isCategorySearch = true;
+      intent.genre = 'Phonk';
+    } else if (
+      categoryPhrase('(?:party|club|dance|dj|bhangra|disco|nachne|weekend|wedding|sangeet|barati|mehfil|after\\s*party)').test(q) ||
+      /^(?:party|party\s+(?:songs?|hits?|tracks?|music|playlist|mix|vibes?|anthems?)|club\s+(?:songs?|hits?|tracks?)|dance\s+(?:songs?|hits?|tracks?)|superhit\s+party|party\s+dance|bhangra\s+(?:songs?|hits?)|dj\s+(?:songs?|hits?|tracks?|mix)|wedding\s+(?:songs?|hits?)|sangeet\s+(?:songs?|hits?))$/i.test(q)
     ) {
       intent.isParty = true;
       intent.isCategorySearch = true;
@@ -411,7 +426,7 @@ export class SearchOrchestrator {
       intent.targetType = 'party';
     } else if (
       categoryPhrase('(?:sad|heartbreak|broken|breakup|emotional|alone|crying|dard|bewafa|judai)').test(q) ||
-      /^(?:sad songs|heartbreak songs|sad emotional|emotional songs)$/i.test(q)
+      /^(?:sad\s+(?:songs?|hits?|tracks?|vibes?|playlist)|heartbreak\s+(?:songs?|hits?)|sad\s+emotional|emotional\s+(?:songs?|hits?))$/i.test(q)
     ) {
       intent.isSad = true;
       intent.isCategorySearch = true;
@@ -419,17 +434,17 @@ export class SearchOrchestrator {
       intent.mood = 'sad';
     } else if (
       categoryPhrase('(?:romantic|love|ishq|pyar|mohabbat|romance|valentine|couple)').test(q) ||
-      /^(?:romantic songs|love songs|romantic hindi|love hits)$/i.test(q)
+      /^(?:romantic\s+(?:songs?|hits?|tracks?|hindi|vibes?)|love\s+(?:songs?|hits?|tracks?))$/i.test(q)
     ) {
       intent.isRomantic = true;
       intent.isCategorySearch = true;
       intent.genre = 'Romantic';
       intent.mood = 'romantic';
-    } else if (categoryPhrase('(?:gym|workout|motivational|motivation|fitness|exercise|running|pump|power|training)').test(q) || /^(?:gym|workout|motivational)$/i.test(q)) {
+    } else if (categoryPhrase('(?:gym|workout|motivational|motivation|fitness|exercise|running|pump|power|training)').test(q) || /^(?:gym|workout|motivational)(?:\s+(?:songs?|hits?|tracks?|music|beats|playlist))?$/i.test(q)) {
       intent.isCategorySearch = true;
       intent.genre = 'Motivational';
       intent.mood = 'motivational';
-    } else if (categoryPhrase('(?:chill|lofi|lo-fi|relax|relaxing|study|focus|sleep|calm|peaceful|ambient|acoustic)').test(q) || /^(?:lofi|lo-fi)$/i.test(q)) {
+    } else if (categoryPhrase('(?:chill|lofi|lo-fi|relax|relaxing|study|focus|sleep|calm|peaceful|ambient|acoustic)').test(q) || /^(?:lofi|lo-fi|chill\s+(?:songs?|vibes?|beats|hits)|lofi\s+(?:songs?|beats))$/i.test(q)) {
       intent.isCategorySearch = true;
       intent.genre = 'Chill';
       intent.mood = 'chill';
@@ -449,9 +464,6 @@ export class SearchOrchestrator {
     } else if (categoryPhrase('(?:sufi|qawwali|ghazal)', true).test(q)) {
       intent.isCategorySearch = true;
       intent.genre = 'Sufi';
-    } else if (categoryPhrase('phonk|drift', true).test(q) && /^(?:phonk(?:\s+songs?)?|drift\s+phonk)$/i.test(q)) {
-      intent.isCategorySearch = true;
-      intent.genre = 'Phonk';
     } else if (categoryPhrase('haryanvi|ragni', true).test(q)) {
       intent.isCategorySearch = true;
       intent.genre = 'Haryanvi';
@@ -515,9 +527,20 @@ export class SearchOrchestrator {
       };
     }
 
+    const cacheKey = `${trimmed.toLowerCase()}::${options?.skipAiDetect ? 'skip' : 'full'}`;
+    const cached = this.comprehensiveCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < this.CLIENT_CACHE_TTL_MS) {
+      return cached.data;
+    }
+
     const intent = this.parseIntent(trimmed);
     const query = intent.cleanQuery || trimmed;
     const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
+    const coreLookupQuery = buildCoreCatalogLookupQuery(trimmed);
+    const normalizedForLookup = normalizeCommonMusicTypos(trimmed);
+    const effectiveWordCount = (coreLookupQuery || normalizedForLookup)
+      .split(/\s+/)
+      .filter(Boolean).length;
     const { hasArtistCue } = this.extractArtistSubject(trimmed);
     const hasHardNonTitleSyntax =
       /https?:\/\/[^\s]+/i.test(trimmed) ||
@@ -532,7 +555,7 @@ export class SearchOrchestrator {
       !options?.skipAiDetect &&
       !intent.isCategorySearch &&
       !hasArtistCue &&
-      (looksLikeExplicitClue || wordCount >= 5 || generateSpacedQueryVariants(trimmed).length > 0);
+      (looksLikeExplicitClue || effectiveWordCount >= 5 || generateSpacedQueryVariants(trimmed).length > 0);
 
     // 1. Query unified catalog search + merged AI song detection seamlessly
     try {
@@ -579,7 +602,7 @@ export class SearchOrchestrator {
       }
 
       // Automatic fallback AI detection when catalog search returns no results or only obscure low-play single-source matches
-      const qCoreNorm = MatchingEngine.extractCoreTitle(trimmed);
+      const qCoreNorm = MatchingEngine.extractCoreTitle(coreLookupQuery || normalizedForLookup);
       const isDirectExactTrack = (tr: Track) => {
         const tCore = MatchingEngine.extractCoreTitle(tr.title);
         if (!qCoreNorm || !tCore) return false;
@@ -590,14 +613,14 @@ export class SearchOrchestrator {
         ) {
           return true;
         }
-        const comb = `${tCore} ${MatchingEngine.normalize(tr.artist)}`;
+        const comb = `${tCore} ${MatchingEngine.normalize(normalizeCommonMusicTypos(tr.artist))}`;
         return (
-          wordCount >= 2 &&
+          Math.max(wordCount, effectiveWordCount) >= 2 &&
           MatchingEngine.phraseTokenCoverage(tCore, qCoreNorm) >= 0.8 &&
-          MatchingEngine.phraseTokenCoverage(qCoreNorm, comb) >= 0.85
+          MatchingEngine.phraseTokenCoverage(qCoreNorm, comb) >= 0.8
         );
       };
-      const hasStrongCatalogHit = rawTracks.slice(0, 5).some((tr) => {
+      const hasStrongCatalogHit = rawTracks.slice(0, 8).some((tr) => {
         if (MatchingEngine.isJunkTrack(tr.title, tr.artist, trimmed, tr.album)) return false;
         const effRank = normalizeEffectiveDeezerRank(tr.rank);
         const sourcesCount = new Set((tr.availableSources || []).map((s) => s.provider)).size;
@@ -627,9 +650,10 @@ export class SearchOrchestrator {
       const aiConflictsWithDirectCatalog = Boolean(
         hasStrongCatalogHit &&
           !hasHardNonTitleSyntax &&
-          wordCount <= 6 &&
+          effectiveWordCount <= 6 &&
           aiResult?.verifiedTrack &&
-          !isDirectExactTrack(aiResult.verifiedTrack)
+          !isDirectExactTrack(aiResult.verifiedTrack) &&
+          !queryExplicitlyNamesArtist(trimmed, aiResult.verifiedTrack.artist)
       );
       const aiHasValidMatch = Boolean(
         aiResult?.success &&
@@ -742,13 +766,21 @@ export class SearchOrchestrator {
         intent.detectedPrimaryArtist = artistDetection.primaryArtist;
       }
 
-      return {
+      const responsePayload: ComprehensiveSearchResults = {
         intent,
         artists: artistDetection.artists,
         albums,
         tracks: finalTracks,
         aiResult,
       };
+      if (finalTracks.length > 0 || artistDetection.artists.length > 0) {
+        if (this.comprehensiveCache.size > 120) {
+          const oldest = this.comprehensiveCache.keys().next().value;
+          if (oldest) this.comprehensiveCache.delete(oldest);
+        }
+        this.comprehensiveCache.set(cacheKey, { data: responsePayload, ts: Date.now() });
+      }
+      return responsePayload;
     } catch (e) {
       console.warn('Backend search failed, activating client fallback:', e);
     }
@@ -808,6 +840,12 @@ export class SearchOrchestrator {
     const trimmed = rawQuery.trim();
     if (!trimmed) return null;
 
+    const cacheKey = trimmed.toLowerCase();
+    const cached = this.aiDetectCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < this.CLIENT_CACHE_TTL_MS) {
+      return cached.data;
+    }
+
     try {
       const res = await fetch('/api/ai/music-detect', {
         method: 'POST',
@@ -816,8 +854,13 @@ export class SearchOrchestrator {
         signal,
       });
       if (res.ok) {
-        const data = await res.json();
-        return data as AiDetectionResult;
+        const data = (await res.json()) as AiDetectionResult;
+        if (this.aiDetectCache.size > 120) {
+          const oldest = this.aiDetectCache.keys().next().value;
+          if (oldest) this.aiDetectCache.delete(oldest);
+        }
+        this.aiDetectCache.set(cacheKey, { data, ts: Date.now() });
+        return data;
       }
     } catch (e: any) {
       if (e?.name !== 'AbortError') {
