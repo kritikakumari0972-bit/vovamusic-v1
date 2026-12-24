@@ -84,7 +84,7 @@ define(['./workbox-cd5fc262'], (function (workbox) { 'use strict';
     "revision": "d1772d355e541dac57ce50821554909f"
   }, {
     "url": "index.html",
-    "revision": "6be7b079c71d1513fe0634492bd07c3c"
+    "revision": "4da5234eccccbb17d7c8ad34124993b4"
   }, {
     "url": "icon.svg",
     "revision": "cd989b13061b8765804a90b4d8640d91"
@@ -95,7 +95,7 @@ define(['./workbox-cd5fc262'], (function (workbox) { 'use strict';
     "url": "apple-touch-icon.png",
     "revision": "eb6d5a0de278831e9d8ee7c1c117c581"
   }, {
-    "url": "assets/web-CIZDGVKc.js",
+    "url": "assets/web-DMigxuue.js",
     "revision": null
   }, {
     "url": "assets/vendor-react-CtfQ24xT.js",
@@ -107,13 +107,13 @@ define(['./workbox-cd5fc262'], (function (workbox) { 'use strict';
     "url": "assets/vendor-icons-CyNdnfp3.js",
     "revision": null
   }, {
-    "url": "assets/usePlayerCustomization-B7zC2Puc.js",
+    "url": "assets/usePlayerCustomization-BUwfKoBU.js",
     "revision": null
   }, {
     "url": "assets/smartPlaylists-CtLGblV_.js",
     "revision": null
   }, {
-    "url": "assets/searchEngine-CoJcDUS5.js",
+    "url": "assets/searchEngine-DPNxFcZb.js",
     "revision": null
   }, {
     "url": "assets/rolldown-runtime-DUjHZjTj.js",
@@ -122,70 +122,70 @@ define(['./workbox-cd5fc262'], (function (workbox) { 'use strict';
     "url": "assets/nativeSaveFile-C765mFD8.js",
     "revision": null
   }, {
-    "url": "assets/index-CXJRdQdO.css",
+    "url": "assets/index-xcNSbpkM.js",
     "revision": null
   }, {
-    "url": "assets/index-B_dmc_Fo.js",
+    "url": "assets/index-DLcEupDe.css",
     "revision": null
   }, {
-    "url": "assets/WavyProgressBar-jRugSiBx.js",
+    "url": "assets/WavyProgressBar-D_8zxJ9v.js",
     "revision": null
   }, {
-    "url": "assets/TrackRow-CzO39wn4.js",
+    "url": "assets/TrackRow-Dkxq8wSW.js",
     "revision": null
   }, {
-    "url": "assets/ThreeVisualizerStage-Cfn19mCp.js",
+    "url": "assets/ThreeVisualizerStage-1-Gk2qqw.js",
     "revision": null
   }, {
-    "url": "assets/SmartLibraryView-DQRzz1SE.js",
+    "url": "assets/SmartLibraryView-SwxYOW8r.js",
     "revision": null
   }, {
-    "url": "assets/SettingsView-CEazGrJ4.js",
+    "url": "assets/SettingsView-Ctfpwp52.js",
     "revision": null
   }, {
-    "url": "assets/SearchView-DxMzVphx.js",
+    "url": "assets/SearchView-DHdhKue6.js",
     "revision": null
   }, {
-    "url": "assets/QueueDrawer-F7gqQk2T.js",
+    "url": "assets/QueueDrawer-CdqCPb5q.js",
     "revision": null
   }, {
-    "url": "assets/PlaylistsView-BjZOn0Zy.js",
+    "url": "assets/PlaylistsView-Dz5aj6Gu.js",
     "revision": null
   }, {
-    "url": "assets/PlaylistDetailView-DwsclakH.js",
+    "url": "assets/PlaylistDetailView-C2kzxXhD.js",
     "revision": null
   }, {
-    "url": "assets/LyricsModal-BlsPJ59m.js",
+    "url": "assets/LyricsModal-WywL7VLT.js",
     "revision": null
   }, {
-    "url": "assets/HistoryView-Dt6CU1um.js",
+    "url": "assets/HistoryView-BRxsjlNn.js",
     "revision": null
   }, {
-    "url": "assets/FullPlayerModal-DUCaWtJb.js",
+    "url": "assets/FullPlayerModal-f51PjwuM.js",
     "revision": null
   }, {
-    "url": "assets/FavoritesView-4rL0l4Hl.js",
+    "url": "assets/FavoritesView-q7oawOJ9.js",
     "revision": null
   }, {
-    "url": "assets/EqualizerModal-BSdgOPqm.js",
+    "url": "assets/EqualizerModal-Cea_1i84.js",
     "revision": null
   }, {
-    "url": "assets/DownloadsView-DPWtP_i7.js",
+    "url": "assets/DownloadsView-Dxsu-bXj.js",
     "revision": null
   }, {
     "url": "assets/DiscoverView-B01IFJM6.js",
     "revision": null
   }, {
-    "url": "assets/ArtistDetailView-DzSaXEMH.js",
+    "url": "assets/ArtistDetailView-BjljHnmp.js",
     "revision": null
   }, {
     "url": "assets/AnalyticsView-D2RTXYjT.js",
     "revision": null
   }, {
-    "url": "assets/AlbumDetailView-DqoORi4q.js",
+    "url": "assets/AlbumDetailView-C5bHrO7u.js",
     "revision": null
   }, {
-    "url": "assets/AddToPlaylistModal-hdwreUpX.js",
+    "url": "assets/AddToPlaylistModal-BHHkbtZs.js",
     "revision": null
   }], {});
   workbox.cleanupOutdatedCaches();

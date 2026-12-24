@@ -35,7 +35,9 @@ function formatDuration(sec?: number): string {
   return `${mins}:${s.toString().padStart(2, '0')}`;
 }
 
-export const QueueDrawer: React.FC = () => {
+export const QueueDrawer: React.FC<{ isClosing?: boolean }> = ({
+  isClosing = false,
+}) => {
   const {
     queue,
     queueIndex,
@@ -145,16 +147,20 @@ export const QueueDrawer: React.FC = () => {
     });
   };
 
-  if (!showQueueDrawer) return null;
+  if (!showQueueDrawer && !isClosing) return null;
 
   return (
     <>
       <div
-        className="fixed inset-0 z-50 flex justify-end bg-black/65 backdrop-blur-sm select-none"
+        className={`fixed inset-0 z-50 flex justify-end bg-black/78 select-none ${
+          isClosing ? 'nm-backdrop-exit' : 'nm-backdrop-enter'
+        }`}
         onClick={() => setShowQueueDrawer(false)}
       >
         <div
-          className="w-full max-w-md h-full bg-[var(--nm-surface-modal)] border-l border-[var(--nm-border-strong)] shadow-2xl flex flex-col"
+          className={`w-full max-w-md h-full bg-[var(--nm-surface-modal)] border-l border-[var(--nm-border-strong)] shadow-2xl flex flex-col ${
+            isClosing ? 'nm-drawer-exit' : 'nm-drawer-enter'
+          }`}
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}

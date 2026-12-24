@@ -45,7 +45,8 @@ describe('LoadingScreen & PWA boot reliability', () => {
   it('lazy-loads FullPlayerModal and eliminates flickering animated conic-gradient mask border', () => {
     const appTsx = fs.readFileSync(path.join(rootDir, 'src/App.tsx'), 'utf8');
     expect(appTsx).toMatch(/const FullPlayerModal = lazy\(/);
-    expect(appTsx).toContain('{showFullPlayer && (');
+    expect(appTsx).toContain('useAnimatedPresence(showFullPlayer');
+    expect(appTsx).toContain('{fullPlayerPresence.mounted && (');
 
     const css = fs.readFileSync(path.join(rootDir, 'src/index.css'), 'utf8');
     expect(css).not.toContain('@property --nm-neon-angle');

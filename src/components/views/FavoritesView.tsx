@@ -100,7 +100,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
             alt=""
             aria-hidden="true"
             referrerPolicy="no-referrer"
-            className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-125 blur-3xl opacity-20"
+            className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-105 opacity-14 [transform:translateZ(0)]"
           />
         )}
         <div

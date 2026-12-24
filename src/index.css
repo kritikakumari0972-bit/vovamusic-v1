@@ -637,17 +637,16 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
 
 .lyrics-line-row {
   transition:
-    transform 0.42s cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 0.36s cubic-bezier(0.16, 1, 0.3, 1),
-    filter 0.36s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.32s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.28s cubic-bezier(0.16, 1, 0.3, 1),
     background-color 0.2s ease;
+  backface-visibility: hidden;
   will-change: transform, opacity;
 }
 
 .lyrics-line-row:hover,
 .lyrics-line-row:focus-visible {
-  filter: blur(0px) !important;
-  opacity: 0.94 !important;
+  opacity: 0.96 !important;
 }
 
 .lyrics-line-active-glow {
@@ -2279,6 +2278,168 @@ html[data-theme-mode="light"] .nm-keep-dark {
   backface-visibility: hidden;
 }
 
+/* GPU-Composited Modal, Maximize/Minimize, Lyrics, and Drawer Transitions (Zero Paint / Zero Blur) */
+@keyframes nmPlayerExpandIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 28px, 0) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes nmPlayerMinimizeOut {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 34px, 0) scale(0.95);
+  }
+}
+
+@keyframes nmLyricsStageIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.982);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes nmLyricsStageOut {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 24px, 0) scale(0.98);
+  }
+}
+
+@keyframes nmDialogPopIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.955);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes nmDialogPopOut {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.955);
+  }
+}
+
+@keyframes nmBackdropFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes nmBackdropFadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes nmDrawerSlideIn {
+  from {
+    opacity: 0;
+    transform: translate3d(32px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes nmDrawerSlideOut {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(32px, 0, 0);
+  }
+}
+
+.nm-player-enter {
+  backface-visibility: hidden;
+  transform: translateZ(0);
+  animation: nmPlayerExpandIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.nm-player-exit {
+  backface-visibility: hidden;
+  transform: translateZ(0);
+  pointer-events: none !important;
+  animation: nmPlayerMinimizeOut 0.22s cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+.nm-lyrics-enter {
+  backface-visibility: hidden;
+  transform: translateZ(0);
+  animation: nmLyricsStageIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.nm-lyrics-exit {
+  backface-visibility: hidden;
+  transform: translateZ(0);
+  pointer-events: none !important;
+  animation: nmLyricsStageOut 0.21s cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+.nm-backdrop-enter {
+  backface-visibility: hidden;
+  animation: nmBackdropFadeIn 0.22s ease-out both;
+}
+
+.nm-backdrop-exit {
+  backface-visibility: hidden;
+  pointer-events: none !important;
+  animation: nmBackdropFadeOut 0.2s ease-in both;
+}
+
+.nm-modal-enter {
+  backface-visibility: hidden;
+  transform: translateZ(0);
+  animation: nmDialogPopIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.nm-modal-exit {
+  backface-visibility: hidden;
+  transform: translateZ(0);
+  pointer-events: none !important;
+  animation: nmDialogPopOut 0.2s cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+.nm-drawer-enter {
+  backface-visibility: hidden;
+  transform: translateZ(0);
+  animation: nmDrawerSlideIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.nm-drawer-exit {
+  backface-visibility: hidden;
+  transform: translateZ(0);
+  pointer-events: none !important;
+  animation: nmDrawerSlideOut 0.2s cubic-bezier(0.4, 0, 1, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .nm-vinyl-spinning,
   .nm-vinyl-idle,
@@ -2289,7 +2450,17 @@ html[data-theme-mode="light"] .nm-keep-dark {
   .nm-sound-ripple,
   .nm-sound-ripple-delay,
   .group:hover .nm-card-glint::after,
-  .nm-spotlight-kenburns {
+  .nm-spotlight-kenburns,
+  .nm-player-enter,
+  .nm-player-exit,
+  .nm-lyrics-enter,
+  .nm-lyrics-exit,
+  .nm-backdrop-enter,
+  .nm-backdrop-exit,
+  .nm-modal-enter,
+  .nm-modal-exit,
+  .nm-drawer-enter,
+  .nm-drawer-exit {
     animation: none !important;
   }
 }

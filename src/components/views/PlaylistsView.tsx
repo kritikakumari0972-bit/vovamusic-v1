@@ -32,6 +32,7 @@ import {
   getTrackArtwork,
   normalizeArtworkUrl,
 } from '../../utils/artworkHelper';
+import { useAnimatedPresence } from '../../hooks/useAnimatedPresence';
 
 interface PlaylistsViewProps {
   onOpenPlaylist: (playlist: Playlist) => void;
@@ -89,6 +90,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
   const [loading, setLoading] = useState(true);
   const [activeFolder, setActiveFolder] = useState<string>('ALL');
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const createModalPresence = useAnimatedPresence(showCreateModal, 200);
   const [newTitle, setNewTitle] = useState('');
   const [newDesc, setNewDesc] = useState('');
   const [newFolder, setNewFolder] = useState('');
@@ -605,15 +607,19 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
       </section>
 
       {/* Create Standard / Smart Playlist Modal */}
-      {showCreateModal && (
+      {createModalPresence.mounted && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          className={`fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 ${
+            createModalPresence.exiting ? 'nm-backdrop-exit' : 'nm-backdrop-enter'
+          }`}
           onClick={() => setShowCreateModal(false)}
         >
           <form
             onSubmit={handleCreate}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl bg-[var(--nm-surface-modal)] border border-[var(--nm-border-strong)] p-6 shadow-2xl space-y-5"
+            className={`w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl bg-[var(--nm-surface-modal)] border border-[var(--nm-border-strong)] p-6 shadow-2xl space-y-5 ${
+              createModalPresence.exiting ? 'nm-modal-exit' : 'nm-modal-enter'
+            }`}
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-white tracking-tight">

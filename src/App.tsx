@@ -17,6 +17,7 @@ import {
   applyCustomizationToDom,
   loadPlayerCustomization,
 } from './services/player/playerCustomization';
+import { useAnimatedPresence } from './hooks/useAnimatedPresence';
 
 // Code-split secondary views and heavy modals for fast startup on mobile & desktop
 const SearchView = lazy(() =>
@@ -109,8 +110,28 @@ function AppContent() {
     setInPlayerVideoMode,
   } = usePlayer();
 
+  const fullPlayerPresence = useAnimatedPresence(showFullPlayer, 220);
+  const lyricsPresence = useAnimatedPresence(showLyricsModal, 210);
+  const equalizerPresence = useAnimatedPresence(showEqualizerModal, 200);
+  const queuePresence = useAnimatedPresence(showQueueDrawer, 200);
+
   useEffect(() => {
     applyCustomizationToDom(loadPlayerCustomization());
+    // Preload interactive player overlay chunks gently during browser idle time so opening/maximizing never stutters on desktop
+    const preload = () => {
+      void import('./components/player/FullPlayerModal');
+      void import('./components/player/LyricsModal');
+      void import('./components/player/EqualizerModal');
+      void import('./components/player/QueueDrawer');
+    };
+    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    const cancelRic = (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+    if (typeof ric === 'function') {
+      const id = ric(preload, { timeout: 2000 });
+      return () => cancelRic?.(id);
+    }
+    const timer = window.setTimeout(preload, 900);
+    return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {
@@ -393,24 +414,24 @@ function AppContent() {
         />
 
         {/* Global Modals: Full Player, Lyrics, Equalizer, and Queue */}
-        {showFullPlayer && (
+        {fullPlayerPresence.mounted && (
           <Suspense fallback={null}>
-            <FullPlayerModal />
+            <FullPlayerModal isClosing={fullPlayerPresence.exiting} />
           </Suspense>
         )}
-        {showLyricsModal && (
+        {lyricsPresence.mounted && (
           <Suspense fallback={null}>
-            <LyricsModal />
+            <LyricsModal isClosing={lyricsPresence.exiting} />
           </Suspense>
         )}
-        {showEqualizerModal && (
+        {equalizerPresence.mounted && (
           <Suspense fallback={null}>
-            <EqualizerModal />
+            <EqualizerModal isClosing={equalizerPresence.exiting} />
           </Suspense>
         )}
-        {showQueueDrawer && (
+        {queuePresence.mounted && (
           <Suspense fallback={null}>
-            <QueueDrawer />
+            <QueueDrawer isClosing={queuePresence.exiting} />
           </Suspense>
         )}
       </div>

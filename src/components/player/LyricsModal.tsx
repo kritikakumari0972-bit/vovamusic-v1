@@ -22,6 +22,7 @@ import { LyricsService } from '../../services/api/lyricsService';
 import { dbService } from '../../services/storage/indexedDbService';
 import { audioEqualizerEngine } from '../../services/player/audioEqualizerEngine';
 import { useTrackBannerPalette } from '../../hooks/useTrackBannerPalette';
+import { useResilientArtwork } from '../../hooks/useResilientArtwork';
 import { usePlayerCustomization } from '../../hooks/usePlayerCustomization';
 import { getLyricAnimationById } from '../../services/player/lyricAnimations';
 import { ArtworkNeonPalette } from '../../utils/artworkPalette';
@@ -264,7 +265,9 @@ function getPlainLineSizeClass(size: LyricsTextSize): string {
   return 'text-lg sm:text-xl lg:text-[1.35rem] leading-[1.6]';
 }
 
-export const LyricsModal: React.FC = () => {
+export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
+  isClosing = false,
+}) => {
   const {
     currentTrack,
     isPlaying,
@@ -294,10 +297,14 @@ export const LyricsModal: React.FC = () => {
   const [isFav, setIsFav] = useState(false);
   const [copiedLyrics, setCopiedLyrics] = useState(false);
   const [savedFormat, setSavedFormat] = useState<'lrc' | 'txt' | null>(null);
-  const [imgError, setImgError] = useState(false);
   const [userScrolledAway, setUserScrolledAway] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
 
+  const {
+    src: activeArtwork,
+    hasError: imgError,
+    handleError: handleArtworkError,
+  } = useResilientArtwork(currentTrack);
   const bannerPalette = useTrackBannerPalette(currentTrack, imgError);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -476,7 +483,6 @@ export const LyricsModal: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    setImgError(false);
     setSelectMode(false);
     setSelectedIndices([]);
     setShowQuoteCard(false);
@@ -912,11 +918,7 @@ export const LyricsModal: React.FC = () => {
     return { prevIdx, curIdx, nextIdx };
   }, [lyricsData, activeState]);
 
-  if (!showLyricsModal || !currentTrack) return null;
-
-  const activeArtwork = imgError
-    ? generateDistinctiveArtworkUrl(currentTrack.title, currentTrack.artist)
-    : getTrackArtwork(currentTrack);
+  if ((!showLyricsModal && !isClosing) || !currentTrack) return null;
 
   const fontClass =
     prefs.fontStyle === 'serif'
@@ -989,9 +991,11 @@ export const LyricsModal: React.FC = () => {
       aria-modal="true"
       aria-label={`Lyrics for ${currentTrack.title}`}
       style={stageCssVars}
-      className="fixed inset-0 z-[60] nm-keep-dark select-none overflow-hidden bg-[#09090b] text-white flex flex-col full-player-reveal"
+      className={`fixed inset-0 z-[60] nm-keep-dark select-none overflow-hidden bg-[#09090b] text-white flex flex-col ${
+        isClosing ? 'nm-lyrics-exit' : 'nm-lyrics-enter'
+      }`}
     >
-      {/* Living Full-Bleed Album-Art Fluid Backdrop */}
+      {/* Living Full-Bleed GPU-Composited Backdrop (No full-screen CSS Gaussian blur to eliminate desktop/smart-board flicker) */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
         <img
           key={`ly-bg-a-${currentTrack.id}-${activeArtwork}`}
@@ -999,18 +1003,18 @@ export const LyricsModal: React.FC = () => {
           alt=""
           decoding="async"
           referrerPolicy="no-referrer"
-          onError={() => setImgError(true)}
-          className="absolute inset-0 w-full h-full object-cover blur-2xl scale-110 saturate-125 opacity-40"
+          onError={handleArtworkError}
+          className="absolute inset-0 w-full h-full object-cover scale-105 saturate-115 opacity-16 [transform:translateZ(0)]"
         />
         <div
           ref={auraRef}
-          className="absolute inset-0 opacity-60 transform-gpu transition-[background] duration-700"
+          className="absolute inset-0 opacity-85 transform-gpu transition-[opacity] duration-500"
           style={{
             background: `radial-gradient(ellipse 68% 58% at 22% 28%, ${bannerPalette.glowStrong}, transparent 64%), radial-gradient(ellipse 62% 54% at 80% 74%, ${bannerPalette.glowSoft}, transparent 62%)`,
           }}
         />
         {/* Neutral Contrast Scrim for WCAG legibility across bright & dark artwork */}
-        <div className="absolute inset-0 bg-gradient-to-b from-black/72 via-black/48 to-black/84" />
+        <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/68 to-black/92" />
         <div
           className="absolute inset-0"
           style={{
@@ -1040,7 +1044,7 @@ export const LyricsModal: React.FC = () => {
               src={activeArtwork}
               alt={currentTrack.title}
               referrerPolicy="no-referrer"
-              onError={() => setImgError(true)}
+              onError={handleArtworkError}
               className="w-9 h-9 rounded-lg object-cover shrink-0 border border-white/15 bg-neutral-900"
             />
             <div className="min-w-0 flex-1">
@@ -1063,7 +1067,7 @@ export const LyricsModal: React.FC = () => {
             <div
               role="tablist"
               aria-label="Lyrics view mode"
-              className="inline-flex items-center p-1 rounded-xl bg-white/[0.08] border border-white/12 backdrop-blur-md"
+              className="inline-flex items-center p-1 rounded-xl bg-[#161722]/90 border border-white/12"
             >
               {([
                 ['flow', 'Flow'],
@@ -1162,7 +1166,7 @@ export const LyricsModal: React.FC = () => {
               ref={styleMenuRef}
               role="menu"
               aria-label="Lyrics display and sync settings"
-              className="absolute top-full right-0 mt-2.5 w-[min(20rem,calc(100vw-2rem))] rounded-2xl bg-[#0c0c0f]/92 border border-white/[0.14] shadow-2xl backdrop-blur-2xl p-4 flex flex-col gap-4 z-50 full-player-reveal"
+              className="absolute top-full right-0 mt-2.5 w-[min(20rem,calc(100vw-2rem))] rounded-2xl bg-[#0e0f17] border border-white/[0.14] shadow-2xl p-4 flex flex-col gap-4 z-50 nm-modal-enter"
             >
               {/* Text Size */}
               <div className="space-y-2">
@@ -1364,7 +1368,7 @@ export const LyricsModal: React.FC = () => {
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-black/82 border border-white/15 backdrop-blur-md text-xs font-medium text-white tabular-nums shadow-xl"
+          className="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-[#0c0d14]/95 border border-white/15 text-xs font-medium text-white tabular-nums shadow-xl"
         >
           {offsetToast}
         </div>
@@ -1461,14 +1465,14 @@ export const LyricsModal: React.FC = () => {
                 src={activeArtwork}
                 alt={currentTrack.title}
                 referrerPolicy="no-referrer"
-                onError={() => setImgError(true)}
+                onError={handleArtworkError}
                 className="w-full h-full object-cover nm-song-enter-art"
               />
               <div
                 aria-hidden="true"
                 className="absolute inset-0 bg-black/0 group-hover:bg-black/28 transition-colors flex items-center justify-center"
               >
-                <span className="w-14 h-14 rounded-full bg-black/60 backdrop-blur-md text-white flex items-center justify-center opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100 transition-all">
+                <span className="w-14 h-14 rounded-full bg-black/78 text-white flex items-center justify-center opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100 transition-all">
                   {isPlaying ? (
                     <Pause className="w-6 h-6 fill-white" />
                   ) : (
@@ -1696,7 +1700,6 @@ export const LyricsModal: React.FC = () => {
                           style={{
                             opacity,
                             transform: `scale(${scale}) translateZ(0)`,
-                            filter: blurPx > 0 ? `blur(${blurPx}px)` : 'none',
                           }}
                           className={`group/line lyrics-line-row w-full text-left origin-left flex items-start justify-between gap-4 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 ${
                             selectMode
@@ -1840,7 +1843,7 @@ export const LyricsModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleResyncScroll}
-                  className="pointer-events-auto nm-btn-glass inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-white/18 bg-black/55 backdrop-blur-xl text-xs font-semibold text-white shadow-xl whitespace-nowrap cursor-pointer full-player-reveal"
+                  className="pointer-events-auto nm-btn-glass inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-white/18 bg-[#0c0d14]/92 text-xs font-semibold text-white shadow-xl whitespace-nowrap cursor-pointer nm-modal-enter"
                 >
                   <LocateFixed className="w-3.5 h-3.5" style={{ color: bannerPalette.primary }} />
                   <span>Follow sync</span>

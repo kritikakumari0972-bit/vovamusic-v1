@@ -1053,7 +1053,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                         alt=""
                         aria-hidden="true"
                         referrerPolicy="no-referrer"
-                        className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-125 blur-3xl opacity-35"
+                        className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-105 opacity-16 [transform:translateZ(0)]"
                       />
                       <div
                         aria-hidden="true"
@@ -1256,7 +1256,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     alt=""
                     aria-hidden="true"
                     referrerPolicy="no-referrer"
-                    className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-125 blur-3xl opacity-30"
+                    className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-105 opacity-16 [transform:translateZ(0)]"
                   />
                   <div
                     aria-hidden="true"

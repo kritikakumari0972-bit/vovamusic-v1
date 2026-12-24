@@ -1575,13 +1575,13 @@ export const SmartLibraryView: React.FC<SmartLibraryViewProps> = ({ tabRequest }
       {/* Single Track Metadata Edit Modal */}
       {editingTrack && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 nm-backdrop-enter p-4"
           onClick={() => setEditingTrack(null)}
         >
           <form
             onSubmit={saveSingleEdit}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl bg-[var(--nm-surface-modal)] border border-[var(--nm-border-strong)] p-5 sm:p-6 shadow-2xl space-y-5"
+            className="w-full max-w-lg rounded-2xl bg-[var(--nm-surface-modal)] border border-[var(--nm-border-strong)] p-5 sm:p-6 shadow-2xl space-y-5 nm-modal-enter"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">

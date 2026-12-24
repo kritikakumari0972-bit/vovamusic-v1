@@ -507,14 +507,15 @@ async function withSaavnConcurrency<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-async function fetchSaavnResults(query: string, limit = 10, timeoutMs = 4500): Promise<any[]> {
+async function fetchSaavnResults(query: string, limit = 10, timeoutMs = 4500, page = 1): Promise<any[]> {
   if (!query || !query.trim()) return [];
+  const safePage = Math.max(1, Math.min(5, Math.round(page) || 1));
   const effectiveTimeout = isVercelRuntime ? Math.min(timeoutMs, 2800) : timeoutMs;
   const maxAttempts = isVercelRuntime ? 1 : 2;
   return withSaavnConcurrency(async () => {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
-        const url = `https://www.jiosaavn.com/api.php?__call=search.getResults&q=${encodeURIComponent(query)}&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=${limit}&p=1`;
+        const url = `https://www.jiosaavn.com/api.php?__call=search.getResults&q=${encodeURIComponent(query)}&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=${limit}&p=${safePage}`;
         const res = await fetch(url, {
           headers: SAAVN_HEADERS,
           signal: AbortSignal.timeout(effectiveTimeout),
@@ -1420,14 +1421,28 @@ async function resolveAuthenticArtworkForTracks(tracks: any[], maxLookups = 24, 
       if (extractTrackVariantTag(cTitle) !== extractTrackVariantTag(rep.title || '')) return;
 
       const cArtNorm = normalizeForComparison(cArtist);
+      const targetArtNorm = normalizeForComparison(primaryArtist);
       const personRes = artistsShareVerifiedPerson(rep.artist || '', cArtist);
       if (personRes.isFirstNameSoundalikeMismatch) return;
+      const matchedTargetTokenCount = targetArtTokens.filter((tok) =>
+        hasWholeWordToken(cArtNorm, tok)
+      ).length;
+      const exactOrContainedArtist = Boolean(
+        targetArtNorm &&
+          cArtNorm &&
+          (cArtNorm === targetArtNorm ||
+            cArtNorm.includes(targetArtNorm) ||
+            targetArtNorm.includes(cArtNorm))
+      );
       const artistMatches =
         targetArtTokens.length === 0
-          ? Boolean(normalizeForComparison(primaryArtist) && cArtNorm === normalizeForComparison(primaryArtist))
+          ? Boolean(targetArtNorm && cArtNorm === targetArtNorm)
           : personRes.matched ||
-            targetArtTokens.some((tok) => hasWholeWordToken(cArtNorm, tok)) ||
-            phraseTokenCoverage(normalizeForComparison(primaryArtist), cArtNorm) >= 0.72;
+            exactOrContainedArtist ||
+            phraseTokenCoverage(targetArtNorm, cArtNorm) >= 0.72 ||
+            (targetArtTokens.length >= 2
+              ? matchedTargetTokenCount >= 2
+              : matchedTargetTokenCount === 1);
       const movieMatches =
         Boolean(movieHint) &&
         normalizeForComparison(cleanAlbum).includes(normalizeForComparison(movieHint));
@@ -10641,22 +10656,22 @@ const handleUserInterestRecommendations = async (req: Request, res: Response) =>
 
     // Unambiguous devotional terms (safe against artist names like Udit Narayan, Shankar Mahadevan, Devi Sri Prasad)
     const EXPLICIT_DEVOTIONAL_REGEX =
-      /\b(bhajan|aarti|arti|chalisa|mantra|stotra|stotram|kirtan|stuti|vandana|amritwani|amritvani|ashtakam|sahastranam|sundarkand|gayatri|mrityunjay|bhakti|satsang|katha|gurbani|shabad|waheguru|satnam|ardas|devotional|spiritual|aaradhana|prarthana|namaskar|shlok|paath|dohavali|chaupai|ek\s+onkar|hari\s+om|om\s+jai|har\s+har|namah|namo\s+namo|namoh|achyutam\s+keshavam|mera\s+bhola\s+hai\s+bhandari|shiv\s+tandav|mere\s+ghar\s+ram\s+aaye|sukhkarta|vakratunda|gajanana|raghupati\s+raghav|jai\s+shri\s+ram|jai\s+hanuman|om\s+namah\s+shivaya|hare\s+krishna|hare\s+rama|bhole\s+bhandari|khatu\s+shyam|sai\s+baba|vaishno\s+devi|sherawali\s+maiya|pawanputra|anjani\s+putra)\b/i;
+      /\b(bhajan|aarti|arti|chalisa|mantra|stotra|stotram|kirtan|stuti|vandana|amritwani|amritvani|ashtakam|sahastranam|sundarkand|gayatri|mrityunjay|bhakti|satsang|katha|gurbani|shabad|waheguru|satnam|ardas|devotional|spiritual|aaradhana|prarthana|namaskar|shlok|paath|dohavali|chaupai|ek\s+onkar|hari\s+om|om\s+jai|har\s+har(?:\s+mahadev|\s+shambhu)?|namah|namo\s+namo|namoh|achyutam\s+keshavam|mera\s+bhola\s+hai\s+bhandari|shiv\s+tandav|mere\s+ghar\s+ram\s+aaye|ram\s+siya\s+ram|sukhkarta|vakratunda|gajanana|raghupati\s+raghav|jai\s+shri\s+ram|jai\s+hanuman|om\s+namah\s+shivaya|hare\s+krishna|hare\s+rama|bhole\s+bhandari|khatu\s+shyam|khatu\s+wale|shyam\s+baba|haare\s+ka\s+sahara|banke\s+bihari|radha\s+rani|radhe\s+radhe|radhe\s+krishna|mere\s+mahadev|bhole\s+baba|govind\s+bolo|narayan\s+mil\s+jayega|chalo\s+bulawa|tune\s+mujhe\s+bulaya|o\s+paalanhaare|madhurashtakam|lingashtakam|mahishasura\s+mardini|hanuman\s+bahuk|sai\s+baba|sai\s+ram|vaishno\s+devi|sherawali\s+maiya|pawanputra|anjani\s+putra)\b/i;
 
     const DEITY_WITH_DEVOTIONAL_CONTEXT_REGEX =
-      /\b(hanuman|bajrang|ganesh|ganpati|shiva?|shankara?|shambhu|mahadev|bhole|bholenath|parvati|gauri|krishna|kanha|radha|radhe|shyam|govind|gopal|keshav|madhav|murari|damodar|ram|raam|ramayan|durga|devi|ambey|ambe|maiya|navratri|mahakali|saraswati|lakshmi|laxmi|narayan|vishnu|narasimha|jagannath|vrindavan|kedarnath)\b/i;
+      /\b(hanuman|bajrang|bajrangbali|ganesh|ganpati|shiva?|shankara?|shambhu|mahadev|mahakal|bhole|bholenath|parvati|gauri|krishna|kanha|radha|radhe|shyam|govind|gopal|keshav|madhav|murari|damodar|ram|raam|ramayan|durga|devi|ambey|ambe|maiya|navratri|mahakali|saraswati|lakshmi|laxmi|narayan|vishnu|narasimha|jagannath|vrindavan|barsana|kedarnath|ujjain|shirdi)\b/i;
 
     const DEVOTIONAL_CONTEXT_CUE_REGEX =
-      /\b(jai|shri|shree|om|bolo|bhajan|aarti|arti|chalisa|mantra|stotra|kirtan|stuti|vandana|bhakti|naam|darbar|mandir|dham|tandav|katha|paath|mere\s+ghar)\b/i;
+      /\b(jai|shri|shree|om|bolo|bhajan|aarti|arti|chalisa|mantra|stotra|kirtan|stuti|vandana|bhakti|naam|darbar|mandir|dham|tandav|katha|paath|mere|wale|baba|rani|bihari|nandan|sarkar|kripa|sharan|charan|charno|darshan|seva|maharaj)\b/i;
 
     const EXCLUSIVE_DEVOTIONAL_ARTIST_REGEX =
-      /\b(lakhbir\s+singh|lakkha|anup\s+jalota|jaya\s+kishori|hansraj\s+raghuwanshi|narendra\s+chanchal|rasraj|indresh\s+upadhyay|devkinandan|bageshwar|prem\s+bhushan|tripti\s+shakya|sanjo\s+baghel|swasti\s+mehul|trilok\s+chand|babita\s+sharma|pujya|brahma\s+kumaris|iskcon|narci)\b/i;
+      /\b(lakhbir\s+singh|lakkha|anup\s+jalota|jaya\s+kishori|hansraj\s+raghuwanshi|narendra\s+chanchal|rasraj|indresh\s+upadhyay|devkinandan|bageshwar|prem\s+bhushan|tripti\s+shakya|sanjo\s+baghel|swasti\s+mehul|trilok\s+chand|babita\s+sharma|kanhaiya\s+mittal|sanjay\s+mittal|pradeep\s+mishra|rajesh\s+rathi|mukesh\s+bagda|sheetal\s+pandey|upasana\s+mehta|chitra\s+vichitra|gaurav\s+krishna|mridul\s+krishna|vinod\s+agarwal|madhavas|ravindra\s+jain|shailendra\s+bharti|vipin\s+sachdeva|premanand|pujya|brahma\s+kumaris|iskcon|narci)\b/i;
 
     const SECULAR_FILM_OR_POP_ARTIST_REGEX =
       /\b(udit\s+narayan|kumar\s+sanu|alka\s+yagnik|abhijeet|kavita\s+krishnamurthy|lata\s+mangeshkar|kishore\s+kumar|mohammed\s+rafi|asha\s+bhosle|sadhana\s+sargam|arijit\s+singh|shreya\s+ghoshal|sonu\s+nigam|pritam|vishal[\s-]+shekhar|shankar[\s-]+ehsaan[\s-]+loy|shankar\s+mahadevan|devi\s+sri\s+prasad|a\.?\s*r\.?\s*rahman|atif\s+aslam|mohit\s+chauhan|badshah|honey\s+singh|diljit|karan\s+aujla)\b/i;
 
     const DEVOTIONAL_REJECT_REGEX =
-      /\b(dj\s*mix|club\s*mix|party\s*mix|item\s*song|breakup|mashup|slowed\s*\+?\s*reverb|drift\s*phonk|bollywood\s*love|romantic\s*hits)\b/i;
+      /\b(dj\s*mix|club\s*mix|party\s*mix|item\s*song|breakup|mashup|slowed\s*\+?\s*reverb|drift\s*phonk|bollywood\s*love|romantic\s*hits|ram\s+jaane|ram\s+lakhan|om\s+shanti\s+om|radha\s+kaise\s+na\s+jale|ram\s+leela|goliyon\s+ki\s+raasleela)\b/i;
 
     const isDevotionalTitleAlbum = (title: string, artist: string, album = '', genreStr = ''): boolean => {
       const titleAlbum = `${title || ''} ${album || ''}`;
@@ -10672,7 +10687,7 @@ const handleUserInterestRecommendations = async (req: Request, res: Response) =>
         return true;
       }
       if (
-        /\b(hariharan|gulshan\s+kumar|anuradha\s+paudwal|maithili\s+thakur|suresh\s+wadkar|jubin\s+nautiyal)\b/i.test(artist || '') &&
+        /\b(hariharan|gulshan\s+kumar|anuradha\s+paudwal|maithili\s+thakur|suresh\s+wadkar|jubin\s+nautiyal|kailash\s+kher|b\s+praak|sachet|parampara|arijit\s+singh|sonu\s+nigam|shreya\s+ghoshal|sukhwinder\s+singh|shankar\s+mahadevan|pandit\s+jasraj)\b/i.test(artist || '') &&
         (EXPLICIT_DEVOTIONAL_REGEX.test(titleAlbum) ||
           (DEITY_WITH_DEVOTIONAL_CONTEXT_REGEX.test(titleAlbum) && DEVOTIONAL_CONTEXT_CUE_REGEX.test(titleAlbum)))
       ) {
@@ -10714,12 +10729,24 @@ const handleUserInterestRecommendations = async (req: Request, res: Response) =>
             'Hariharan Hanuman Chalisa bhajan',
             'Hansraj Raghuwanshi Mera Bhola Hai Bhandari',
             'Achyutam Keshavam Krishna bhajan',
-            'Shiv Tandav Stotram',
+            'Shiv Tandav Stotram Shankar Mahadevan',
             'Mere Ghar Ram Aaye Hain',
             'Har Har Shambhu Shiv Mahadeva',
             'Gayatri Mantra Anuradha Paudwal',
             'Jaya Kishori Krishna Bhajan',
             'Lakhbir Singh Lakkha Mata Bhajan',
+            'Kanhaiya Mittal Khatu Shyam Bhajan',
+            'Maithili Thakur Ram Bhajan',
+            'Indresh Upadhyay Krishna Bhajan',
+            'Rasraj Ji Maharaj Sundarkand Hanuman',
+            'Ram Siya Ram Sachet Parampara',
+            'Kailash Kher Babam Bam Shiva',
+            'Namo Namo Shankara Kedarnath',
+            'Anup Jalota Aisi Lagi Lagan',
+            'Om Jai Jagdish Hare Aarti',
+            'Radhe Radhe Barsane Wali Radha',
+            'Narayan Mil Jayega Jubin Nautiyal',
+            'Sukh Karta Dukh Harta Ganesh Aarti',
           ],
         };
       }
@@ -10884,6 +10911,16 @@ const handleUserInterestRecommendations = async (req: Request, res: Response) =>
             'Kishore Kumar Mere Sapno Ki Rani',
             'Lata Mangeshkar Lag Ja Gale',
             'A R Rahman Tu Hi Re Bombay',
+            'Sonu Nigam Sandese Aate Hain',
+            'Mohammed Rafi Baharo Phool Barsao',
+            'Asha Bhosle Chura Liya Hai Tumne',
+            'Lucky Ali O Sanam',
+            'KK Pyaar Ke Pal',
+            'Nadeem Shravan Mera Dil Bhi Kitna',
+            'Jatin Lalit Chand Sifarish',
+            'Udit Narayan Ae Mere Humsafar',
+            'Sadhana Sargam Pehla Nasha',
+            'Hariharan Bharat Humko Jaan Se',
           ],
         };
       }
@@ -10906,6 +10943,17 @@ const handleUserInterestRecommendations = async (req: Request, res: Response) =>
             'London Thumakda Amit Trivedi',
             'Abhi Toh Party Shuru Hui Hai',
             'Aankh Marey Neha Kakkar',
+            'Gallan Goodiyaan Dil Dhadakne Do',
+            'Subha Hone Na De Desi Boyz',
+            'Dil Chori Yo Yo Honey Singh',
+            'Tamma Tamma Again Badrinath',
+            'Nashe Si Chadh Gayi Befikre',
+            'Hookah Bar Himesh Reshammiya',
+            'Morni Banke Guru Randhawa',
+            'Matargashti Tamasha Mohit Chauhan',
+            'Sooraj Dooba Hai Arijit Singh',
+            'Balam Pichkari Yeh Jawaani Hai Deewani',
+            'Dilliwaali Girlfriend Pritam',
           ],
         };
       }
@@ -10927,6 +10975,18 @@ const handleUserInterestRecommendations = async (req: Request, res: Response) =>
             'Hamari Adhuri Kahani',
             'Humnava Mere Jubin Nautiyal',
             'Phir Bhi Tumko Chaahunga',
+            'Bekhayali Kabir Singh Sachet Tandon',
+            'Kaun Tujhe MS Dhoni Palak Muchhal',
+            'Kalank Title Track Arijit Singh',
+            'Tadap Tadap KK Hum Dil De Chuke',
+            'Bhula Dena Mustafa Zahid',
+            'Zaroori Tha Rahat Fateh Ali Khan',
+            'Main Dhoondne Ko Zamaane Mein',
+            'Pachtaoge Arijit Singh Jaani',
+            'Tu Jaane Na Atif Aslam',
+            'Sach Keh Raha Hai Deewana KK',
+            'Roke Na Ruke Naina Arijit',
+            'Jag Soona Soona Lage Rahat Fateh',
           ],
         };
       }
@@ -10946,8 +11006,16 @@ const handleUserInterestRecommendations = async (req: Request, res: Response) =>
             'Zinda Bhaag Milkha Bhaag',
             'Brothers Anthem Vishal Dadlani',
             'Apna Time Aayega Divine',
-            'Chak De India',
+            'Chak De India Sukhwinder Singh',
             'Lakshya Shankar Mahadevan',
+            'Sultan Title Track Sukhwinder',
+            'Dangal Title Track Daler Mehndi',
+            'Aarambh Hai Prachand Gulaal',
+            'Hall of Fame The Script',
+            'Unstoppable Sia',
+            'Believer Imagine Dragons',
+            'Till I Collapse Eminem',
+            'Aashayein Iqbal KK',
           ],
         };
       }
@@ -10969,12 +11037,24 @@ const handleUserInterestRecommendations = async (req: Request, res: Response) =>
             'Apna Bana Le Arijit Singh',
             'Pehle Bhi Main Vishal Mishra',
             'Satranga Arijit Singh',
+            'Tera Ban Jaunga Kabir Singh',
+            'Tujh Mein Rab Dikhta Hai Roop Kumar',
+            'Tera Hone Laga Hoon Atif Aslam',
+            'Mast Magan Arijit Singh',
+            'Subhanallah Yeh Jawaani Hai Deewani',
+            'Shayad Love Aaj Kal Pritam',
+            'Tum Se Hi Jab We Met Mohit Chauhan',
+            'O Maahi Dunki Arijit Singh',
+            'Pee Loon Once Upon a Time Mohit Chauhan',
+            'Hawayein Jab Harry Met Sejal',
+            'Dil Diyan Gallan Atif Aslam',
+            'Ranjha Shershaah B Praak Jasleen',
           ],
         };
       }
 
       if (
-        /arijit|atif aslam|jubin|shreya|darshan raval|pritam|vishal mishra|sachin-jigar|arman malik|sonu nigam|\bkk\b|mohit chauhan|sachet|parampara|shilpa rao|sunidhi|tulsi kumar|bollywood|hindi/.test(
+        /arijit|atif aslam|jubin|shreya|darshan raval|pritam|vishal mishra|sachin-jigar|arman malik|sonu nigam|\bkk\b|mohit chauhan|sachet|parampara|shilpa rao|sunidhi|tulsi kumar|mithoon|javed ali|asees kaur|stebin ben|palak muchhal|amit trivedi|bollywood|hindi/.test(
           ctx
         )
       ) {
@@ -10990,6 +11070,18 @@ const handleUserInterestRecommendations = async (req: Request, res: Response) =>
             'Vishal Mishra Pehle Bhi Main',
             'Jubin Nautiyal Lut Gaye',
             'Mohit Chauhan Tum Se Hi',
+            'Shreya Ghoshal Teri Meri',
+            'Armaan Malik Bol Do Na Zara',
+            'KK Zara Sa Jannat',
+            'Sachin Jigar Apna Bana Le',
+            'Sonu Nigam Abhi Mujh Mein Kahin',
+            'Darshan Raval Tera Zikr',
+            'Mithoon Phir Mohabbat',
+            'Amit Trivedi Namo Namo',
+            'Shilpa Rao Ghungroo Chaleya',
+            'Sachet Tandon Maiyya Mainu',
+            'Javed Ali Jashn E Bahaara',
+            'Papon Moh Moh Ke Dhaage',
           ],
         };
       }
@@ -11032,6 +11124,12 @@ const handleUserInterestRecommendations = async (req: Request, res: Response) =>
             'Drake Gods Plan',
             'Travis Scott FEIN Goosebumps',
             'Eminem Lose Yourself Without Me',
+            'Eminem Mockingbird Stan',
+            'Kanye West Flashing Lights',
+            '21 Savage Redrum',
+            'J Cole No Role Modelz',
+            'Metro Boomin Superhero',
+            'Future Mask Off',
           ],
         };
       }
@@ -11072,15 +11170,20 @@ const handleUserInterestRecommendations = async (req: Request, res: Response) =>
           pool: [
             'Alan Walker Faded Alone',
             'Avicii Wake Me Up Levels',
-            'Calvin Harris Summer',
-            'The Chainsmokers Closer',
-            'Martin Garrix Animals',
+            'Calvin Harris Summer Feel So Close',
+            'The Chainsmokers Closer Roses',
+            'Martin Garrix Animals Scared to Be Lonely',
+            'Zedd Clarity Stay',
+            'Kygo Firestone Higher Love',
+            'Marshmello Happier Silence',
+            'David Guetta Titanium',
+            'Clean Bandit Rather Be Symphony',
           ],
         };
       }
 
       if (
-        /the weeknd|dua lipa|bruno mars|ed sheeran|taylor swift|billie eilish|ariana grande|justin bieber|post malone|shawn mendes|harry styles|charlie puth|olivia rodrigo|\bsza\b|sabrina carpenter|\bpop\b/.test(
+        /the weeknd|dua lipa|bruno mars|ed sheeran|taylor swift|billie eilish|ariana grande|justin bieber|post malone|shawn mendes|harry styles|charlie puth|olivia rodrigo|\bsza\b|sabrina carpenter|adele\b|ruth b|jvke|conan gray|benson boone|teddy swims|stephen sanchez|tate mcrae|sia\b|katy perry|lady gaga|rihanna|selena gomez|miley cyrus|sam smith|lewis capaldi|dean lewis|james arthur|\bpop\b/.test(
           ctx
         )
       ) {
@@ -11092,17 +11195,29 @@ const handleUserInterestRecommendations = async (req: Request, res: Response) =>
           useItunes: true,
           pool: [
             'The Weeknd Blinding Lights Starboy',
-            'Bruno Mars Die With A Smile',
-            'Dua Lipa Levitating',
-            'Ed Sheeran Shivers Perfect',
-            'Billie Eilish Birds of a Feather',
-            'Justin Bieber Stay Ghost',
+            'The Weeknd Save Your Tears Die For You',
+            'Bruno Mars Die With A Smile Locked Out of Heaven',
+            'Dua Lipa Levitating Dont Start Now',
+            'Ed Sheeran Shivers Photograph',
+            'Billie Eilish Birds of a Feather Lovely',
+            'Justin Bieber Stay Ghost Peaches',
+            'Taylor Swift Cruel Summer Blank Space',
+            'Harry Styles As It Was Watermelon Sugar',
+            'Charlie Puth Attention We Dont Talk Anymore',
+            'Post Malone Circles Sunflower',
+            'Sabrina Carpenter Espresso Please Please Please',
+            'Olivia Rodrigo Drivers License Vampire',
+            'Benson Boone Beautiful Things',
+            'Teddy Swims Lose Control',
+            'Lewis Capaldi Someone You Loved',
+            'Adele Set Fire to the Rain Easy on Me',
+            'Shawn Mendes Treat You Better Mercy',
           ],
         };
       }
 
       if (
-        /imagine dragons|onerepublic|coldplay|linkin park|arctic monkeys|tame impala|queen|rock|alternative|indie/.test(
+        /imagine dragons|onerepublic|coldplay|linkin park|arctic monkeys|tame impala|queen|the neighbourhood|glass animals|vance joy|hozier|twenty one pilots|rock|alternative|indie/.test(
           ctx
         )
       ) {
@@ -11114,11 +11229,18 @@ const handleUserInterestRecommendations = async (req: Request, res: Response) =>
           useItunes: true,
           pool: [
             'Imagine Dragons Thunder Whatever It Takes',
+            'Imagine Dragons Bones Enemy Demons',
             'Coldplay Viva La Vida Yellow',
-            'OneRepublic Counting Stars',
-            'Arctic Monkeys Do I Wanna Know',
+            'Coldplay Fix You The Scientist',
+            'OneRepublic Counting Stars I Aint Worried',
+            'Arctic Monkeys Do I Wanna Know 505',
             'Linkin Park Numb In The End',
-            'Twenty One Pilots Stressed Out',
+            'Twenty One Pilots Stressed Out Heathens',
+            'The Neighbourhood Sweater Weather Daddy Issues',
+            'Glass Animals Heat Waves',
+            'Tame Impala The Less I Know The Better',
+            'Hozier Take Me to Church Too Sweet',
+            'Queen Bohemian Rhapsody Dont Stop Me Now',
           ],
         };
       }
@@ -11134,10 +11256,14 @@ const handleUserInterestRecommendations = async (req: Request, res: Response) =>
           defaultLang: 'hindi',
           useDeezer: true,
           pool: [
-            'Anuv Jain Husn Baarishein',
+            'Anuv Jain Husn Baarishein Alag Aasmaan',
             'Prateek Kuhad Kasoor Cold Mess',
             'Cigarettes After Sex Apocalypse',
             'Joji Glimpse of Us Slow Dancing',
+            'Mitraz Akhiyaan Gulaab Junoon',
+            'Dikshant Aankhon Se Batana',
+            'Zaeden Tere Bina',
+            'Abdul Hannan Iraaday Bikhra',
           ],
         };
       }
@@ -11301,6 +11427,25 @@ Rules:
       fetchAiRadioPlan(),
     ]);
 
+    const INDIAN_OR_HINGLISH_MARKERS_RE =
+      /\b(tum|tera|tere|teri|dil|pyar|pyaar|ishq|mohabbat|zindagi|sanam|hum|aaj|kal|mere|mera|meri|kya|kaise|kyun|jaan|khuda|rabba|yaar|sapna|chand|raat|subah|barsaat|saawan|dupatta|mehboob|dhadkan|ashiq|aashiqui|tadap|judai|bekhayali|channa|kesariya|arijit|shreya|jubin|atif|sonu\s+nigam|udit\s+narayan|kumar\s+sanu|alka\s+yagnik|kishore\s+kumar|lata\s+mangeshkar|mohammed\s+rafi|asha\s+bhosle|pritam|vishal|sachet|mithoon|armaan\s+malik|mohit\s+chauhan|shaan|sunidhi|b\s+praak|jaani|palak\s+muchhal|tulsi\s+kumar|stebin\s+ben|asees\s+kaur|diljit|karan\s+aujla|sidhu\s+moose|ap\s+dhillon|shubh|badshah|honey\s+singh|guru\s+randhawa|sumit\s+goswami|masoom\s+sharma|renuka\s+panwar|rahat\s+fateh|nusrat\s+fateh|jagjit\s+singh|kailash\s+kher|anuv\s+jain|prateek\s+kuhad|bhajan|aarti|chalisa|mantra)\b/i;
+
+    const inferHeuristicSeedLanguage = (rawText: string): string => {
+      const s = String(rawText || '').trim();
+      if (!s) return '';
+      if (/[\u0900-\u097F]/.test(s)) return 'hindi';
+      if (/[\u3040-\u30FF]/.test(s)) return 'japanese';
+      if (/[\uAC00-\uD7AF]/.test(s)) return 'korean';
+      if (/[\u0B80-\u0BFF\u0C00-\u0C7F\u0D00-\u0D7F\u0C80-\u0CFF]/.test(s)) return 'tamil';
+      if (/haryanvi/i.test(s)) return 'haryanvi';
+      if (/punjabi/i.test(s)) return 'punjabi';
+      if (INDIAN_OR_HINGLISH_MARKERS_RE.test(s)) return 'hindi';
+      if (/[a-zA-Z]{2,}/.test(s) && !/bollywood|hindi|desi|sufi|ghazal|bhakti/i.test(s)) {
+        return 'english';
+      }
+      return '';
+    };
+
     const seedSaavnMatchesFiltered = (Array.isArray(seedSaavnMatches) ? seedSaavnMatches : []).filter((item: any) => {
       if (!item || !item.title) return false;
       const meta = extractSaavnTrackMetadata(item);
@@ -11328,7 +11473,14 @@ Rules:
     const saavnSeedLanguage = String(matchedSeedItem?.language || '').trim().toLowerCase();
     const matchedSeedYear = Number(matchedSeedItem?.year || 0);
     const inferredClassicFromYear = matchedSeedYear > 1945 && matchedSeedYear <= 2005;
-    const seedLanguage = (aiPlan?.detectedLanguage || saavnSeedLanguage || rawSeedLang || '').toLowerCase();
+    const heuristicSeedLanguage = inferHeuristicSeedLanguage(`${cleanSeedTitle} ${seedArtist} ${seedGenre}`);
+    const seedLanguage = (
+      aiPlan?.detectedLanguage ||
+      saavnSeedLanguage ||
+      rawSeedLang ||
+      heuristicSeedLanguage ||
+      ''
+    ).toLowerCase();
 
     let matchedVibe = resolveVibeSpec(`${seedContext} ${seedLanguage}`, {
       title: cleanSeedTitle,
@@ -11369,6 +11521,14 @@ Rules:
               'Jubin Nautiyal Raataan Lambiyan',
               'Atif Aslam Jeene Laga Hoon',
               'Darshan Raval Tera Zikr',
+              'KK Zara Sa Jannat',
+              'Mohit Chauhan Pee Loon',
+              'Sonu Nigam Abhi Mujh Mein Kahin',
+              'Armaan Malik Bol Do Na Zara',
+              'Sachin Jigar Apna Bana Le',
+              'Shreya Ghoshal Teri Meri',
+              'Mithoon Tum Hi Ho',
+              'Amit Trivedi Namo Namo',
             ],
           };
         case 'punjabi':
@@ -11383,6 +11543,11 @@ Rules:
               'AP Dhillon Excuses Brown Munde',
               'Shubh Cheques King Shit',
               'Sidhu Moose Wala 295',
+              'Talwiinder Wishes Khayaal',
+              'Guru Randhawa Lahore High Rated',
+              'Ammy Virk Qismat',
+              'Harrdy Sandhu Bijlee Bijlee',
+              'Jass Manak Prada Lehanga',
             ],
           };
         case 'haryanvi':
@@ -11398,6 +11563,9 @@ Rules:
               'Dhanda Nyoliwala Russian Bandana',
               'Gulzaar Chhaniwala Filter Shot',
               'Renuka Panwar 52 Gaj Ka Daman',
+              'Khasa Aala Chahar hits',
+              'Raju Punjabi Desi Desi',
+              'Ajay Hooda Bahu Kale Ki',
             ],
           };
         case 'tamil':
@@ -11415,22 +11583,32 @@ Rules:
               'A R Rahman Kun Faya Kun',
               'Sid Sriram Srivalli',
               'Devi Sri Prasad Pushpa',
+              'Thaman S Buttabomma',
+              'Yuvan Shankar Raja Rowdy Baby',
             ],
           };
         default:
           return {
-            clusterName: primarySeedArtist ? `${primarySeedArtist} Radio` : 'Personalized Mix',
+            clusterName: primarySeedArtist ? `${primarySeedArtist} Radio` : 'Global English Mix',
             genreTag: seedGenre || 'Pop',
             defaultLang: lang || 'english',
             useDeezer: true,
             useItunes: true,
             pool: [
               'The Weeknd Blinding Lights Starboy',
+              'The Weeknd Save Your Tears Die For You',
               'Coldplay Yellow Viva La Vida',
               'Dua Lipa Levitating',
               'Bruno Mars Die With A Smile',
               'Ed Sheeran Perfect Shivers',
-              'Imagine Dragons Believer',
+              'Imagine Dragons Believer Bones',
+              'Billie Eilish Birds of a Feather',
+              'Post Malone Circles Sunflower',
+              'Benson Boone Beautiful Things',
+              'Teddy Swims Lose Control',
+              'Glass Animals Heat Waves',
+              'Harry Styles As It Was',
+              'Shawn Mendes Treat You Better',
             ],
           };
       }
@@ -11493,12 +11671,22 @@ Rules:
         }
       }
 
+      if (effectiveLang === 'english' && INDIAN_OR_HINGLISH_MARKERS_RE.test(hay)) {
+        return false;
+      }
+      if (
+        effectiveLang === 'english' &&
+        /\b(bollywood|bhojpuri|haryanvi|tollywood|kollywood|despacito|bailando|reggaeton)\b/i.test(hay)
+      ) {
+        return false;
+      }
+
       // Guard against jarring cross-language pollution when language is clearly known
       if (effectiveLang && candLang) {
         const l = candLang.toLowerCase();
         if (
           effectiveLang === 'english' &&
-          /\b(hindi|punjabi|haryanvi|bhojpuri|bihari|gujarati|marathi|assamese|tamil|telugu|malayalam|kannada|korean|japanese)\b/.test(
+          /\b(hindi|punjabi|haryanvi|bhojpuri|bihari|gujarati|marathi|assamese|tamil|telugu|malayalam|kannada|korean|japanese|spanish|french|portuguese|arabic)\b/.test(
             l
           )
         ) {
@@ -11597,11 +11785,25 @@ Rules:
       return cleaned.toLowerCase().replace(/[^a-z0-9]/g, '');
     };
 
+    const excludedCoreTitleSamples = [
+      cleanSeedTitle,
+      ...excludeTitleList.slice(0, 50),
+      ...dislikedTitles.slice(0, 30),
+    ]
+      .map((s) => cleanTitleForLookup(s || ''))
+      .filter((s) => s.length >= 3);
+
     const isSameAsExcluded = (title: string): boolean => {
       const cleanKey = canonicalQueueTitleKey(title);
       const rawKey = normalizeForComparison(title || '');
       if (cleanKey && (excludedCoreKeys.has(cleanKey) || seenTitleSet.has(cleanKey))) return true;
       if (rawKey && (excludedCoreKeys.has(rawKey) || seenTitleSet.has(rawKey))) return true;
+      const cleanedTitle = cleanTitleForLookup(title || '');
+      if (cleanedTitle.length >= 3) {
+        for (const ex of excludedCoreTitleSamples) {
+          if (areTitleEquivalent(cleanedTitle, ex)) return true;
+        }
+      }
       return false;
     };
 
@@ -11858,7 +12060,7 @@ Rules:
         }
       }
 
-      for (const vq of seededShuffle(vibeSpec.pool, `${sessionSeed}:pool`).slice(0, 5)) {
+      for (const vq of seededShuffle(vibeSpec.pool, `${sessionSeed}:pool`).slice(0, 7)) {
         addExtraQuery(vq, 'vibe');
       }
 
@@ -11877,11 +12079,18 @@ Rules:
       }
     }
 
-    const extraFetches = extraQueries.slice(0, 6).map(({ q, source }) =>
-      fetchSaavnResults(q, 10, 2900)
-        .then((items) => ({ query: q, source, items }))
-        .catch(() => ({ query: q, source, items: [] as any[] }))
-    );
+    const extraFetches = extraQueries.slice(0, 7).map(({ q, source }) => {
+      const rotatedPage = 1 + (hashSeedString(`${sessionSeed}:saavn:${q}`) % 3);
+      return fetchSaavnResults(q, 10, 2900, rotatedPage)
+        .then(async (items) => {
+          if (items.length < 3 && rotatedPage > 1) {
+            const p1 = await fetchSaavnResults(q, 10, 2400, 1);
+            return { query: q, source, items: p1 };
+          }
+          return { query: q, source, items };
+        })
+        .catch(() => ({ query: q, source, items: [] as any[] }));
+    });
 
     const allowExt =
       vibeSpec.genreTag !== 'Devotional' &&
@@ -11923,7 +12132,7 @@ Rules:
       if (primarySeedArtist && !/unknown/i.test(primarySeedArtist) && mode !== 'discover') {
         pushDzQ(primarySeedArtist, false, primarySeedArtist, undefined, 'vibe');
       }
-      for (const vq of seededShuffle(vibeSpec.pool, `${sessionSeed}:dzpool`).slice(0, 4)) {
+      for (const vq of seededShuffle(vibeSpec.pool, `${sessionSeed}:dzpool`).slice(0, 6)) {
         pushDzQ(vq, false, '', undefined, 'vibe');
       }
       if (mode !== 'discover' && (!vibeSpec.strictVibe || vibeSpec.genreTag === '90s English')) {
@@ -11940,20 +12149,21 @@ Rules:
     }
 
     const deezerFetches = allowExt
-      ? deezerQueryList.slice(0, 6).map((spec) =>
-          fetch(`https://api.deezer.com/search?q=${encodeURIComponent(spec.q)}&limit=8`, {
+      ? deezerQueryList.slice(0, 7).map((spec) => {
+          const dzOffset = spec.isAi ? 0 : (hashSeedString(`${sessionSeed}:dz:${spec.q}`) % 3) * 8;
+          return fetch(`https://api.deezer.com/search?q=${encodeURIComponent(spec.q)}&limit=10&index=${dzOffset}`, {
             signal: AbortSignal.timeout(2500),
           })
             .then((r) => (r.ok ? r.json() : null))
             .then((d) => ({ spec, items: Array.isArray(d?.data) ? d.data : [] }))
-            .catch(() => ({ spec, items: [] as any[] }))
-        )
+            .catch(() => ({ spec, items: [] as any[] }));
+        })
       : [];
 
     const itunesFetches =
       allowExt && vibeSpec.useItunes
-        ? deezerQueryList.slice(0, 4).map((spec) =>
-            fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(spec.q)}&entity=song&limit=8`, {
+        ? deezerQueryList.slice(0, 5).map((spec) =>
+            fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(spec.q)}&entity=song&limit=10`, {
               signal: AbortSignal.timeout(2500),
             })
               .then((r) => (r.ok ? r.json() : null))
@@ -12122,6 +12332,7 @@ Rules:
       const album = decodeEntities(String(dt.album?.title || ''));
       const trackId = `deezer-${dt.id}`;
       if (seenCandidateIds.has(trackId)) return;
+      const inferredCandLang = inferHeuristicSeedLanguage(`${title} ${artist} ${album}`) || effectiveLang;
       if (
         isSameAsExcluded(title) ||
         seenTitleSet.has(normalizeForComparison(title)) ||
@@ -12132,7 +12343,7 @@ Rules:
         isPlaylistOrCompilationAlbumServer(album, artist, title, spec.q) ||
         isLiveConcertAlbumServer(album, spec.q) ||
         isCompilationArtworkUrlServer(dt.album?.cover_xl || dt.album?.cover_big || dt.album?.cover_medium || '') ||
-        !matchesStrictVibeCandidate(title, artist, album, effectiveLang)
+        !matchesStrictVibeCandidate(title, artist, album, inferredCandLang)
       ) {
         return;
       }
@@ -12262,6 +12473,7 @@ Rules:
           if (seenCandidateIds.has(trackId)) continue;
           const durSec = it.trackTimeMillis ? Math.round(it.trackTimeMillis / 1000) : 210;
           if (durSec > 0 && (durSec < 75 || durSec > 540)) continue;
+          const inferredCandLang = inferHeuristicSeedLanguage(`${title} ${artist} ${album}`) || effectiveLang;
           if (
             isSameAsExcluded(title) ||
             seenTitleSet.has(normalizeForComparison(title)) ||
@@ -12272,7 +12484,7 @@ Rules:
             isPlaylistOrCompilationAlbumServer(album, artist, title, spec.q) ||
             isLiveConcertAlbumServer(album, spec.q) ||
             isCompilationArtworkUrlServer(it.artworkUrl100 || '') ||
-            !matchesStrictVibeCandidate(title, artist, album, effectiveLang)
+            !matchesStrictVibeCandidate(title, artist, album, inferredCandLang)
           ) {
             continue;
           }
@@ -12312,7 +12524,7 @@ Rules:
               artworkUrl: artwork,
               highResArtworkUrl: artwork,
               genre: vibeSpec.genreTag,
-              language: effectiveLang,
+              language: inferredCandLang,
               recommendationSource: spec.isAi ? 'ai' : spec.source || 'vibe',
               recommendationReason: spec.reason,
               primarySource: 'itunes',
@@ -15918,8 +16130,8 @@ async function extractRealYouTubeMp4(
     '--no-warnings',
     '--ffmpeg-location', FFMPEG_PATH,
     ...(cookiesPath ? ['--cookies', cookiesPath] : []),
-    '-S', 'res:1080,ext:mp4:m4a',
-    '-f', 'bv*[height>=720][height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height>=720][height<=1080]+ba/b[height>=720][height<=1080]/bv*[height<=1080]+ba/b',
+    '-S', 'res:1080,fps,br',
+    '-f', 'bv*[height>=1000][height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height>=1000][height<=1080]+ba/bv*[height>=1000][ext=mp4]+ba[ext=m4a]/bv*[height>=1000]+ba/bv*[height>=720][height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height>=720][height<=1080]+ba/b[height>=720]/bv*+ba/b',
     '--merge-output-format', 'mp4',
     '-o', tempOutTemplate,
     ytUrl,
@@ -16110,7 +16322,8 @@ async function extractRealRutubeMp4(
         '--no-warnings',
         '-N', '12',
         '--ffmpeg-location', FFMPEG_PATH,
-        '-f', 'best[height<=1080][tbr>=900][tbr<=5500]/best[height<=1080][tbr>=700]/best[height<=720][tbr>=650]/best[height<=1080]/best',
+        '-S', 'res:1080,tbr',
+        '-f', 'bv*[height>=1000][height<=1080]+ba/best[height>=1000][height<=1080]/bv*[height>=720][height<=1080]+ba/best[height>=720][height<=1080]/best[height<=1080]/best',
         '--merge-output-format', 'mp4',
         '-o', tempOut,
         rtUrl,
@@ -16168,8 +16381,8 @@ function scoreDailymotionMusicVideo(item: any, targetTitle: string, targetArtist
   );
   if (base <= 0) return base;
   const fmts: string[] = Array.isArray(item?.available_formats) ? item.available_formats : [];
-  if (fmts.includes('hd1080')) return base + 80;
-  if (fmts.includes('hd720')) return base + 45;
+  if (fmts.includes('hd1080')) return base + 140;
+  if (fmts.includes('hd720')) return base + 40;
   if (fmts.length > 0 && !fmts.includes('hd720') && !fmts.includes('hd1080')) return -1;
   return base;
 }
@@ -16231,7 +16444,14 @@ async function extractRealDailymotionMp4(
       const streamUrl = await new Promise<string>((resolve) => {
         const proc = spawn(
           ytDlpBin,
-          ['--no-playlist', '--no-warnings', '-S', 'res:1080', '-f', 'best[height>=720][height<=1080]/best[width>=1150]/best[height<=1080]/best', '-g', dmUrl],
+          [
+            '--no-playlist',
+            '--no-warnings',
+            '-S', 'res:1080,tbr',
+            '-f', 'best[height>=1000][height<=1080]/best[width>=1800]/best[height>=720][height<=1080]/best[width>=1150]/best[height<=1080]/best',
+            '-g',
+            dmUrl,
+          ],
           { stdio: ['ignore', 'pipe', 'ignore'] }
         );
         let out = '';
@@ -16366,7 +16586,7 @@ async function downloadRealOfficialVideo(params: {
             ok: true,
             filePath: dmRes.filePath,
             source: 'dailymotion',
-            resolution: dmRes.resolution || '380p MP4',
+            resolution: dmRes.resolution || '720p HD MP4',
             youtubeId: resolvedVideoId || undefined,
           };
         }

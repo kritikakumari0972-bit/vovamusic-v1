@@ -20,6 +20,8 @@ import { LiveBeatVisualizer } from '../common/LiveBeatVisualizer';
 import { useTrackBannerPalette } from '../../hooks/useTrackBannerPalette';
 import { SONG_ENDING_TRANSITION_MS } from '../../services/player/trackTransition';
 import { computeFlowOffsets } from '../../services/player/flowingBarMath';
+import { SmoothVolumeSlider } from './SmoothVolumeSlider';
+import { useResilientArtwork } from '../../hooks/useResilientArtwork';
 
 export const MiniPlayer: React.FC = () => {
   const {
@@ -33,6 +35,7 @@ export const MiniPlayer: React.FC = () => {
     togglePlayPause,
     seekTo,
     setVolumeLevel,
+    setVolumeImmediate,
     toggleMute,
     nextTrack,
     previousTrack,
@@ -56,18 +59,21 @@ export const MiniPlayer: React.FC = () => {
   } = usePlayer();
   const { currentTime, duration } = usePlayerTime();
 
-  const [imgError, setImgError] = useState(false);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const [hoverPercent, setHoverPercent] = useState<number>(0);
   const [scrubTime, setScrubTime] = useState<number | null>(null);
+  const {
+    src: artworkSrc,
+    hasError: imgError,
+    handleError: handleArtworkError,
+  } = useResilientArtwork(currentTrack);
   const bannerPalette = useTrackBannerPalette(currentTrack, imgError);
   const prevTrackSnapshotRef = React.useRef<{ id: string; title: string; artwork: string } | null>(null);
   const [outgoingMiniCover, setOutgoingMiniCover] = useState<{ key: string; artwork: string; title: string } | null>(null);
 
   useEffect(() => {
-    setImgError(false);
     setScrubTime(null);
-  }, [currentTrack?.id, currentTrack?.artworkUrl, currentTrack?.highResArtworkUrl]);
+  }, [currentTrack?.id]);
 
   useEffect(() => {
     if (!currentTrack) {
@@ -120,10 +126,6 @@ export const MiniPlayer: React.FC = () => {
   const effectiveVolume = isMuted ? 0 : volume;
   const progressFlow = computeFlowOffsets(progressRatio);
 
-  const artworkSrc = imgError
-    ? generateDistinctiveArtworkUrl(currentTrack.title, currentTrack.artist)
-    : getTrackArtwork(currentTrack);
-
   const upcomingCount = Math.max(
     0,
     queue.length - (queueIndex >= 0 ? queueIndex + 1 : 0)
@@ -163,8 +165,8 @@ export const MiniPlayer: React.FC = () => {
           alt=""
           referrerPolicy="no-referrer"
           decoding="async"
-          onError={() => setImgError(true)}
-          className="w-full h-full object-cover blur-md scale-110 opacity-24 saturate-125 [transform:translateZ(0)]"
+          onError={handleArtworkError}
+          className="w-full h-full object-cover scale-105 opacity-14 saturate-115 [transform:translateZ(0)]"
         />
         <div className="absolute inset-0 bg-[var(--nm-surface-mini-scrim)]" />
         <div
@@ -252,7 +254,7 @@ export const MiniPlayer: React.FC = () => {
               src={artworkSrc}
               alt={currentTrack.title}
               referrerPolicy="no-referrer"
-              onError={() => setImgError(true)}
+              onError={handleArtworkError}
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
             />
 
@@ -381,35 +383,17 @@ export const MiniPlayer: React.FC = () => {
                 <Volume2 className="w-4 h-4 text-cyan-300" />
               )}
             </button>
-            <div className="relative w-24 h-8 flex items-center group cursor-pointer">
-              <div
-                data-testid="mini-volume-track"
-                className="relative w-full h-1.5 bg-white/15 rounded-full overflow-hidden"
-              >
-                <div
-                  data-testid="mini-volume-fill"
-                  className="h-full rounded-full bg-gradient-to-r from-violet-500 to-cyan-400 transition-[width] duration-75"
-                  style={{ width: `${effectiveVolume * 100}%` }}
-                />
-              </div>
-              <span
-                data-testid="mini-volume-thumb"
-                aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-white shadow-sm opacity-95 group-hover:scale-115 transition-transform"
-                style={{ left: `${effectiveVolume * 100}%` }}
-              />
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.01}
-                value={effectiveVolume}
-                onChange={(e) => setVolumeLevel(parseFloat(e.target.value))}
-                className="nm-volume-range absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-                aria-label="Volume"
-                aria-valuetext={`${Math.round(effectiveVolume * 100)}%`}
-              />
-            </div>
+            <SmoothVolumeSlider
+              volume={volume}
+              isMuted={isMuted}
+              trackTestId="mini-volume-track"
+              fillTestId="mini-volume-fill"
+              thumbTestId="mini-volume-thumb"
+              wrapperClassName="relative w-24 h-8 flex items-center group cursor-pointer"
+              thumbSizeClass="w-3 h-3"
+              onImmediateVolumeChange={setVolumeImmediate}
+              onCommitVolumeChange={setVolumeLevel}
+            />
           </div>
 
           <button
@@ -435,7 +419,7 @@ export const MiniPlayer: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              audioEqualizerEngine.resumeIfNeeded();
+              audioEqualizerEngine.unlockFromUserGesture();
               setShowEqualizerModal(true);
             }}
             className={`nm-btn-glass w-9 h-9 flex items-center justify-center rounded-xl border hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 cursor-pointer ${
@@ -502,8 +486,8 @@ export const MiniPlayer: React.FC = () => {
           <div
             data-testid="mini-player-progress-glow"
             aria-hidden="true"
-            className={`pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-[5px] group-hover:h-[7px] rounded-full overflow-hidden blur-[4px] transition-[opacity,height] duration-250 ${
-              isPlaying ? 'opacity-90' : 'opacity-45'
+            className={`pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-[4px] group-hover:h-[6px] rounded-full overflow-hidden transition-[opacity,height] duration-250 ${
+              isPlaying ? 'opacity-65' : 'opacity-30'
             }`}
           >
             <div

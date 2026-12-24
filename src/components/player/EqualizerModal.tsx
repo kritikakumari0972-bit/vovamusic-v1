@@ -38,7 +38,9 @@ const PRESET_LIST: { id: Exclude<EqPresetId, 'custom'>; label: string }[] = [
 
 const SPECTRUM_BAR_COUNT = 44;
 
-export const EqualizerModal: React.FC = () => {
+export const EqualizerModal: React.FC<{ isClosing?: boolean }> = ({
+  isClosing = false,
+}) => {
   const {
     showEqualizerModal,
     setShowEqualizerModal,
@@ -109,9 +111,7 @@ export const EqualizerModal: React.FC = () => {
 
   useEffect(() => {
     if (!showEqualizerModal) return;
-    const release = audioEqualizerEngine.registerVisualizerConsumer();
-    audioEqualizerEngine.resumeIfNeeded();
-    return release;
+    return audioEqualizerEngine.registerVisualizerConsumer();
   }, [showEqualizerModal]);
 
   useEffect(() => {
@@ -390,7 +390,7 @@ export const EqualizerModal: React.FC = () => {
     drawNowRef.current?.();
   }, [showEqualizerModal, eqBands, eqEnabled, eqBandCount, draggingBand]);
 
-  if (!showEqualizerModal) return null;
+  if (!showEqualizerModal && !isClosing) return null;
 
   const updateBandFromPointer = (bandIndex: number, clientY: number, trackEl: HTMLDivElement) => {
     const rect = trackEl.getBoundingClientRect();
@@ -428,16 +428,20 @@ export const EqualizerModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/78 p-3 sm:p-5 select-none"
+      className={`fixed inset-0 z-[60] flex items-center justify-center bg-black/82 p-3 sm:p-5 select-none ${
+        isClosing ? 'nm-backdrop-exit' : 'nm-backdrop-enter'
+      }`}
       onClick={() => setShowEqualizerModal(false)}
-      onPointerDownCapture={() => audioEqualizerEngine.resumeIfNeeded()}
+      onPointerDownCapture={() => audioEqualizerEngine.unlockFromUserGesture()}
       role="dialog"
       aria-modal="true"
       aria-label="Equalizer"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-3xl bg-[var(--nm-surface-modal)] border border-[var(--nm-border-strong)] shadow-2xl p-5 sm:p-6 space-y-5"
+        className={`w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-3xl bg-[var(--nm-surface-modal)] border border-[var(--nm-border-strong)] shadow-2xl p-5 sm:p-6 space-y-5 ${
+          isClosing ? 'nm-modal-exit' : 'nm-modal-enter'
+        }`}
       >
         {/* Top Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-white/10">

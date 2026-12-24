@@ -55,10 +55,14 @@ import { SONG_ENDING_TRANSITION_MS } from '../../services/player/trackTransition
 import { computeFlowOffsets } from '../../services/player/flowingBarMath';
 import { shareTextNativeOrClipboard } from '../../utils/nativeSaveFile';
 import { isSafeMediaOrLinkUrl, isValidYouTubeVideoId } from '../../utils/officialVideoMatcher';
+import { SmoothVolumeSlider } from './SmoothVolumeSlider';
+import { useResilientArtwork } from '../../hooks/useResilientArtwork';
 
 const SPEED_OPTIONS = [0.75, 1.0, 1.25, 1.5];
 
-export const FullPlayerModal: React.FC = () => {
+export const FullPlayerModal: React.FC<{ isClosing?: boolean }> = ({
+  isClosing = false,
+}) => {
   const {
     currentTrack,
     isPlaying,
@@ -85,6 +89,7 @@ export const FullPlayerModal: React.FC = () => {
     seekTo,
     seekBy,
     setVolumeLevel,
+    setVolumeImmediate,
     toggleMute,
     nextTrack,
     previousTrack,
@@ -143,14 +148,18 @@ export const FullPlayerModal: React.FC = () => {
   const [gestureHud, setGestureHud] = useState<string | null>(null);
   const [tiltDeg, setTiltDeg] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [copiedShare, setCopiedShare] = useState(false);
-  const [imgError, setImgError] = useState(false);
   const [isCinemaMode, setIsCinemaMode] = useState(false);
   const [dismissedVideoNoticeFor, setDismissedVideoNoticeFor] = useState<string | null>(null);
   const [showCookiesInput, setShowCookiesInput] = useState(false);
   const [cookiesText, setCookiesText] = useState('');
   const [cookiesSaving, setCookiesSaving] = useState(false);
   const [cookiesError, setCookiesError] = useState<string | null>(null);
-  const bannerPalette = useTrackBannerPalette(currentTrack, imgError);
+  const {
+    src: resilientArtworkSrc,
+    hasError: artworkFailed,
+    handleError: handleArtworkError,
+  } = useResilientArtwork(currentTrack, artworkOverrideUrl);
+  const bannerPalette = useTrackBannerPalette(currentTrack, artworkFailed);
 
   const nativeVideoRef = useRef<HTMLVideoElement | null>(null);
   const currentTimeRef = useRef<number>(currentTime);
@@ -171,7 +180,6 @@ export const FullPlayerModal: React.FC = () => {
   };
 
   useEffect(() => {
-    setImgError(false);
     setArtworkOverrideUrl(null);
     setShowCookiesInput(false);
     setCookiesError(null);
@@ -401,7 +409,7 @@ export const FullPlayerModal: React.FC = () => {
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
-  if (!showFullPlayer || !currentTrack) return null;
+  if ((!showFullPlayer && !isClosing) || !currentTrack) return null;
 
   const effectiveDuration =
     duration > 0 && isFinite(duration)
@@ -413,11 +421,7 @@ export const FullPlayerModal: React.FC = () => {
   const effectiveVolume = isMuted ? 0 : volume;
   const downloadState = downloadProgressMap[currentTrack.id];
   const videoDownloadState = downloadProgressMap[`video-${currentTrack.id}`];
-  const activeArtwork = artworkOverrideUrl
-    ? artworkOverrideUrl
-    : imgError
-    ? generateDistinctiveArtworkUrl(currentTrack.title, currentTrack.artist)
-    : getTrackArtwork(currentTrack);
+  const activeArtwork = resilientArtworkSrc;
 
   const layout = customization.playerLayout;
   const isAmoled = layout === 'amoled' || customization.amoledPureBlack;
@@ -503,9 +507,9 @@ export const FullPlayerModal: React.FC = () => {
       onPointerUp={handleStagePointerUp}
       className={`nm-keep-dark fixed inset-0 z-50 ${
         isAmoled ? 'bg-black' : 'bg-[#05060d]'
-      } select-none overflow-hidden full-player-reveal`}
+      } select-none overflow-hidden ${isClosing ? 'nm-player-exit' : 'nm-player-enter'}`}
     >
-      {/* Rich GPU-Cached Blurred Album Artwork Backdrop */}
+      {/* Rich GPU-Composited Album Artwork Backdrop (Zero CSS Gaussian blur to prevent desktop flicker) */}
       {!isAmoled && (
         <div
           className="pointer-events-none absolute inset-0 overflow-hidden"
@@ -516,22 +520,23 @@ export const FullPlayerModal: React.FC = () => {
             src={activeArtwork}
             alt=""
             referrerPolicy="no-referrer"
-            onError={() => setImgError(true)}
+            decoding="async"
+            onError={handleArtworkError}
             className={`w-full h-full object-cover ${
               customization.blurIntensity === 'off'
-                ? 'blur-none opacity-20'
+                ? 'opacity-12'
                 : customization.blurIntensity === 'rich'
-                ? 'blur-2xl opacity-50'
-                : 'blur-xl opacity-38'
-            } scale-110 saturate-125`}
+                ? 'opacity-22'
+                : 'opacity-16'
+            } scale-105 saturate-115 [transform:translateZ(0)]`}
           />
           <div
-            className="absolute inset-0 opacity-75 transition-opacity duration-500"
+            className="absolute inset-0 opacity-90 transition-opacity duration-300"
             style={{
-              background: `radial-gradient(ellipse at 24% 26%, ${bannerPalette.glowStrong}, transparent 58%), radial-gradient(ellipse at 76% 74%, ${bannerPalette.glowSoft}, transparent 58%)`,
+              background: `radial-gradient(ellipse 72% 58% at 24% 26%, ${bannerPalette.glowStrong}, transparent 62%), radial-gradient(ellipse 68% 54% at 76% 74%, ${bannerPalette.glowSoft}, transparent 62%)`,
             }}
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-[#05060d]/65 via-[#05060d]/50 to-[#05060d]/90" />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#05060d]/82 via-[#05060d]/68 to-[#05060d]/95" />
         </div>
       )}
 
@@ -871,7 +876,7 @@ export const FullPlayerModal: React.FC = () => {
                     src={activeArtwork}
                     alt={currentTrack.title}
                     referrerPolicy="no-referrer"
-                    onError={() => setImgError(true)}
+                    onError={handleArtworkError}
                     className="w-10 h-10 rounded-xl object-cover border border-white/15 shrink-0"
                   />
                   <div className="min-w-0">
@@ -934,24 +939,15 @@ export const FullPlayerModal: React.FC = () => {
               }}
             >
               {!isMinimal && customization.animatedArtworkGlow && (
-                <>
-                  <div
-                    aria-hidden="true"
-                    className={`pointer-events-none absolute -inset-10 rounded-full transition-opacity duration-500 ${
-                      isPlaying ? 'opacity-70' : 'opacity-35'
-                    }`}
-                    style={{
-                      background: `radial-gradient(circle, ${bannerPalette.glowStrong} 0%, ${bannerPalette.glowSoft} 45%, transparent 72%)`,
-                    }}
-                  />
-                  <div
-                    aria-hidden="true"
-                    className={`pointer-events-none absolute -inset-5 rounded-full bg-cover bg-center blur-lg scale-105 transition-opacity duration-300 ${
-                      isPlaying ? 'opacity-35' : 'opacity-20'
-                    }`}
-                    style={{ backgroundImage: `url(${activeArtwork})` }}
-                  />
-                </>
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute -inset-10 rounded-full transition-opacity duration-300 ${
+                    isPlaying ? 'opacity-80' : 'opacity-40'
+                  }`}
+                  style={{
+                    background: `radial-gradient(circle, ${bannerPalette.glowStrong} 0%, ${bannerPalette.glowSoft} 45%, transparent 72%)`,
+                  }}
+                />
               )}
               {trackTransitionPhase === 'starting' && (
                 <div
@@ -1027,7 +1023,7 @@ export const FullPlayerModal: React.FC = () => {
                   src={activeArtwork}
                   alt={currentTrack.title}
                   referrerPolicy="no-referrer"
-                  onError={() => setImgError(true)}
+                  onError={handleArtworkError}
                   className={`w-full h-full object-cover ${
                     effectiveArtworkStyle === 'vinyl' && isPlaying ? 'animate-[spin_14s_linear_infinite]' : ''
                   }`}
@@ -1128,7 +1124,7 @@ export const FullPlayerModal: React.FC = () => {
           <div
             data-testid="full-player-transport"
             className={`w-full max-w-xl grid grid-cols-5 sm:grid-cols-7 items-center justify-items-center mt-4 ${
-              isGlass ? 'rounded-2xl bg-white/[0.06] backdrop-blur-xl border border-white/15 px-3 py-2.5' : 'px-1 py-1'
+              isGlass ? 'rounded-2xl bg-[#101222]/88 border border-white/15 px-3 py-2.5 shadow-lg' : 'px-1 py-1'
             }`}
           >
             <button
@@ -1578,38 +1574,18 @@ export const FullPlayerModal: React.FC = () => {
                 )}
               </button>
 
-              <div className="relative flex-1 sm:flex-none sm:w-28 h-9 flex items-center group cursor-pointer">
-                <div
-                  data-testid="full-volume-track"
-                  className="relative w-full h-1.5 bg-white/15 rounded-full overflow-hidden"
-                >
-                  <div
-                    data-testid="full-volume-fill"
-                    className="h-full rounded-full bg-gradient-to-r from-violet-500 to-cyan-400 transition-[width] duration-75"
-                    style={{ width: `${effectiveVolume * 100}%` }}
-                  />
-                </div>
-                <span
-                  data-testid="full-volume-thumb"
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white border border-white/80 shadow-sm group-hover:scale-115 transition-transform"
-                  style={{ left: `${effectiveVolume * 100}%` }}
-                />
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={effectiveVolume}
-                  onChange={(e) => setVolumeLevel(parseFloat(e.target.value))}
-                  className="nm-volume-range absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-                  aria-label="Volume"
-                />
-              </div>
-
-              <span className="text-[11px] font-mono tabular-nums text-neutral-300 w-9 text-right shrink-0">
-                {Math.round(effectiveVolume * 100)}%
-              </span>
+              <SmoothVolumeSlider
+                volume={volume}
+                isMuted={isMuted}
+                trackTestId="full-volume-track"
+                fillTestId="full-volume-fill"
+                thumbTestId="full-volume-thumb"
+                wrapperClassName="relative flex-1 sm:flex-none sm:w-28 h-9 flex items-center group cursor-pointer"
+                thumbSizeClass="w-3.5 h-3.5 border border-white/80"
+                showPercentLabel
+                onImmediateVolumeChange={setVolumeImmediate}
+                onCommitVolumeChange={setVolumeLevel}
+              />
             </div>
           </div>
         </div>

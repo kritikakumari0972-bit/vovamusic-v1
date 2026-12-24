@@ -399,6 +399,7 @@ class AudioEqualizerEngine {
   private nativeRestoreHandler: ((preservePlayback?: boolean) => void) | null = null;
   private corsUpgradeHandler: (() => void) | null = null;
   private corsUpgradeAttempted = new WeakSet<HTMLAudioElement>();
+  private userGestureUnlocked = false;
   private lastResumeAttemptTs = 0;
 
   private bassEma = 0.08;
@@ -467,9 +468,72 @@ class AudioEqualizerEngine {
     return Boolean(this.sourceNode);
   }
 
+  private getOrCreateContext(createIfMissing = true): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    if (this.ctx && this.ctx.state !== 'closed') {
+      return this.ctx;
+    }
+    this.ctx = null;
+    if (!createIfMissing) return null;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return null;
+    try {
+      this.ctx = new AudioCtx({ latencyHint: 'playback' });
+    } catch {
+      try {
+        this.ctx = new AudioCtx();
+      } catch {
+        this.ctx = null;
+        return null;
+      }
+    }
+    if (this.ctx.state === 'running') {
+      this.userGestureUnlocked = true;
+    }
+    try {
+      this.ctx.onstatechange = () => {
+        if (this.ctx?.state === 'running') {
+          this.userGestureUnlocked = true;
+        }
+      };
+    } catch {}
+    return this.ctx;
+  }
+
+  /**
+   * Must be invoked synchronously inside pointerdown/keydown/click handlers so
+   * Chrome/Safari/SmartBoard WebViews unlock the shared AudioContext once and keep it running.
+   */
+  unlockFromUserGesture(): boolean {
+    this.userGestureUnlocked = true;
+    const ctx = this.getOrCreateContext(true);
+    if (!ctx) return false;
+    if (ctx.state === 'suspended') {
+      ctx
+        .resume()
+        .then(() => {
+          if (ctx.state === 'running') {
+            this.userGestureUnlocked = true;
+          }
+        })
+        .catch(() => {});
+    }
+    return true;
+  }
+
+  private canAttachMediaElementSafely(): boolean {
+    if (!this.ctx || this.ctx.state === 'closed') return false;
+    if (this.ctx.state === 'running' || this.userGestureUnlocked) return true;
+    // Allow unit test shims (which run without window.document)
+    if (typeof window !== 'undefined' && !window.document) return true;
+    return false;
+  }
+
   teardownForNativeFallback() {
-    if (this.sourceNode || this.ctx) {
-      this.teardownGraphOnly();
+    if (this.sourceNode || this.analyser) {
+      this.teardownGraphOnly(false);
     }
   }
 
@@ -540,13 +604,14 @@ class AudioEqualizerEngine {
     if (this.attachedAudio === audio) return;
     this.attachedAudio = audio;
     if (this.sourceNode) {
-      this.teardownGraphOnly();
+      // Keep the warm AudioContext alive across track / element swaps to avoid non-gesture suspend glitches
+      this.teardownGraphOnly(false);
     }
   }
 
   restoreNativeIfFlatOnTrackChange() {
     if (this.sourceNode && !this.needsActiveDsp() && this.visualizerConsumerCount === 0) {
-      this.teardownGraphOnly();
+      this.teardownGraphOnly(false);
       if (this.nativeRestoreHandler) {
         this.nativeRestoreHandler(false);
       }
@@ -554,7 +619,6 @@ class AudioEqualizerEngine {
   }
 
   detachCurrentGraphForCrossfade(): () => void {
-    const oldCtx = this.ctx;
     const oldSrc = this.sourceNode;
     const oldNodes: Array<AudioNode | null> = [
       this.inputTrimNode,
@@ -571,7 +635,7 @@ class AudioEqualizerEngine {
       this.analyser,
     ];
 
-    this.ctx = null;
+    // Keep this.ctx open & unlocked for the incoming deck's MediaElementAudioSourceNode
     this.sourceNode = null;
     this.inputTrimNode = null;
     this.subsonicFilter = null;
@@ -593,15 +657,10 @@ class AudioEqualizerEngine {
         oldSrc?.disconnect();
         for (const n of oldNodes) n?.disconnect();
       } catch {}
-      if (oldCtx) {
-        try {
-          void oldCtx.close();
-        } catch {}
-      }
     };
   }
 
-  private teardownGraphOnly() {
+  private teardownGraphOnly(closeContext = false) {
     try {
       this.sourceNode?.disconnect();
       this.inputTrimNode?.disconnect();
@@ -617,12 +676,13 @@ class AudioEqualizerEngine {
       this.makeupGainNode?.disconnect();
       this.analyser?.disconnect();
     } catch {}
-    if (this.ctx) {
+    if (closeContext && this.ctx) {
       try {
         void this.ctx.close();
       } catch {}
+      this.ctx = null;
+      this.userGestureUnlocked = false;
     }
-    this.ctx = null;
     this.sourceNode = null;
     this.inputTrimNode = null;
     this.subsonicFilter = null;
@@ -750,24 +810,18 @@ class AudioEqualizerEngine {
       }
     }
 
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return false;
-
-    if (!this.ctx) {
-      try {
-        this.ctx = new AudioCtx({ latencyHint: 'playback' });
-      } catch {
-        try {
-          this.ctx = new AudioCtx();
-        } catch {
-          return false;
-        }
-      }
+    if (!this.getOrCreateContext(true)) {
+      return false;
     }
 
     if (this.attachedAudio && !this.sourceNode && this.ctx) {
+      // Never route playing <audio> into a suspended, un-gestured AudioContext
+      if (!this.canAttachMediaElementSafely()) {
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+        return false;
+      }
       try {
         const src = this.ctx.createMediaElementSource(this.attachedAudio);
         const inputTrim = this.ctx.createGain();
@@ -962,6 +1016,7 @@ class AudioEqualizerEngine {
 
   private syncGraphAfterParamMutation() {
     this.persist();
+    this.unlockFromUserGesture();
     if (this.sourceNode) {
       this.applyParamsToNodes();
       if (this.ctx && this.ctx.state === 'suspended') {
@@ -1208,13 +1263,6 @@ class AudioEqualizerEngine {
         };
       } else {
         if (
-          !this.analyser &&
-          this.shouldAttachWebAudio() &&
-          this.attachedAudio &&
-          !this.attachedAudio.paused
-        ) {
-          this.attachOrUpgradeGraph(true);
-        } else if (
           this.ctx &&
           this.ctx.state === 'suspended' &&
           now - this.lastResumeAttemptTs > 1000

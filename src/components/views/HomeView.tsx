@@ -19,6 +19,11 @@ import { MatchingEngine } from '../../services/api/matchingEngine';
 import { SearchOrchestrator } from '../../services/api/searchOrchestrator';
 import { SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
 import { LiveBeatVisualizer } from '../common/LiveBeatVisualizer';
+import {
+  appendArtworkRetryParam,
+  buildTrackArtworkCandidates,
+  useResilientArtwork,
+} from '../../hooks/useResilientArtwork';
 
 type HomeFilterTab = 'all' | 'india' | 'global' | 'moods';
 
@@ -129,7 +134,9 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
   const { playTrack, currentTrack, isPlaying, isBuffering, togglePlayPause } = usePlayer();
   const [activeIdx, setActiveIdx] = useState(0);
   const [isPausedByHover, setIsPausedByHover] = useState(false);
-  const [imgErrors, setImgErrors] = useState<Record<string, boolean>>({});
+  const [imgFailures, setImgFailures] = useState<
+    Record<string, { step: number; retried: boolean; failed: boolean }>
+  >({});
   const [isFav, setIsFav] = useState(false);
   const [heartPulse, setHeartPulse] = useState(0);
 
@@ -185,8 +192,34 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
   const isThisPlaying = isCurrent && isPlaying;
   const isThisBuffering = isCurrent && isBuffering;
 
-  const resolveArt = (tr: Track) =>
-    imgErrors[tr.id] ? generateDistinctiveArtworkUrl(tr.title, tr.artist) : getTrackArtwork(tr);
+  const resolveArt = (tr: Track) => {
+    const cands = buildTrackArtworkCandidates(tr);
+    const scopeKey = `${tr.id}::${cands[0] || ''}`;
+    const st = imgFailures[scopeKey];
+    if (st?.failed || cands.length === 0) {
+      return generateDistinctiveArtworkUrl(tr.title, tr.artist);
+    }
+    const candidate = cands[st?.step || 0];
+    if (!candidate) return generateDistinctiveArtworkUrl(tr.title, tr.artist);
+    return st?.retried ? appendArtworkRetryParam(candidate) : candidate;
+  };
+
+  const markShowcaseArtError = (tr: Track) => {
+    const cands = buildTrackArtworkCandidates(tr);
+    const scopeKey = `${tr.id}::${cands[0] || ''}`;
+    setImgFailures((prev) => {
+      const cur = prev[scopeKey] || { step: 0, retried: false, failed: false };
+      if (cur.failed) return prev;
+      const curUrl = cands[cur.step];
+      if (curUrl && !cur.retried && /^https?:\/\//i.test(curUrl)) {
+        return { ...prev, [scopeKey]: { ...cur, retried: true } };
+      }
+      if (cur.step + 1 < cands.length) {
+        return { ...prev, [scopeKey]: { step: cur.step + 1, retried: false, failed: false } };
+      }
+      return { ...prev, [scopeKey]: { ...cur, failed: true } };
+    });
+  };
 
   const heroArt = resolveArt(activeTrack);
   const albumLabel = cleanAlbumLabel(activeTrack.album, activeTrack.title);
@@ -232,10 +265,10 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
             alt=""
             aria-hidden="true"
             referrerPolicy="no-referrer"
-            onError={() => setImgErrors((prev) => ({ ...prev, [activeTrack.id]: true }))}
-            className="nm-ambient-drift w-full h-full object-cover blur-2xl saturate-125 opacity-55"
+            onError={() => markShowcaseArtError(activeTrack)}
+            className="nm-ambient-drift w-full h-full object-cover saturate-115 opacity-22"
           />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#070811]/92 via-[#090a14]/72 to-[#090a14]/42" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#070811]/94 via-[#090a14]/78 to-[#090a14]/52" />
           <div className="absolute inset-0 bg-gradient-to-t from-[#070811]/90 via-transparent to-black/25" />
         </motion.div>
       </AnimatePresence>
@@ -454,7 +487,7 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
                   referrerPolicy="no-referrer"
                   loading="eager"
                   decoding="async"
-                  onError={() => setImgErrors((prev) => ({ ...prev, [activeTrack.id]: true }))}
+                  onError={() => markShowcaseArtError(activeTrack)}
                   className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover/stage:scale-105"
                 />
 
@@ -519,7 +552,7 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
                         src={thumbSrc}
                         alt=""
                         referrerPolicy="no-referrer"
-                        onError={() => setImgErrors((prev) => ({ ...prev, [tr.id]: true }))}
+                        onError={() => markShowcaseArtError(tr)}
                         className="w-full h-full object-cover"
                       />
                     </div>
@@ -552,11 +585,7 @@ interface ShelfCardProps {
 const ShelfCard: React.FC<ShelfCardProps> = React.memo(
   ({ track, queue, index, isRail = false, onOpenArtist, className = '' }) => {
     const { playTrack, currentTrack, isPlaying, isBuffering, togglePlayPause } = usePlayer();
-    const [imgError, setImgError] = useState(false);
-
-    useEffect(() => {
-      setImgError(false);
-    }, [track.id, track.artworkUrl, track.highResArtworkUrl]);
+    const { src: artworkSrc, handleError: handleArtworkError } = useResilientArtwork(track);
 
     const isCurrent = Boolean(
       currentTrack &&
@@ -564,9 +593,6 @@ const ShelfCard: React.FC<ShelfCardProps> = React.memo(
     );
     const isThisPlaying = isCurrent && isPlaying;
     const isThisBuffering = isCurrent && isBuffering;
-    const artworkSrc = imgError
-      ? generateDistinctiveArtworkUrl(track.title, track.artist)
-      : getTrackArtwork(track);
 
     return (
       <motion.div
@@ -614,7 +640,7 @@ const ShelfCard: React.FC<ShelfCardProps> = React.memo(
               referrerPolicy="no-referrer"
               loading="lazy"
               decoding="async"
-              onError={() => setImgError(true)}
+              onError={handleArtworkError}
               className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.07]"
             />
 
@@ -704,13 +730,9 @@ interface ChartRowProps {
 
 const ChartRow: React.FC<ChartRowProps> = React.memo(({ track, rank, queue, onOpenArtist }) => {
   const { playTrack, currentTrack, isPlaying, isBuffering, togglePlayPause } = usePlayer();
-  const [imgError, setImgError] = useState(false);
+  const { src: artworkSrc, handleError: handleArtworkError } = useResilientArtwork(track);
   const [isFav, setIsFav] = useState(false);
   const [heartPulse, setHeartPulse] = useState(0);
-
-  useEffect(() => {
-    setImgError(false);
-  }, [track.id, track.artworkUrl, track.highResArtworkUrl]);
 
   useEffect(() => {
     let cancelled = false;
@@ -747,9 +769,6 @@ const ChartRow: React.FC<ChartRowProps> = React.memo(({ track, rank, queue, onOp
   );
   const isThisPlaying = isCurrent && isPlaying;
   const isThisBuffering = isCurrent && isBuffering;
-  const artworkSrc = imgError
-    ? generateDistinctiveArtworkUrl(track.title, track.artist)
-    : getTrackArtwork(track);
   const durationLabel = formatDuration(track.durationSeconds);
 
   return (
@@ -801,7 +820,7 @@ const ChartRow: React.FC<ChartRowProps> = React.memo(({ track, rank, queue, onOp
           referrerPolicy="no-referrer"
           loading="lazy"
           decoding="async"
-          onError={() => setImgError(true)}
+          onError={handleArtworkError}
           className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110"
         />
         <div
@@ -881,11 +900,7 @@ const ChartSpotlightCard: React.FC<{
   onOpenArtist: (artistName: string) => void;
 }> = ({ track, queue, onOpenArtist }) => {
   const { playTrack, currentTrack, isPlaying, isBuffering, togglePlayPause } = usePlayer();
-  const [imgError, setImgError] = useState(false);
-
-  useEffect(() => {
-    setImgError(false);
-  }, [track.id, track.artworkUrl, track.highResArtworkUrl]);
+  const { src: artworkSrc, handleError: handleArtworkError } = useResilientArtwork(track);
 
   const isCurrent = Boolean(
     currentTrack &&
@@ -893,9 +908,6 @@ const ChartSpotlightCard: React.FC<{
   );
   const isThisPlaying = isCurrent && isPlaying;
   const isThisBuffering = isCurrent && isBuffering;
-  const artworkSrc = imgError
-    ? generateDistinctiveArtworkUrl(track.title, track.artist)
-    : getTrackArtwork(track);
 
   return (
     <motion.div
@@ -920,7 +932,7 @@ const ChartSpotlightCard: React.FC<{
         src={artworkSrc}
         alt={track.title}
         referrerPolicy="no-referrer"
-        onError={() => setImgError(true)}
+        onError={handleArtworkError}
         className={`w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.06] ${
           isThisPlaying ? 'nm-spotlight-kenburns' : ''
         }`}

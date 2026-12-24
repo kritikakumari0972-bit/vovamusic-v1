@@ -64,12 +64,61 @@ interface YTPlayerInstance {
   mute: () => void;
   unMute: () => void;
   setPlaybackRate: (rate: number) => void;
+  setPlaybackQuality?: (suggestedQuality: string) => void;
+  setPlaybackQualityRange?: (minQuality: string, maxQuality: string) => void;
+  getPlaybackQuality?: () => string;
+  getAvailableQualityLevels?: () => string[];
   getCurrentTime: () => number;
   getDuration: () => number;
   getPlayerState: () => number;
   unloadModule?: (moduleName: string) => void;
   setOption?: (moduleName: string, option: string, value: unknown) => void;
   destroy: () => void;
+}
+
+const HD_QUALITY_PRIORITY = ['highres', 'hd2160', 'hd1440', 'hd1080', 'hd720'];
+
+function formatYtQualityLabel(q?: string): string {
+  switch (q) {
+    case 'highres':
+    case 'hd2160':
+      return '4K UHD';
+    case 'hd1440':
+      return '1440p QHD';
+    case 'hd1080':
+      return '1080p HD';
+    case 'hd720':
+      return '720p HD';
+    default:
+      return '1080p HD';
+  }
+}
+
+function enforceHighDefQuality(
+  yt: YTPlayerInstance | null | undefined,
+  mode: 'hd1080' | 'auto'
+): string {
+  if (!yt) return mode === 'hd1080' ? '1080p HD' : 'Auto';
+  try {
+    const levels = yt.getAvailableQualityLevels?.() || [];
+    if (mode === 'hd1080') {
+      const target =
+        HD_QUALITY_PRIORITY.find((lvl) => levels.includes(lvl)) || 'hd1080';
+      const minQ = levels.includes('hd1080') ? 'hd1080' : target;
+      yt.setPlaybackQualityRange?.(minQ, target);
+      yt.setPlaybackQuality?.(target);
+      const current = yt.getPlaybackQuality?.();
+      return current && HD_QUALITY_PRIORITY.includes(current)
+        ? formatYtQualityLabel(current)
+        : formatYtQualityLabel(target);
+    } else {
+      yt.setPlaybackQualityRange?.('small', 'highres');
+      const current = yt.getPlaybackQuality?.();
+      return current ? formatYtQualityLabel(current) : 'Auto';
+    }
+  } catch {
+    return mode === 'hd1080' ? '1080p HD' : 'Auto';
+  }
 }
 
 function disableYouTubeCaptions(yt: YTPlayerInstance | null | undefined) {
@@ -196,6 +245,10 @@ export const RealYouTubeVideoPlayer: React.FC<RealYouTubeVideoPlayerProps> = ({
 
   const [isReady, setIsReady] = useState(false);
   const [embedErrorCode, setEmbedErrorCode] = useState<number | null>(null);
+  const [qualityMode, setQualityMode] = useState<'hd1080' | 'auto'>('hd1080');
+  const [qualityBadge, setQualityBadge] = useState<string>('1080p HD');
+  const qualityModeRef = useRef<'hd1080' | 'auto'>('hd1080');
+  qualityModeRef.current = qualityMode;
 
   const callbacksRef = useRef({
     onRegisterController,
@@ -268,6 +321,7 @@ export const RealYouTubeVideoPlayer: React.FC<RealYouTubeVideoPlayerProps> = ({
             hl: 'en',
             playsinline: 1,
             enablejsapi: 1,
+            vq: 'hd1080',
             origin: window.location.origin,
           },
           events: {
@@ -279,6 +333,7 @@ export const RealYouTubeVideoPlayer: React.FC<RealYouTubeVideoPlayerProps> = ({
               callbacksRef.current.onStateBufferingChange(false);
 
               disableYouTubeCaptions(yt);
+              setQualityBadge(enforceHighDefQuality(yt, qualityModeRef.current));
               applyVolume(yt, volumeRef.current, isMutedRef.current);
               try {
                 yt.setPlaybackRate(speedRef.current);
@@ -363,6 +418,7 @@ export const RealYouTubeVideoPlayer: React.FC<RealYouTubeVideoPlayerProps> = ({
             onApiChange: (ev) => {
               if (!cancelled) {
                 disableYouTubeCaptions(ev.target);
+                setQualityBadge(enforceHighDefQuality(ev.target, qualityModeRef.current));
               }
             },
             onStateChange: (ev) => {
@@ -370,6 +426,7 @@ export const RealYouTubeVideoPlayer: React.FC<RealYouTubeVideoPlayerProps> = ({
               const state = ev.data;
               if (state === 1) {
                 disableYouTubeCaptions(ev.target);
+                setQualityBadge(enforceHighDefQuality(ev.target, qualityModeRef.current));
                 callbacksRef.current.onStateBufferingChange(false);
                 callbacksRef.current.onStatePlayingChange(true);
                 const d = ev.target.getDuration?.() || 0;
@@ -382,6 +439,7 @@ export const RealYouTubeVideoPlayer: React.FC<RealYouTubeVideoPlayerProps> = ({
                 callbacksRef.current.onStateBufferingChange(false);
                 callbacksRef.current.onStatePlayingChange(false);
               } else if (state === 3) {
+                setQualityBadge(enforceHighDefQuality(ev.target, qualityModeRef.current));
                 callbacksRef.current.onStateBufferingChange(true);
               } else if (state === 0) {
                 callbacksRef.current.onStateBufferingChange(false);
@@ -486,6 +544,31 @@ export const RealYouTubeVideoPlayer: React.FC<RealYouTubeVideoPlayerProps> = ({
         <div className="absolute inset-0 z-10 bg-[#070912]/90 flex items-center justify-center pointer-events-none">
           <Loader2 className="w-7 h-7 text-cyan-400 animate-spin" />
         </div>
+      )}
+
+      {/* Top-left 1080p Full HD Lock / Auto Quality Toggle */}
+      {embedErrorCode === null && isReady && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            const nextMode = qualityMode === 'hd1080' ? 'auto' : 'hd1080';
+            setQualityMode(nextMode);
+            if (playerRef.current) {
+              const label = enforceHighDefQuality(playerRef.current, nextMode);
+              setQualityBadge(nextMode === 'auto' ? `Auto · ${label}` : label);
+            }
+          }}
+          className="absolute top-3 left-3 z-30 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/80 hover:bg-black/95 border border-white/15 text-[11px] font-bold text-cyan-300 transition cursor-pointer"
+          title={
+            qualityMode === 'hd1080'
+              ? 'Locked to Full HD (click for Auto)'
+              : 'Adaptive quality (click to lock 1080p HD)'
+          }
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
+          <span>{qualityBadge}</span>
+        </button>
       )}
 
       {/* Clean full-surface play/pause overlay wired directly to master controls */}

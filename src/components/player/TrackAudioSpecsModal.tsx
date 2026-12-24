@@ -110,11 +110,11 @@ export const TrackAudioSpecsModal: React.FC<TrackAudioSpecsModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Audio details and technical specifications"
-      className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+      className="fixed inset-0 z-[70] bg-black/82 nm-backdrop-enter flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-3xl bg-[#0c0e1c] border border-white/15 p-5 sm:p-6 shadow-2xl space-y-5 text-white max-h-[88vh] overflow-y-auto"
+        className="w-full max-w-lg rounded-3xl bg-[#0c0e1c] border border-white/15 p-5 sm:p-6 shadow-2xl space-y-5 text-white max-h-[88vh] overflow-y-auto nm-modal-enter"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">

@@ -153,11 +153,11 @@ export const LyricQuoteCardModal: React.FC<LyricQuoteCardModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Share lyric card"
-      className="fixed inset-0 z-[75] flex items-center justify-center bg-black/78 backdrop-blur-md p-4 sm:p-6 full-player-reveal"
+      className="fixed inset-0 z-[75] flex items-center justify-center bg-black/82 nm-backdrop-enter p-4 sm:p-6"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl rounded-3xl bg-[#0c0c0f]/92 backdrop-blur-2xl border border-white/[0.14] shadow-2xl p-5 sm:p-6 flex flex-col gap-5 max-h-[92dvh] overflow-y-auto"
+        className="w-full max-w-2xl rounded-3xl bg-[#0e0f18] border border-white/[0.14] shadow-2xl p-5 sm:p-6 flex flex-col gap-5 max-h-[92dvh] overflow-y-auto nm-modal-enter"
       >
         <div className="flex items-center justify-between gap-3">
           <h3 className="text-base font-bold text-white tracking-tight">Lyric card</h3>
