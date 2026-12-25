@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { X, Plus, Check, ListMusic } from 'lucide-react';
 import { Track, Playlist } from '../../types/music';
 import { dbService } from '../../services/storage/indexedDbService';
-import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
+import { getTrackArtwork, normalizeArtworkUrl } from '../../utils/artworkHelper';
 
 interface AddToPlaylistModalProps {
   track: Track | null;
@@ -14,6 +14,7 @@ export const AddToPlaylistModal: React.FC<AddToPlaylistModalProps> = ({ track, o
   const [newTitle, setNewTitle] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [successId, setSuccessId] = useState<string | null>(null);
+  const [failedCoverIds, setFailedCoverIds] = useState<Set<string>>(() => new Set());
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadPlaylists = useCallback(() => {
@@ -66,7 +67,7 @@ export const AddToPlaylistModal: React.FC<AddToPlaylistModalProps> = ({ track, o
       trackIds: updatedTrackIds,
       tracks: updatedTracks,
       updatedAt: Date.now(),
-      coverUrl: playlist.coverUrl || getTrackArtwork(track),
+      coverUrl: normalizeArtworkUrl(playlist.coverUrl) || normalizeArtworkUrl(getTrackArtwork(track)) || undefined,
     };
 
     await dbService.savePlaylist(updated);
@@ -86,7 +87,7 @@ export const AddToPlaylistModal: React.FC<AddToPlaylistModalProps> = ({ track, o
       tracks: [track],
       createdAt: Date.now(),
       updatedAt: Date.now(),
-      coverUrl: getTrackArtwork(track),
+      coverUrl: normalizeArtworkUrl(getTrackArtwork(track)) || undefined,
       isCustom: true,
     };
 
@@ -179,17 +180,14 @@ export const AddToPlaylistModal: React.FC<AddToPlaylistModalProps> = ({ track, o
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-8 h-8 rounded-lg bg-neutral-800 overflow-hidden flex items-center justify-center shrink-0">
-                      {pl.coverUrl ? (
+                      {normalizeArtworkUrl(pl.coverUrl) && !failedCoverIds.has(pl.id) ? (
                         <img
                           key={`atp-${pl.id}-${pl.coverUrl}`}
-                          src={pl.coverUrl}
+                          src={normalizeArtworkUrl(pl.coverUrl)}
                           alt={pl.title}
                           referrerPolicy="no-referrer"
-                          onError={(e) => {
-                            const fb = generateDistinctiveArtworkUrl(pl.title, 'Playlist');
-                            if ((e.target as HTMLImageElement).src !== fb) {
-                              (e.target as HTMLImageElement).src = fb;
-                            }
+                          onError={() => {
+                            setFailedCoverIds((prev) => new Set(prev).add(pl.id));
                           }}
                           className="w-full h-full object-cover"
                         />

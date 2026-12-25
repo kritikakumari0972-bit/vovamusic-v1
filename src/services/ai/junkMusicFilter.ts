@@ -43,6 +43,7 @@ export function normalizeCommonMusicTypos(raw: string): string {
     .replace(/\b(?:gosal|ghosal|ghoshall)\b/gi, 'ghoshal')
     .replace(/\b(?:sherya|sreya)\b/gi, 'shreya')
     .replace(/\barjit\b/gi, 'arijit')
+    .replace(/\biran\s+khan\b/gi, 'imran khan')
     .replace(/\bnautial\b/gi, 'nautiyal')
     .replace(/\bmangeskar\b/gi, 'mangeshkar')
     .replace(/\bdosanj\b/gi, 'dosanjh')

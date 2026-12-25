@@ -18,8 +18,6 @@ import { usePlayer, usePlayerTime } from '../../services/player/playerContext';
 import { dbService } from '../../services/storage/indexedDbService';
 import { Track } from '../../types/music';
 import {
-  getTrackArtwork,
-  generateDistinctiveArtworkUrl,
   getArtistAvatarUrl,
   normalizeArtworkUrl,
   isPlaylistOrCompilationAlbum,
@@ -27,6 +25,8 @@ import {
 } from '../../utils/artworkHelper';
 import { MatchingEngine } from '../../services/api/matchingEngine';
 import { useTrackBannerPalette } from '../../hooks/useTrackBannerPalette';
+import { useResilientArtwork } from '../../hooks/useResilientArtwork';
+import { TrackArtworkImage } from '../common/TrackArtworkImage';
 import { ArtworkNeonPalette } from '../../utils/artworkPalette';
 import { computeFlowOffsets } from '../../services/player/flowingBarMath';
 
@@ -121,7 +121,11 @@ export const RightSidebar: React.FC = () => {
   const [topChartsTracks, setTopChartsTracks] = useState<Track[]>([]);
   const [artistPortraitMap, setArtistPortraitMap] = useState<Record<string, string>>({});
   const [chartsLoading, setChartsLoading] = useState(true);
-  const [nowPlayingImgError, setNowPlayingImgError] = useState(false);
+  const {
+    src: nowPlayingCover,
+    hasError: nowPlayingImgError,
+    handleError: handleNowPlayingArtError,
+  } = useResilientArtwork(currentTrack);
   const bannerPalette = useTrackBannerPalette(currentTrack, nowPlayingImgError);
 
   useEffect(() => {
@@ -154,7 +158,6 @@ export const RightSidebar: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    setNowPlayingImgError(false);
     let cancelled = false;
     const syncFav = () => {
       if (currentTrack) {
@@ -225,12 +228,6 @@ export const RightSidebar: React.FC = () => {
     }
     return Array.from(map.values()).slice(0, 10);
   }, [topChartsTracks]);
-
-  const nowPlayingCover = currentTrack
-    ? nowPlayingImgError
-      ? generateDistinctiveArtworkUrl(currentTrack.title, currentTrack.artist)
-      : getTrackArtwork(currentTrack)
-    : '';
 
   const visibleChartList =
     activeTab === 'albums'
@@ -306,7 +303,7 @@ export const RightSidebar: React.FC = () => {
               alt={currentTrack?.title || 'Now Playing'}
               referrerPolicy="no-referrer"
               decoding="async"
-              onError={() => setNowPlayingImgError(true)}
+              onError={handleNowPlayingArtError}
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
             />
           ) : (
@@ -491,10 +488,8 @@ export const RightSidebar: React.FC = () => {
               );
               const primaryArtistName = track.artist.split(',')[0].trim();
               const verifiedArtistImg = artistPortraitMap[MatchingEngine.normalize(primaryArtistName)];
-              const artworkSrc =
-                activeTab === 'artists'
-                  ? getArtistAvatarUrl(primaryArtistName, verifiedArtistImg)
-                  : getTrackArtwork(track);
+              const artistAvatarSrc =
+                activeTab === 'artists' ? getArtistAvatarUrl(primaryArtistName, verifiedArtistImg) : '';
               const primaryLabel =
                 activeTab === 'albums'
                   ? track.album || track.title
@@ -534,26 +529,32 @@ export const RightSidebar: React.FC = () => {
                     </span>
 
                     <div className="relative w-10 h-10 shrink-0">
-                      <img
-                        key={`rs-chart-${activeTab}-${track.id}-${artworkSrc}`}
-                        src={artworkSrc}
-                        alt={primaryLabel}
-                        referrerPolicy="no-referrer"
-                        loading="lazy"
-                        decoding="async"
-                        className={`w-10 h-10 object-cover border border-white/10 ${
-                          activeTab === 'artists' ? 'rounded-full' : 'rounded-lg'
-                        }`}
-                        onError={(e) => {
-                          const fallback =
-                            activeTab === 'artists'
-                              ? getArtistAvatarUrl(primaryArtistName)
-                              : generateDistinctiveArtworkUrl(track.title, track.artist);
-                          if ((e.target as HTMLImageElement).src !== fallback) {
-                            (e.target as HTMLImageElement).src = fallback;
-                          }
-                        }}
-                      />
+                      {activeTab === 'artists' ? (
+                        <img
+                          key={`rs-chart-art-${track.id}-${artistAvatarSrc}`}
+                          src={artistAvatarSrc}
+                          alt={primaryLabel}
+                          referrerPolicy="no-referrer"
+                          loading="lazy"
+                          decoding="async"
+                          className="w-10 h-10 object-cover border border-white/10 rounded-full"
+                          onError={(e) => {
+                            const fallback = getArtistAvatarUrl(primaryArtistName);
+                            if ((e.target as HTMLImageElement).src !== fallback) {
+                              (e.target as HTMLImageElement).src = fallback;
+                            }
+                          }}
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-lg overflow-hidden border border-white/10 bg-neutral-900">
+                          <TrackArtworkImage
+                            track={track}
+                            alt={primaryLabel}
+                            className="w-full h-full object-cover"
+                            iconClassName="w-4 h-4 text-white/35"
+                          />
+                        </div>
+                      )}
                       {activeTab === 'albums' && (
                         <Disc3 className="w-3 h-3 text-white/80 absolute bottom-0.5 right-0.5 drop-shadow" />
                       )}

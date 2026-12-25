@@ -31,7 +31,7 @@ import {
 } from '../../services/intelligence/audioAnalyzer';
 import { usePlayer } from '../../services/player/playerContext';
 import { resolveApiUrl } from '../../utils/apiBase';
-import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
+import { TrackArtworkImage } from '../common/TrackArtworkImage';
 import { saveBlobToDevice } from '../../utils/nativeSaveFile';
 
 export type SmartLibraryTab = 'local' | 'categories' | 'metadata' | 'duplicates' | 'intelligence';
@@ -671,7 +671,6 @@ export const SmartLibraryView: React.FC<SmartLibraryViewProps> = ({ tabRequest }
             <div className="rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] divide-y divide-white/[0.06] overflow-hidden">
               {filteredLocalRecords.map((rec) => {
                 const track = dbService.applyMetadataOverride(rec.track);
-                const fb = generateDistinctiveArtworkUrl(track.title, track.artist);
                 const specParts: string[] = [];
                 if (track.audioSpecs?.format) specParts.push(track.audioSpecs.format.toUpperCase());
                 specParts.push(`${(rec.fileSizeBytes / (1024 * 1024)).toFixed(1)} MB`);
@@ -693,16 +692,14 @@ export const SmartLibraryView: React.FC<SmartLibraryViewProps> = ({ tabRequest }
                     className="group flex items-center justify-between gap-3 px-4 py-3 hover:bg-white/[0.04] transition-colors cursor-pointer"
                   >
                     <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                      <img
-                        key={`sl-trk-${track.id}-${getTrackArtwork(track)}`}
-                        src={getTrackArtwork(track)}
-                        alt={track.title}
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).src = fb;
-                        }}
-                        className="w-11 h-11 rounded-xl object-cover bg-neutral-900 shrink-0"
-                      />
+                      <div className="w-11 h-11 rounded-xl overflow-hidden bg-neutral-900 shrink-0">
+                        <TrackArtworkImage
+                          track={track}
+                          alt={track.title}
+                          className="w-full h-full object-cover"
+                          iconClassName="w-4 h-4 text-white/35"
+                        />
+                      </div>
                       <div className="min-w-0 space-y-0.5">
                         <h3 className="text-sm font-semibold text-white truncate">{track.title}</h3>
                         <p className="text-xs text-neutral-400 truncate">
@@ -883,7 +880,6 @@ export const SmartLibraryView: React.FC<SmartLibraryViewProps> = ({ tabRequest }
             <div className="rounded-2xl bg-[var(--nm-surface-card)] border border-[var(--nm-border)] divide-y divide-white/[0.06] overflow-hidden">
               {categoryTracks.slice(0, 60).map((t) => {
                 const plays = playCounts.get(t.id) || 0;
-                const fb = generateDistinctiveArtworkUrl(t.title, t.artist);
                 return (
                   <button
                     key={t.id}
@@ -892,16 +888,14 @@ export const SmartLibraryView: React.FC<SmartLibraryViewProps> = ({ tabRequest }
                     className="w-full flex items-center justify-between gap-3 px-4 py-2.5 min-h-[56px] text-left hover:bg-white/[0.04] transition-colors cursor-pointer"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <img
-                        key={`sl-t-${t.id}-${getTrackArtwork(t)}`}
-                        src={getTrackArtwork(t)}
-                        alt={t.title}
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).src = fb;
-                        }}
-                        className="w-10 h-10 rounded-lg object-cover bg-neutral-900 shrink-0"
-                      />
+                      <div className="w-10 h-10 rounded-lg overflow-hidden bg-neutral-900 shrink-0">
+                        <TrackArtworkImage
+                          track={t}
+                          alt={t.title}
+                          className="w-full h-full object-cover"
+                          iconClassName="w-4 h-4 text-white/35"
+                        />
+                      </div>
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-white truncate">{t.title}</p>
                         <p className="text-xs text-neutral-400 truncate">
@@ -1374,13 +1368,14 @@ export const SmartLibraryView: React.FC<SmartLibraryViewProps> = ({ tabRequest }
                     </div>
 
                     <div className="flex items-center gap-3.5">
-                      <img
-                        key={`sl-rec-${recognitionResult.track.id}-${getTrackArtwork(recognitionResult.track)}`}
-                        src={getTrackArtwork(recognitionResult.track)}
-                        alt={recognitionResult.track.title}
-                        referrerPolicy="no-referrer"
-                        className="w-14 h-14 rounded-xl object-cover bg-neutral-900 shrink-0"
-                      />
+                      <div className="w-14 h-14 rounded-xl overflow-hidden bg-neutral-900 shrink-0">
+                        <TrackArtworkImage
+                          track={recognitionResult.track}
+                          alt={recognitionResult.track.title}
+                          className="w-full h-full object-cover"
+                          iconClassName="w-6 h-6 text-white/35"
+                        />
+                      </div>
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-bold text-white truncate">
                           {recognitionResult.track.title}
@@ -1425,13 +1420,14 @@ export const SmartLibraryView: React.FC<SmartLibraryViewProps> = ({ tabRequest }
                               className="w-full flex items-center justify-between gap-2.5 py-2 text-left hover:bg-white/[0.04] rounded-lg px-1.5 -mx-1.5 transition cursor-pointer"
                             >
                               <div className="flex items-center gap-2.5 min-w-0">
-                                <img
-                                  key={`sl-rel-${rel.id}-${getTrackArtwork(rel)}`}
-                                  src={getTrackArtwork(rel)}
-                                  alt={rel.title}
-                                  referrerPolicy="no-referrer"
-                                  className="w-9 h-9 rounded-lg object-cover bg-neutral-900 shrink-0"
-                                />
+                                <div className="w-9 h-9 rounded-lg overflow-hidden bg-neutral-900 shrink-0">
+                                  <TrackArtworkImage
+                                    track={rel}
+                                    alt={rel.title}
+                                    className="w-full h-full object-cover"
+                                    iconClassName="w-4 h-4 text-white/35"
+                                  />
+                                </div>
                                 <div className="min-w-0">
                                   <p className="text-xs font-semibold text-white truncate">{rel.title}</p>
                                   <p className="text-[11px] text-neutral-400 truncate">

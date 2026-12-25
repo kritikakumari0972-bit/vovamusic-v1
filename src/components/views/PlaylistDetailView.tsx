@@ -20,7 +20,8 @@ import { evaluateSmartPlaylist } from '../../services/storage/smartPlaylists';
 import { usePlayer } from '../../services/player/playerContext';
 import { TrackRow } from '../track/TrackRow';
 import { SearchEngine } from '../../services/api/searchEngine';
-import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
+import { getTrackArtwork, normalizeArtworkUrl } from '../../utils/artworkHelper';
+import { TrackArtworkImage } from '../common/TrackArtworkImage';
 import { SonicFetchingAnimation, SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
 
 interface PlaylistDetailViewProps {
@@ -47,11 +48,17 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
   const [searchResults, setSearchResults] = useState<Track[]>([]);
   const [suggestedLibraryTracks, setSuggestedLibraryTracks] = useState<Track[]>([]);
   const [isSearchingAdd, setIsSearchingAdd] = useState(false);
+  const [coverFailed, setCoverFailed] = useState(false);
+  const [ambientFailed, setAmbientFailed] = useState(false);
+  const [failedCollageIndexes, setFailedCollageIndexes] = useState<Set<number>>(() => new Set());
 
   useEffect(() => {
     setShowAddSongsPanel(!playlist.isSmart && (playlist.trackIds?.length || 0) === 0);
     setAddSearchQuery('');
     setSearchResults([]);
+    setCoverFailed(false);
+    setAmbientFailed(false);
+    setFailedCollageIndexes(new Set());
   }, [playlist.id, playlist.isSmart, playlist.trackIds?.length]);
 
   const loadPlaylistTracks = useCallback(
@@ -269,13 +276,16 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
     return rem > 0 ? `${hrs} hr ${rem} min` : `${hrs} hr`;
   };
 
-  const fallbackCover = generateDistinctiveArtworkUrl(livePlaylist.title, 'Playlist');
   const candidateSongsToPick = addSearchQuery.trim().length >= 2 ? searchResults : suggestedLibraryTracks;
+  const explicitCover = normalizeArtworkUrl(livePlaylist.coverUrl);
   const collageCovers = Array.from(
-    new Set(tracks.map((t) => getTrackArtwork(t)).filter(Boolean))
+    new Set(tracks.map((t) => normalizeArtworkUrl(getTrackArtwork(t))).filter(Boolean))
   ).slice(0, 4);
-  const useCollage = collageCovers.length >= 4 && (!livePlaylist.coverUrl || collageCovers.includes(livePlaylist.coverUrl));
-  const ambientArt = livePlaylist.coverUrl || collageCovers[0] || '';
+  const useCollage =
+    failedCollageIndexes.size === 0 &&
+    collageCovers.length >= 4 &&
+    (!explicitCover || collageCovers.includes(explicitCover));
+  const ambientArt = (!coverFailed ? explicitCover : '') || collageCovers[0] || '';
 
   return (
     <div className="space-y-6 pb-10 max-w-6xl mx-auto">
@@ -290,13 +300,14 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
 
       {/* Ambient Blurred Hero */}
       <section className="nm-keep-dark relative isolate overflow-hidden rounded-3xl bg-[#10111b] border border-white/10 p-6 sm:p-8 flex flex-col sm:flex-row items-center sm:items-end gap-6">
-        {ambientArt ? (
+        {ambientArt && !ambientFailed ? (
           <img
             key={`pld-bg-${livePlaylist.id}-${ambientArt}`}
             src={ambientArt}
             alt=""
             aria-hidden="true"
             referrerPolicy="no-referrer"
+            onError={() => setAmbientFailed(true)}
             className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-105 opacity-18 [transform:translateZ(0)]"
           />
         ) : (
@@ -319,20 +330,24 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
                   src={src}
                   alt=""
                   referrerPolicy="no-referrer"
+                  onError={() =>
+                    setFailedCollageIndexes((prev) => {
+                      const next = new Set(prev);
+                      next.add(i);
+                      return next;
+                    })
+                  }
                   className="w-full h-full object-cover"
                 />
               ))}
             </div>
-          ) : livePlaylist.coverUrl ? (
+          ) : explicitCover && !coverFailed ? (
             <img
-              key={`pld-cov-${livePlaylist.id}-${livePlaylist.coverUrl}`}
-              src={livePlaylist.coverUrl}
+              key={`pld-cov-${livePlaylist.id}-${explicitCover}`}
+              src={explicitCover}
               alt={livePlaylist.title}
               referrerPolicy="no-referrer"
-              onError={(e) => {
-                const target = e.target as HTMLImageElement;
-                if (target.src !== fallbackCover) target.src = fallbackCover;
-              }}
+              onError={() => setCoverFailed(true)}
               className="w-full h-full object-cover"
             />
           ) : (
@@ -483,7 +498,6 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
             <div className="divide-y divide-white/[0.06] max-h-72 overflow-y-auto">
               {candidateSongsToPick.map((candidate) => {
                 const alreadyAdded = (livePlaylist.trackIds || []).includes(candidate.id);
-                const fb = generateDistinctiveArtworkUrl(candidate.title, candidate.artist);
                 return (
                   <div
                     key={candidate.id}
@@ -494,17 +508,14 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
                       className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                       onClick={() => playTrack(candidate, candidateSongsToPick)}
                     >
-                      <img
-                        key={`pld-cand-${candidate.id}-${getTrackArtwork(candidate)}`}
-                        src={getTrackArtwork(candidate)}
-                        alt={candidate.title}
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          const target = e.target as HTMLImageElement;
-                          if (target.src !== fb) target.src = fb;
-                        }}
-                        className="w-9 h-9 rounded-lg object-cover bg-neutral-900 shrink-0"
-                      />
+                      <div className="w-9 h-9 rounded-lg overflow-hidden bg-neutral-900 shrink-0">
+                        <TrackArtworkImage
+                          track={candidate}
+                          alt={candidate.title}
+                          className="w-full h-full object-cover"
+                          iconClassName="w-4 h-4 text-white/35"
+                        />
+                      </div>
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-white truncate">{candidate.title}</p>
                         <p className="text-[11px] text-neutral-400 truncate">{candidate.artist}</p>

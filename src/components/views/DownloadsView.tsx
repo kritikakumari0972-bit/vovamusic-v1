@@ -11,7 +11,7 @@ import {
   Folder,
 } from 'lucide-react';
 import { DownloadedItem } from '../../types/music';
-import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
+import { TrackArtworkImage } from '../common/TrackArtworkImage';
 import { dbService } from '../../services/storage/indexedDbService';
 import { computeBlobSha256 } from '../../services/storage/localLibraryService';
 import { usePlayer } from '../../services/player/playerContext';
@@ -285,18 +285,11 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({ onNavigate }) => {
               >
                 <div className="flex items-center gap-3.5 min-w-0 flex-1">
                   <div className="nm-keep-dark relative w-12 h-12 rounded-xl overflow-hidden bg-neutral-900 shrink-0">
-                    <img
-                      key={`dl-${item.id}-${getTrackArtwork(item)}`}
-                      src={getTrackArtwork(item)}
+                    <TrackArtworkImage
+                      track={item}
                       alt={item.title}
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        const fallback = generateDistinctiveArtworkUrl(item.title, item.artist);
-                        if ((e.target as HTMLImageElement).src !== fallback) {
-                          (e.target as HTMLImageElement).src = fallback;
-                        }
-                      }}
                       className="w-full h-full object-cover"
+                      iconClassName="w-5 h-5 text-white/35"
                     />
                     <div className="absolute inset-0 bg-black/45 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                       <Play className="w-4 h-4 text-white fill-white" />

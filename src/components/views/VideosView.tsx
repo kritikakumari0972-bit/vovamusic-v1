@@ -14,7 +14,6 @@ import {
 import { VERIFIED_FULL_HD_VIDEOS } from '../../services/api/openMusicAdapter';
 import { usePlayer } from '../../services/player/playerContext';
 import { YouTubeService, YouTubeVideoResult } from '../../services/api/youtubeService';
-import { generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
 import { SonicFetchingAnimation, SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
 import { openExternalLink } from '../../utils/nativeSaveFile';
 import { isSafeMediaOrLinkUrl, isValidYouTubeVideoId } from '../../utils/officialVideoMatcher';
@@ -41,6 +40,7 @@ export const VideosView: React.FC = () => {
   const [cookiesText, setCookiesText] = useState('');
   const [cookiesSaving, setCookiesSaving] = useState(false);
   const [cookiesError, setCookiesError] = useState<string | null>(null);
+  const [failedThumbs, setFailedThumbs] = useState<Set<string>>(() => new Set());
 
   // Popular Official YouTube Music Videos list
   const popularOfficialYouTubeVideos = [
@@ -414,19 +414,26 @@ export const VideosView: React.FC = () => {
                 >
                   <div>
                     <div className="nm-keep-dark relative aspect-video w-full rounded-xl overflow-hidden bg-neutral-900 mb-3">
-                      <img
-                        key={`vid-a-${video.id}-${video.thumbnailUrl}`}
-                        src={video.thumbnailUrl}
-                        alt={video.title}
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          const fb = generateDistinctiveArtworkUrl(video.title, video.artist);
-                          if ((e.target as HTMLImageElement).src !== fb) {
-                            (e.target as HTMLImageElement).src = fb;
+                      {video.thumbnailUrl && !failedThumbs.has(`vid-a-${video.id}`) ? (
+                        <img
+                          key={`vid-a-${video.id}-${video.thumbnailUrl}`}
+                          src={video.thumbnailUrl}
+                          alt={video.title}
+                          referrerPolicy="no-referrer"
+                          onError={() =>
+                            setFailedThumbs((prev) => {
+                              const next = new Set(prev);
+                              next.add(`vid-a-${video.id}`);
+                              return next;
+                            })
                           }
-                        }}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-neutral-800 to-neutral-950">
+                          <Film className="w-10 h-10 text-white/25" />
+                        </div>
+                      )}
                       <div className="absolute inset-0 bg-black/30 group-hover:bg-black/10 flex items-center justify-center transition-colors">
                         <div className="w-12 h-12 rounded-full bg-cyan-600 text-white flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
                           <Play className="w-5 h-5 fill-white translate-x-0.5" />
@@ -595,19 +602,26 @@ export const VideosView: React.FC = () => {
                 >
                   <div>
                     <div className="nm-keep-dark relative aspect-video w-full rounded-xl overflow-hidden bg-neutral-900 mb-3">
-                      <img
-                        key={`vid-b-${video.id}-${thumb}`}
-                        src={thumb}
-                        alt={video.title}
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          const fb = generateDistinctiveArtworkUrl(cleanTitle || video.title, cleanArtist);
-                          if ((e.target as HTMLImageElement).src !== fb) {
-                            (e.target as HTMLImageElement).src = fb;
+                      {thumb && !failedThumbs.has(`vid-b-${video.videoId}`) ? (
+                        <img
+                          key={`vid-b-${video.videoId}-${thumb}`}
+                          src={thumb}
+                          alt={video.title}
+                          referrerPolicy="no-referrer"
+                          onError={() =>
+                            setFailedThumbs((prev) => {
+                              const next = new Set(prev);
+                              next.add(`vid-b-${video.videoId}`);
+                              return next;
+                            })
                           }
-                        }}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-neutral-800 to-neutral-950">
+                          <Film className="w-10 h-10 text-white/25" />
+                        </div>
+                      )}
                       <div className="absolute inset-0 bg-black/30 group-hover:bg-black/10 flex items-center justify-center transition-colors">
                         <div className="w-12 h-12 rounded-full bg-cyan-600 text-white flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
                           <Play className="w-5 h-5 fill-white translate-x-0.5" />

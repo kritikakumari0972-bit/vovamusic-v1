@@ -1,7 +1,6 @@
 import { Track } from '../../types/music';
 import { inspectAudioFile, ParsedAudioSpecs } from '../audio/audioFormatInspector';
 import { dbService, LocalTrackRecord } from './indexedDbService';
-import { generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
 
 export async function computeBlobSha256(blob: Blob): Promise<string> {
   try {
@@ -97,8 +96,7 @@ export async function importLocalAudioFiles(fileList: FileList | File[]): Promis
     const relPath = (file as File & { webkitRelativePath?: string }).webkitRelativePath || '';
     const folderName = relPath.includes('/') ? relPath.split('/')[0] : 'Local Imports';
     const trackId = sha256 ? `local-${sha256.slice(0, 16)}` : `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const artworkUrl =
-      specs.extractedMetadata?.artworkDataUrl || generateDistinctiveArtworkUrl(title, artist);
+    const artworkUrl = specs.extractedMetadata?.artworkDataUrl || '';
 
     const track: Track = {
       id: trackId,

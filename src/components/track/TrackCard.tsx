@@ -3,7 +3,7 @@ import { Play, Pause, Heart, ListEnd, Check } from 'lucide-react';
 import { Track } from '../../types/music';
 import { usePlayer } from '../../services/player/playerContext';
 import { dbService } from '../../services/storage/indexedDbService';
-import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
+import { TrackArtworkImage } from '../common/TrackArtworkImage';
 import { SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
 import { LiveBeatVisualizer } from '../common/LiveBeatVisualizer';
 
@@ -14,17 +14,12 @@ interface TrackCardProps {
 
 export const TrackCard: React.FC<TrackCardProps> = ({ track, onPlayQueue }) => {
   const { currentTrack, isPlaying, isBuffering, playTrack, togglePlayPause, addToQueue } = usePlayer();
-  const [imgError, setImgError] = useState(false);
   const [isFav, setIsFav] = useState(false);
   const [justQueued, setJustQueued] = useState(false);
 
   const isCurrent = currentTrack?.id === track.id;
   const isThisPlaying = isCurrent && isPlaying;
   const isThisBuffering = isCurrent && isBuffering;
-
-  useEffect(() => {
-    setImgError(false);
-  }, [track.id, track.artworkUrl, track.highResArtworkUrl]);
 
   useEffect(() => {
     let cancelled = false;
@@ -98,14 +93,11 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, onPlayQueue }) => {
     >
       {/* Artwork Container */}
       <div className="nm-keep-dark relative aspect-square w-full rounded-xl overflow-hidden bg-neutral-900 mb-3 shadow-md">
-        <img
-          key={`${track.id}-${getTrackArtwork(track)}`}
-          src={imgError ? generateDistinctiveArtworkUrl(track.title, track.artist) : getTrackArtwork(track)}
+        <TrackArtworkImage
+          track={track}
           alt={track.title}
-          referrerPolicy="no-referrer"
-          onError={() => setImgError(true)}
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-          loading="lazy"
+          iconClassName="w-10 h-10 text-white/30"
         />
 
         <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/10 to-transparent opacity-70 group-hover:opacity-90 transition-opacity" />

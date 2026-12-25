@@ -28,7 +28,6 @@ import {
 } from '../../services/storage/smartPlaylists';
 import { usePlayer } from '../../services/player/playerContext';
 import {
-  generateDistinctiveArtworkUrl,
   getTrackArtwork,
   normalizeArtworkUrl,
 } from '../../utils/artworkHelper';
@@ -106,6 +105,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
   const [playCounts, setPlayCounts] = useState<Map<string, number>>(new Map());
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [failedCoverIds, setFailedCoverIds] = useState<Set<string>>(() => new Set());
 
   const loadPlaylists = useCallback(async () => {
     try {
@@ -429,12 +429,15 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
           {visiblePlaylists.map((pl) => {
-            const fallbackCover = generateDistinctiveArtworkUrl(pl.title, 'Playlist');
             const explicitCover = normalizeArtworkUrl(pl.coverUrl);
             const collageCovers = Array.from(
-              new Set((pl.tracks || []).map((t) => getTrackArtwork(t)).filter(Boolean))
+              new Set((pl.tracks || []).map((t) => normalizeArtworkUrl(getTrackArtwork(t))).filter(Boolean))
             ).slice(0, 4);
-            const useCollage = collageCovers.length >= 4 && (!explicitCover || collageCovers.includes(explicitCover));
+            const hasFailedCollage = collageCovers.some((_, i) => failedCoverIds.has(`${pl.id}-c-${i}`));
+            const useCollage =
+              !hasFailedCollage &&
+              collageCovers.length >= 4 &&
+              (!explicitCover || collageCovers.includes(explicitCover));
             const count = pl.trackIds?.length || 0;
 
             return (
@@ -461,20 +464,30 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
                             src={src}
                             alt=""
                             referrerPolicy="no-referrer"
+                            onError={() =>
+                              setFailedCoverIds((prev) => {
+                                const next = new Set(prev);
+                                next.add(`${pl.id}-c-${i}`);
+                                return next;
+                              })
+                            }
                             className="w-full h-full object-cover"
                           />
                         ))}
                       </div>
-                    ) : explicitCover ? (
+                    ) : explicitCover && !failedCoverIds.has(pl.id) ? (
                       <img
                         key={`pls-cov-${pl.id}-${explicitCover}`}
                         src={explicitCover}
                         alt={pl.title}
                         referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          const target = e.target as HTMLImageElement;
-                          if (target.src !== fallbackCover) target.src = fallbackCover;
-                        }}
+                        onError={() =>
+                          setFailedCoverIds((prev) => {
+                            const next = new Set(prev);
+                            next.add(pl.id);
+                            return next;
+                          })
+                        }
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                       />
                     ) : (

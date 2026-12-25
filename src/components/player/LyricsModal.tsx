@@ -16,6 +16,7 @@ import {
   Heart,
   Type,
   Quote,
+  Music,
 } from 'lucide-react';
 import { usePlayer, usePlayerTime } from '../../services/player/playerContext';
 import { LyricsService } from '../../services/api/lyricsService';
@@ -27,7 +28,6 @@ import { usePlayerCustomization } from '../../hooks/usePlayerCustomization';
 import { getLyricAnimationById } from '../../services/player/lyricAnimations';
 import { ArtworkNeonPalette } from '../../utils/artworkPalette';
 import { LyricsData } from '../../types/music';
-import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
 import { saveBlobToDevice } from '../../utils/nativeSaveFile';
 import { WavyProgressBar } from './WavyProgressBar';
 import { LyricQuoteCardModal } from './LyricQuoteCardModal';
@@ -919,6 +919,12 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
     return { prevIdx, curIdx, nextIdx };
   }, [lyricsData, activeState]);
 
+  const effectiveReducedMotion = prefersReducedMotion || customization.reduceAnimations;
+  const activeLyricAnim = useMemo(
+    () => getLyricAnimationById(customization.lyricAnimation),
+    [customization.lyricAnimation]
+  );
+
   if ((!showLyricsModal && !isClosing) || !currentTrack) return null;
 
   const fontClass =
@@ -939,12 +945,6 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
   const isFocusMode = effectiveViewMode === 'focus';
   const offsetHint =
     offsetMs === 0 ? 'On beat' : `${Math.abs(offsetMs / 1000).toFixed(1)}s ${offsetMs > 0 ? 'earlier' : 'later'}`;
-
-  const effectiveReducedMotion = prefersReducedMotion || customization.reduceAnimations;
-  const activeLyricAnim = useMemo(
-    () => getLyricAnimationById(customization.lyricAnimation),
-    [customization.lyricAnimation]
-  );
 
   const renderWordSweepLine = (text: string, useSweep: boolean, animScopeKey = 'w') => {
     if (!useSweep || effectiveReducedMotion || activeWordSpans.length === 0) {
@@ -1031,14 +1031,20 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
 
           {/* Compact track identity on mobile (and on desktop during Focus cinema mode) */}
           <div className={`flex items-center gap-2.5 min-w-0 flex-1 ${isFocusMode ? '' : 'lg:hidden'}`}>
-            <img
-              key={`ly-mini-${currentTrack.id}-${activeArtwork}`}
-              src={activeArtwork}
-              alt={currentTrack.title}
-              referrerPolicy="no-referrer"
-              onError={handleArtworkError}
-              className="w-9 h-9 rounded-lg object-cover shrink-0 border border-white/15 bg-neutral-900"
-            />
+            {activeArtwork ? (
+              <img
+                key={`ly-mini-${currentTrack.id}-${activeArtwork}`}
+                src={activeArtwork}
+                alt={currentTrack.title}
+                referrerPolicy="no-referrer"
+                onError={handleArtworkError}
+                className="w-9 h-9 rounded-lg object-cover shrink-0 border border-white/15 bg-neutral-900"
+              />
+            ) : (
+              <div className="w-9 h-9 rounded-lg bg-neutral-900 shrink-0 border border-white/15 flex items-center justify-center">
+                <Music className="w-4 h-4 text-white/35" />
+              </div>
+            )}
             <div className="min-w-0 flex-1">
               <p className="text-sm font-bold text-white truncate leading-tight">{currentTrack.title}</p>
               <p className="text-xs text-white/65 truncate leading-tight mt-0.5">{currentTrack.artist}</p>
@@ -1452,14 +1458,20 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
                 boxShadow: `0 28px 64px -18px ${bannerPalette.glowStrong}, 0 12px 28px -12px rgba(0,0,0,0.65)`,
               }}
             >
-              <img
-                key={`ly-art-${currentTrack.id}-${activeArtwork}`}
-                src={activeArtwork}
-                alt={currentTrack.title}
-                referrerPolicy="no-referrer"
-                onError={handleArtworkError}
-                className="w-full h-full object-cover nm-song-enter-art"
-              />
+              {activeArtwork ? (
+                <img
+                  key={`ly-art-${currentTrack.id}-${activeArtwork}`}
+                  src={activeArtwork}
+                  alt={currentTrack.title}
+                  referrerPolicy="no-referrer"
+                  onError={handleArtworkError}
+                  className="w-full h-full object-cover nm-song-enter-art"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-neutral-800 via-neutral-900 to-black">
+                  <Music className="w-14 h-14 text-white/25" />
+                </div>
+              )}
               <div
                 aria-hidden="true"
                 className="absolute inset-0 bg-black/0 group-hover:bg-black/28 transition-colors flex items-center justify-center"

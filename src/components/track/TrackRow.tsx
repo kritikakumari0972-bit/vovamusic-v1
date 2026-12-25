@@ -3,7 +3,7 @@ import { Play, Pause, Heart, ListPlus, ListEnd, Check } from 'lucide-react';
 import { Track } from '../../types/music';
 import { usePlayer } from '../../services/player/playerContext';
 import { dbService } from '../../services/storage/indexedDbService';
-import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
+import { TrackArtworkImage } from '../common/TrackArtworkImage';
 import { SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
 import { LiveBeatVisualizer } from '../common/LiveBeatVisualizer';
 import { AddToPlaylistModal } from './AddToPlaylistModal';
@@ -24,7 +24,6 @@ export const TrackRow: React.FC<TrackRowProps> = ({
   onOpenArtist,
 }) => {
   const { currentTrack, isPlaying, isBuffering, playTrack, togglePlayPause, addToQueue } = usePlayer();
-  const [imgError, setImgError] = useState(false);
   const [isFav, setIsFav] = useState(false);
   const [justQueued, setJustQueued] = useState(false);
   const [localAddToPlaylistTrack, setLocalAddToPlaylistTrack] = useState<Track | null>(null);
@@ -32,10 +31,6 @@ export const TrackRow: React.FC<TrackRowProps> = ({
   const isCurrent = currentTrack?.id === track.id;
   const isThisPlaying = isCurrent && isPlaying;
   const isThisBuffering = isCurrent && isBuffering;
-
-  useEffect(() => {
-    setImgError(false);
-  }, [track.id, track.artworkUrl, track.highResArtworkUrl]);
 
   useEffect(() => {
     let cancelled = false;
@@ -145,15 +140,11 @@ export const TrackRow: React.FC<TrackRowProps> = ({
           </div>
 
           <div className="w-10 h-10 rounded-lg overflow-hidden bg-neutral-900 shrink-0 relative shadow-sm border border-white/5">
-            <img
-              key={`${track.id}-${getTrackArtwork(track)}`}
-              src={imgError ? generateDistinctiveArtworkUrl(track.title, track.artist) : getTrackArtwork(track)}
+            <TrackArtworkImage
+              track={track}
               alt={track.title}
-              referrerPolicy="no-referrer"
-              onError={() => setImgError(true)}
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-              loading="lazy"
-              decoding="async"
+              iconClassName="w-4 h-4 text-white/35"
             />
           </div>
 

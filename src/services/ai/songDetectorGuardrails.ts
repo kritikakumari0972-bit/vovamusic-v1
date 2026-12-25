@@ -862,12 +862,23 @@ export function artistsShareVerifiedPerson(artistA: string, artistB: string): {
         if (ta.length === 1 && tb.length === 1 && tokenFuzzySim(pa, pb) >= 0.86) {
           return { matched: true, isFirstNameSoundalikeMismatch: false };
         }
-        // Handle stage aliases like "A.R. Rahman" vs "Rahman", never matching common stopwords/surnames ("king", "kumar", "singh")
+        // Handle stage aliases like "A.R. Rahman" vs "Rahman", never matching common stopwords, surnames, or common given names (e.g. "Imran" vs "Imran Khan")
+        const COMMON_GIVEN_NAME_TOKENS = new Set([
+          'imran', 'karan', 'arjun', 'rahul', 'rohit', 'vijay', 'aman', 'ankit', 'harsh',
+          'deepak', 'pankaj', 'gaurav', 'mohit', 'ajay', 'amit', 'sanjay', 'varun', 'vishal',
+          'sachin', 'nikhil', 'kunal', 'sumit', 'abhishek', 'pradeep', 'suresh', 'ramesh',
+          'manoj', 'irfan', 'danish', 'salman', 'shahid', 'ranbir', 'vikram', 'aditya',
+          'kabir', 'rohan', 'aryan', 'shaan', 'sonu', 'udit', 'atif', 'david', 'chris',
+          'james', 'kevin', 'brian', 'jason', 'daniel', 'michael', 'justin', 'alex', 'ryan',
+        ]);
         const longer = ta.length > 1 ? ta : tb;
         const single = ta.length === 1 ? ta[0] : tb[0];
+        const singleFromMultiCredit = ta.length === 1 ? partsA.length > 1 : partsB.length > 1;
         if (
           single.length >= 5 &&
+          !singleFromMultiCredit &&
           !COMMON_NON_DISTINCTIVE_ARTIST_TOKENS.has(single) &&
+          !COMMON_GIVEN_NAME_TOKENS.has(single) &&
           longer.some(
             (tok) =>
               !COMMON_NON_DISTINCTIVE_ARTIST_TOKENS.has(tok) &&

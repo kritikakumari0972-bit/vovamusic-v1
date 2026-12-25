@@ -4,14 +4,12 @@ import {
   AnimatePresence,
   MotionConfig,
 } from 'motion/react';
-import { Play, Pause, Heart, ChevronLeft, ChevronRight, ArrowUpRight } from 'lucide-react';
+import { Play, Pause, Heart, ChevronLeft, ChevronRight, ArrowUpRight, Music } from 'lucide-react';
 import { Playlist, Track } from '../../types/music';
 import { usePlayer } from '../../services/player/playerContext';
 import { dbService } from '../../services/storage/indexedDbService';
 import { ActiveNavTab } from '../layout/Sidebar';
 import {
-  getTrackArtwork,
-  generateDistinctiveArtworkUrl,
   getArtistAvatarUrl,
   normalizeArtworkUrl,
 } from '../../utils/artworkHelper';
@@ -19,9 +17,8 @@ import { MatchingEngine } from '../../services/api/matchingEngine';
 import { SearchOrchestrator } from '../../services/api/searchOrchestrator';
 import { SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
 import { LiveBeatVisualizer } from '../common/LiveBeatVisualizer';
+import { TrackArtworkImage } from '../common/TrackArtworkImage';
 import {
-  appendArtworkRetryParam,
-  buildTrackArtworkCandidates,
   useResilientArtwork,
 } from '../../hooks/useResilientArtwork';
 import {
@@ -156,9 +153,6 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
   const { playTrack, currentTrack, isPlaying, isBuffering, togglePlayPause } = usePlayer();
   const [activeIdx, setActiveIdx] = useState(0);
   const [isPausedByHover, setIsPausedByHover] = useState(false);
-  const [imgFailures, setImgFailures] = useState<
-    Record<string, { step: number; retried: boolean; failed: boolean }>
-  >({});
   const [isFav, setIsFav] = useState(false);
   const [heartPulse, setHeartPulse] = useState(0);
 
@@ -167,6 +161,7 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
   const safeTracks = tracks.slice(0, 5);
   const currentIdx = safeTracks.length > 0 ? activeIdx % safeTracks.length : 0;
   const activeTrack = safeTracks[currentIdx];
+  const { src: heroArt, handleError: handleHeroArtError } = useResilientArtwork(activeTrack);
 
   useEffect(() => {
     if (safeTracks.length <= 1 || isPausedByHover) return;
@@ -214,36 +209,6 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
   const isThisPlaying = isCurrent && isPlaying;
   const isThisBuffering = isCurrent && isBuffering;
 
-  const resolveArt = (tr: Track) => {
-    const cands = buildTrackArtworkCandidates(tr);
-    const scopeKey = `${tr.id}::${cands[0] || ''}`;
-    const st = imgFailures[scopeKey];
-    if (st?.failed || cands.length === 0) {
-      return generateDistinctiveArtworkUrl(tr.title, tr.artist);
-    }
-    const candidate = cands[st?.step || 0];
-    if (!candidate) return generateDistinctiveArtworkUrl(tr.title, tr.artist);
-    return st?.retried ? appendArtworkRetryParam(candidate) : candidate;
-  };
-
-  const markShowcaseArtError = (tr: Track) => {
-    const cands = buildTrackArtworkCandidates(tr);
-    const scopeKey = `${tr.id}::${cands[0] || ''}`;
-    setImgFailures((prev) => {
-      const cur = prev[scopeKey] || { step: 0, retried: false, failed: false };
-      if (cur.failed) return prev;
-      const curUrl = cands[cur.step];
-      if (curUrl && !cur.retried && /^https?:\/\//i.test(curUrl)) {
-        return { ...prev, [scopeKey]: { ...cur, retried: true } };
-      }
-      if (cur.step + 1 < cands.length) {
-        return { ...prev, [scopeKey]: { step: cur.step + 1, retried: false, failed: false } };
-      }
-      return { ...prev, [scopeKey]: { ...cur, failed: true } };
-    });
-  };
-
-  const heroArt = resolveArt(activeTrack);
   const albumLabel = cleanAlbumLabel(activeTrack.album, activeTrack.title);
   const durationLabel = formatDuration(activeTrack.durationSeconds);
 
@@ -281,15 +246,17 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
           transition={{ duration: 0.7, ease: EASE_OUT_EXPO }}
           className="absolute inset-0 pointer-events-none"
         >
-          <img
-            key={`hero-bg-img-${activeTrack.id}-${heroArt}`}
-            src={heroArt}
-            alt=""
-            aria-hidden="true"
-            referrerPolicy="no-referrer"
-            onError={() => markShowcaseArtError(activeTrack)}
-            className="nm-ambient-drift w-full h-full object-cover saturate-115 opacity-22"
-          />
+          {heroArt && (
+            <img
+              key={`hero-bg-img-${activeTrack.id}-${heroArt}`}
+              src={heroArt}
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              onError={handleHeroArtError}
+              className="nm-ambient-drift w-full h-full object-cover saturate-115 opacity-22"
+            />
+          )}
           <div className="absolute inset-0 bg-gradient-to-r from-[#070811]/94 via-[#090a14]/78 to-[#090a14]/52" />
           <div className="absolute inset-0 bg-gradient-to-t from-[#070811]/90 via-transparent to-black/25" />
         </motion.div>
@@ -478,14 +445,17 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
               >
                 <div className="absolute inset-0 rounded-full nm-vinyl-sheen" />
                 {/* Vinyl center label using real cover artwork */}
-                <div className="absolute inset-[31%] rounded-full overflow-hidden ring-2 ring-black/60 shadow-inner">
-                  <img
-                    key={`vinyl-lbl-${activeTrack.id}-${heroArt}`}
-                    src={heroArt}
-                    alt=""
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
+                <div className="absolute inset-[31%] rounded-full overflow-hidden ring-2 ring-black/60 shadow-inner bg-neutral-900">
+                  {heroArt && (
+                    <img
+                      key={`vinyl-lbl-${activeTrack.id}-${heroArt}`}
+                      src={heroArt}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      onError={handleHeroArtError}
+                      className="w-full h-full object-cover"
+                    />
+                  )}
                 </div>
                 {/* Center spindle hole */}
                 <div className="absolute inset-[47%] rounded-full bg-[#0a0a0e] ring-1 ring-white/25" />
@@ -502,16 +472,22 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
                 transition={{ duration: 0.45, ease: EASE_OUT_EXPO }}
                 className="relative w-full h-full rounded-2xl overflow-hidden shadow-[0_28px_60px_-14px_rgba(0,0,0,0.8)] ring-1 ring-white/15 bg-neutral-900"
               >
-                <img
-                  key={`hero-sleeve-img-${activeTrack.id}-${heroArt}`}
-                  src={heroArt}
-                  alt={activeTrack.title}
-                  referrerPolicy="no-referrer"
-                  loading="eager"
-                  decoding="async"
-                  onError={() => markShowcaseArtError(activeTrack)}
-                  className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover/stage:scale-105"
-                />
+                {heroArt ? (
+                  <img
+                    key={`hero-sleeve-img-${activeTrack.id}-${heroArt}`}
+                    src={heroArt}
+                    alt={activeTrack.title}
+                    referrerPolicy="no-referrer"
+                    loading="eager"
+                    decoding="async"
+                    onError={handleHeroArtError}
+                    className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover/stage:scale-105"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-neutral-800 via-neutral-900 to-black">
+                    <Music className="w-16 h-16 text-white/25" />
+                  </div>
+                )}
 
                 {/* Hover / playing overlay */}
                 <div
@@ -543,7 +519,6 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
           <div className="grid grid-cols-5 gap-2 sm:gap-3">
             {safeTracks.map((tr, idx) => {
               const selected = idx === currentIdx;
-              const thumbSrc = resolveArt(tr);
               return (
                 <button
                   key={`hero-sel-${tr.id}-${idx}`}
@@ -569,13 +544,12 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
 
                   <div className="flex items-center gap-2 min-w-0">
                     <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-md overflow-hidden bg-neutral-900 shrink-0 ring-1 ring-white/10">
-                      <img
-                        key={`hero-thumb-${tr.id}-${thumbSrc}`}
-                        src={thumbSrc}
+                      <TrackArtworkImage
+                        track={tr}
                         alt=""
-                        referrerPolicy="no-referrer"
-                        onError={() => markShowcaseArtError(tr)}
+                        ariaHidden
                         className="w-full h-full object-cover"
+                        iconClassName="w-3.5 h-3.5 text-white/35"
                       />
                     </div>
                     <span className="hidden lg:block text-xs font-medium text-white truncate">
@@ -655,16 +629,22 @@ const ShelfCard: React.FC<ShelfCardProps> = React.memo(
               isCurrent ? 'ring-2 ring-[var(--nm-accent-secondary)] shadow-[0_18px_38px_-12px_var(--nm-secondary-glow)]' : ''
             }`}
           >
-            <img
-              key={`${track.id}-${artworkSrc}`}
-              src={artworkSrc}
-              alt={track.title}
-              referrerPolicy="no-referrer"
-              loading="lazy"
-              decoding="async"
-              onError={handleArtworkError}
-              className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.07]"
-            />
+            {artworkSrc ? (
+              <img
+                key={`${track.id}-${artworkSrc}`}
+                src={artworkSrc}
+                alt={track.title}
+                referrerPolicy="no-referrer"
+                loading="lazy"
+                decoding="async"
+                onError={handleArtworkError}
+                className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.07]"
+              />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-neutral-800 via-neutral-900 to-black">
+                <Music className="w-10 h-10 text-white/30" />
+              </div>
+            )}
 
             {(isThisPlaying || isThisBuffering) && (
               <div className="absolute inset-0 bg-black/30 pointer-events-none" />
@@ -835,16 +815,22 @@ const ChartRow: React.FC<ChartRowProps> = React.memo(({ track, rank, queue, onOp
       </span>
 
       <div className="nm-keep-dark relative w-12 h-12 rounded-lg overflow-hidden bg-neutral-900 shrink-0 shadow-sm">
-        <img
-          key={`${track.id}-${artworkSrc}`}
-          src={artworkSrc}
-          alt={track.title}
-          referrerPolicy="no-referrer"
-          loading="lazy"
-          decoding="async"
-          onError={handleArtworkError}
-          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110"
-        />
+        {artworkSrc ? (
+          <img
+            key={`${track.id}-${artworkSrc}`}
+            src={artworkSrc}
+            alt={track.title}
+            referrerPolicy="no-referrer"
+            loading="lazy"
+            decoding="async"
+            onError={handleArtworkError}
+            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110"
+          />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center bg-neutral-900">
+            <Music className="w-4 h-4 text-white/35" />
+          </div>
+        )}
         <div
           className={`absolute inset-0 bg-black/50 flex items-center justify-center transition-opacity ${
             isThisBuffering ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
@@ -949,16 +935,22 @@ const ChartSpotlightCard: React.FC<{
       }}
       className="nm-keep-dark group relative overflow-hidden rounded-2xl aspect-[4/3] lg:aspect-auto lg:h-full lg:min-h-[380px] bg-neutral-900 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.6)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nm-accent-primary)]"
     >
-      <img
-        key={`chart1-${track.id}-${artworkSrc}`}
-        src={artworkSrc}
-        alt={track.title}
-        referrerPolicy="no-referrer"
-        onError={handleArtworkError}
-        className={`w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.06] ${
-          isThisPlaying ? 'nm-spotlight-kenburns' : ''
-        }`}
-      />
+      {artworkSrc ? (
+        <img
+          key={`chart1-${track.id}-${artworkSrc}`}
+          src={artworkSrc}
+          alt={track.title}
+          referrerPolicy="no-referrer"
+          onError={handleArtworkError}
+          className={`w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.06] ${
+            isThisPlaying ? 'nm-spotlight-kenburns' : ''
+          }`}
+        />
+      ) : (
+        <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-neutral-800 via-neutral-900 to-black">
+          <Music className="w-14 h-14 text-white/25" />
+        </div>
+      )}
       <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-black/15" />
 
       <div className="absolute top-5 left-5 flex items-center gap-3 text-white">
@@ -1017,7 +1009,6 @@ const ChartSpotlightCard: React.FC<{
 // ---------------------------------------------------------------------------
 const MoodStrip: React.FC<{ moods: MoodCardData[] }> = ({ moods }) => {
   const { playTrack } = usePlayer();
-  const [imgErrors, setImgErrors] = useState<Record<string, boolean>>({});
   const activeMoods = moods.filter((m) => m.tracks.length > 0);
   if (activeMoods.length === 0) return null;
 
@@ -1029,9 +1020,6 @@ const MoodStrip: React.FC<{ moods: MoodCardData[] }> = ({ moods }) => {
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
         {activeMoods.map((mood, idx) => {
           const lead = mood.tracks[0];
-          const src = imgErrors[lead.id]
-            ? generateDistinctiveArtworkUrl(lead.title, lead.artist)
-            : getTrackArtwork(lead);
           return (
             <motion.button
               key={mood.id}
@@ -1045,14 +1033,12 @@ const MoodStrip: React.FC<{ moods: MoodCardData[] }> = ({ moods }) => {
               onClick={() => playTrack(lead, mood.tracks)}
               className="nm-keep-dark group relative overflow-hidden rounded-2xl aspect-[16/10] sm:aspect-[4/3] text-left shadow-[0_14px_34px_-14px_rgba(0,0,0,0.5)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nm-accent-primary)]"
             >
-              <img
-                key={`mood-${mood.id}-${src}`}
-                src={src}
+              <TrackArtworkImage
+                track={lead}
                 alt={mood.label}
-                referrerPolicy="no-referrer"
-                loading="lazy"
-                onError={() => setImgErrors((prev) => ({ ...prev, [lead.id]: true }))}
                 className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-110"
+                placeholderClassName="w-full h-full bg-neutral-900"
+                iconClassName="w-7 h-7 text-white/20"
               />
               <div
                 className="absolute inset-0 opacity-75 transition-opacity duration-300 group-hover:opacity-85"

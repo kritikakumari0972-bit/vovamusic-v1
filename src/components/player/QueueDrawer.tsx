@@ -23,7 +23,7 @@ import { usePlayer } from '../../services/player/playerContext';
 import { AutoPlayMode, getPrimaryArtistLabel } from '../../services/player/userInterestEngine';
 import { dbService } from '../../services/storage/indexedDbService';
 import { Track } from '../../types/music';
-import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
+import { TrackArtworkImage } from '../common/TrackArtworkImage';
 import { AddToPlaylistModal } from '../track/AddToPlaylistModal';
 import { checkCrossfadeCompatibility } from '../../services/player/smartPlaybackEngine';
 
@@ -349,21 +349,11 @@ export const QueueDrawer: React.FC<{ isClosing?: boolean }> = ({
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
                     <div className="w-11 h-11 rounded-xl bg-neutral-900 overflow-hidden shrink-0 relative border border-white/10">
-                      <img
-                        key={`qd-cur-${currentTrack.id}-${getTrackArtwork(currentTrack)}`}
-                        src={getTrackArtwork(currentTrack)}
+                      <TrackArtworkImage
+                        track={currentTrack}
                         alt={currentTrack.title}
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          const fb = generateDistinctiveArtworkUrl(
-                            currentTrack.title,
-                            currentTrack.artist
-                          );
-                          if ((e.target as HTMLImageElement).src !== fb) {
-                            (e.target as HTMLImageElement).src = fb;
-                          }
-                        }}
                         className="w-full h-full object-cover"
+                        iconClassName="w-4 h-4 text-white/35"
                       />
                       <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
                         {isPlaying ? (
@@ -441,7 +431,6 @@ export const QueueDrawer: React.FC<{ isClosing?: boolean }> = ({
               ) : (
                 upcomingQueueEntries.map(({ track, actualIndex }, displayIdx) => {
                   const isFav = favoriteIds.has(track.id);
-                  const fb = generateDistinctiveArtworkUrl(track.title, track.artist);
                   return (
                     <div
                       key={`${track.id}-${actualIndex}`}
@@ -453,16 +442,11 @@ export const QueueDrawer: React.FC<{ isClosing?: boolean }> = ({
                           {displayIdx + 1}
                         </span>
                         <div className="w-9 h-9 rounded-lg bg-neutral-900 overflow-hidden shrink-0 relative border border-white/5">
-                          <img
-                            key={`qd-up-${track.id}-${getTrackArtwork(track)}`}
-                            src={getTrackArtwork(track)}
+                          <TrackArtworkImage
+                            track={track}
                             alt={track.title}
-                            referrerPolicy="no-referrer"
-                            onError={(e) => {
-                              const target = e.target as HTMLImageElement;
-                              if (target.src !== fb) target.src = fb;
-                            }}
                             className="w-full h-full object-cover"
+                            iconClassName="w-4 h-4 text-white/35"
                           />
                           <div className="absolute inset-0 bg-black/45 flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
                             <Play className="w-3.5 h-3.5 fill-white translate-x-0.5" />
@@ -676,7 +660,6 @@ export const QueueDrawer: React.FC<{ isClosing?: boolean }> = ({
                 <div className="space-y-1">
                   {userInterestUpcoming.slice(0, 10).map((track, idx) => {
                     const isFav = favoriteIds.has(track.id);
-                    const fb = generateDistinctiveArtworkUrl(track.title, track.artist);
                     return (
                       <div
                         key={`interest-${track.id}-${idx}`}
@@ -689,16 +672,11 @@ export const QueueDrawer: React.FC<{ isClosing?: boolean }> = ({
                           className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                         >
                           <div className="w-9 h-9 rounded-lg bg-neutral-900 overflow-hidden shrink-0 relative border border-white/5">
-                            <img
-                              key={`qd-hist-${track.id}-${getTrackArtwork(track)}`}
-                              src={getTrackArtwork(track)}
+                            <TrackArtworkImage
+                              track={track}
                               alt={track.title}
-                              referrerPolicy="no-referrer"
-                              onError={(e) => {
-                                const target = e.target as HTMLImageElement;
-                                if (target.src !== fb) target.src = fb;
-                              }}
                               className="w-full h-full object-cover"
+                              iconClassName="w-4 h-4 text-white/35"
                             />
                             <div className="absolute inset-0 bg-black/45 flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
                               <Play className="w-3.5 h-3.5 fill-white translate-x-0.5" />

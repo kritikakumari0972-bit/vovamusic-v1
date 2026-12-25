@@ -1,10 +1,12 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Track } from '../types/music';
 import {
-  generateDistinctiveArtworkUrl,
   getTrackArtwork,
   normalizeArtworkUrl,
 } from '../utils/artworkHelper';
+
+const remoteArtworkCache = new Map<string, string>();
+const remoteArtworkInFlight = new Map<string, Promise<string>>();
 
 export function buildTrackArtworkCandidates(
   track: Track | null | undefined,
@@ -49,17 +51,55 @@ export function appendArtworkRetryParam(url: string): string {
   }
 }
 
+export async function fetchResolvedTrackArtwork(
+  title: string,
+  artist: string,
+  youtubeVideoId?: string
+): Promise<string> {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') return '';
+  const cleanT = String(title || '').trim();
+  const cleanA = String(artist || '').trim();
+  if (!cleanT) return '';
+
+  const key = `${cleanT.toLowerCase()}:::${cleanA.toLowerCase()}`;
+  const cached = remoteArtworkCache.get(key);
+  if (cached !== undefined) return cached;
+
+  const existing = remoteArtworkInFlight.get(key);
+  if (existing) return existing;
+
+  const reqPromise = (async () => {
+    try {
+      const params = new URLSearchParams({ title: cleanT, artist: cleanA });
+      if (youtubeVideoId) params.set('youtubeId', youtubeVideoId);
+      const res = await fetch(`/api/artwork/resolve?${params.toString()}`);
+      if (!res.ok) return '';
+      const data = await res.json();
+      const resolved = normalizeArtworkUrl(data?.artworkUrl || '');
+      remoteArtworkCache.set(key, resolved);
+      return resolved;
+    } catch {
+      return '';
+    } finally {
+      remoteArtworkInFlight.delete(key);
+    }
+  })();
+
+  remoteArtworkInFlight.set(key, reqPromise);
+  return reqPromise;
+}
+
 interface FailureState {
   scopeKey: string;
   candidateIndex: number;
-  retriedCurrent: boolean;
+  stage: 'direct' | 'retry' | 'proxy';
   failed: boolean;
 }
 
 /**
  * Synchronous, zero-flash resilient artwork selector:
- * - Never leaves stale `imgError` for 1 frame when switching tracks.
- * - Cascades across secondary artwork URLs + 1 clean transient retry before falling back to SVG.
+ * - Never emits fake data:image/svg+xml banners onto UI tracks.
+ * - Cascades across direct -> retry param -> /api/artwork/proxy -> secondary URLs -> YouTube thumbnail -> /api/artwork/resolve.
  */
 export function useResilientArtwork(
   track: Track | null | undefined,
@@ -79,12 +119,34 @@ export function useResilientArtwork(
     ]
   );
 
-  const scopeKey = `${track?.id || 'none'}::${candidates[0] || ''}`;
+  const trackTitle = track?.title || '';
+  const trackArtist = track?.artist || '';
+  const trackYtId = track?.youtubeVideoId;
+  const remoteScopeKey = `${trackTitle.toLowerCase()}:::${trackArtist.toLowerCase()}`;
+
+  const [resolvedRemote, setResolvedRemote] = useState<{ scope: string; url: string }>({
+    scope: remoteScopeKey,
+    url: remoteArtworkCache.get(remoteScopeKey) || '',
+  });
+
+  const cachedRemoteUrl =
+    resolvedRemote.scope === remoteScopeKey
+      ? resolvedRemote.url
+      : remoteArtworkCache.get(remoteScopeKey) || '';
+
+  const allCandidates = useMemo(() => {
+    if (cachedRemoteUrl && !candidates.includes(cachedRemoteUrl)) {
+      return [...candidates, cachedRemoteUrl];
+    }
+    return candidates;
+  }, [candidates, cachedRemoteUrl]);
+
+  const scopeKey = `${track?.id || 'none'}::${allCandidates[0] || ''}`;
 
   const [failureState, setFailureState] = useState<FailureState>({
     scopeKey,
     candidateIndex: 0,
-    retriedCurrent: false,
+    stage: 'direct',
     failed: false,
   });
 
@@ -94,23 +156,37 @@ export function useResilientArtwork(
       : {
           scopeKey,
           candidateIndex: 0,
-          retriedCurrent: false,
+          stage: 'direct',
           failed: false,
         };
 
-  const fallbackSvg = useMemo(
-    () =>
-      track
-        ? generateDistinctiveArtworkUrl(track.title, track.artist)
-        : generateDistinctiveArtworkUrl('Nova Music', 'Studio'),
-    [track?.title, track?.artist]
-  );
+  useEffect(() => {
+    if (!trackTitle) return;
+    if (candidates.length > 0 && !activeState.failed) return;
+    if (remoteArtworkCache.has(remoteScopeKey)) {
+      const cached = remoteArtworkCache.get(remoteScopeKey) || '';
+      setResolvedRemote({ scope: remoteScopeKey, url: cached });
+      return;
+    }
 
-  const currentCandidate = candidates[activeState.candidateIndex];
+    let cancelled = false;
+    void fetchResolvedTrackArtwork(trackTitle, trackArtist, trackYtId).then((url) => {
+      if (!cancelled && url) {
+        setResolvedRemote({ scope: remoteScopeKey, url });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [trackTitle, trackArtist, trackYtId, remoteScopeKey, candidates.length, activeState.failed]);
+
+  const currentCandidate = allCandidates[activeState.candidateIndex];
   const src =
     activeState.failed || !currentCandidate
-      ? fallbackSvg
-      : activeState.retriedCurrent
+      ? ''
+      : activeState.stage === 'proxy' && /^https:\/\//i.test(currentCandidate)
+      ? `/api/artwork/proxy?url=${encodeURIComponent(currentCandidate)}`
+      : activeState.stage === 'retry'
       ? appendArtworkRetryParam(currentCandidate)
       : currentCandidate;
 
@@ -122,25 +198,32 @@ export function useResilientArtwork(
           : {
               scopeKey,
               candidateIndex: 0,
-              retriedCurrent: false,
+              stage: 'direct',
               failed: false,
             };
 
       if (base.failed) return base;
 
-      const curUrl = candidates[base.candidateIndex];
-      if (curUrl && !base.retriedCurrent && /^https?:\/\//i.test(curUrl)) {
+      const curUrl = allCandidates[base.candidateIndex];
+      if (curUrl && base.stage === 'direct' && /^https?:\/\//i.test(curUrl)) {
         return {
           ...base,
-          retriedCurrent: true,
+          stage: 'retry',
         };
       }
 
-      if (base.candidateIndex + 1 < candidates.length) {
+      if (curUrl && base.stage === 'retry' && /^https:\/\//i.test(curUrl)) {
+        return {
+          ...base,
+          stage: 'proxy',
+        };
+      }
+
+      if (base.candidateIndex + 1 < allCandidates.length) {
         return {
           scopeKey,
           candidateIndex: base.candidateIndex + 1,
-          retriedCurrent: false,
+          stage: 'direct',
           failed: false,
         };
       }
@@ -150,11 +233,11 @@ export function useResilientArtwork(
         failed: true,
       };
     });
-  }, [scopeKey, candidates]);
+  }, [scopeKey, allCandidates]);
 
   return {
     src,
-    hasError: activeState.failed,
+    hasError: activeState.failed || !src,
     handleError,
   };
 }

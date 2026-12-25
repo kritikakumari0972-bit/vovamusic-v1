@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { Playlist } from '../../types/music';
 import { dbService } from '../../services/storage/indexedDbService';
-import { generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
+import { normalizeArtworkUrl } from '../../utils/artworkHelper';
 import { NovaMusicLogo } from '../common/NovaMusicLogo';
 import { motion } from 'motion/react';
 
@@ -58,6 +58,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newDesc, setNewDesc] = useState('');
+  const [failedCoverIds, setFailedCoverIds] = useState<Set<string>>(() => new Set());
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('novamusic:sidebar-collapsed') === 'true';
@@ -286,7 +287,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <Plus className="w-4 h-4" />
                 </button>
                 {playlists.map((pl) => {
-                  const fallbackCover = generateDistinctiveArtworkUrl(pl.title, 'Playlist');
+                  const cov = normalizeArtworkUrl(pl.coverUrl);
                   return (
                     <button
                       type="button"
@@ -296,19 +297,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       aria-label={pl.title}
                       className="w-10 h-10 rounded-xl overflow-hidden bg-white/[0.05] border border-[var(--nm-border)] hover:border-[var(--nm-border-strong)] shrink-0 flex items-center justify-center transition cursor-pointer"
                     >
-                      {pl.coverUrl ? (
+                      {cov && !failedCoverIds.has(pl.id) ? (
                         <img
-                          key={`sb-col-${pl.id}-${pl.coverUrl}`}
-                          src={pl.coverUrl}
+                          key={`sb-col-${pl.id}-${cov}`}
+                          src={cov}
                           alt={pl.title}
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
-                          onError={(e) => {
-                            const target = e.target as HTMLImageElement;
-                            if (target.src !== fallbackCover) {
-                              target.src = fallbackCover;
-                            }
-                          }}
+                          onError={() =>
+                            setFailedCoverIds((prev) => {
+                              const next = new Set(prev);
+                              next.add(pl.id);
+                              return next;
+                            })
+                          }
                         />
                       ) : (
                         <Music className="w-4 h-4 text-neutral-400" />
@@ -351,7 +353,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <div className="space-y-0.5">
                     {playlists.map((pl) => {
                       const count = pl.trackIds?.length || 0;
-                      const fallbackCover = generateDistinctiveArtworkUrl(pl.title, 'Playlist');
+                      const cov = normalizeArtworkUrl(pl.coverUrl);
                       return (
                         <button
                           type="button"
@@ -360,19 +362,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           className="w-full flex items-center gap-2.5 p-1.5 px-2 rounded-xl hover:bg-white/[0.06] text-left transition group cursor-pointer"
                         >
                           <div className="w-8 h-8 rounded-lg overflow-hidden bg-white/[0.06] border border-[var(--nm-border)] shrink-0 flex items-center justify-center">
-                            {pl.coverUrl ? (
+                            {cov && !failedCoverIds.has(pl.id) ? (
                               <img
-                                key={`sb-exp-${pl.id}-${pl.coverUrl}`}
-                                src={pl.coverUrl}
+                                key={`sb-exp-${pl.id}-${cov}`}
+                                src={cov}
                                 alt={pl.title}
                                 referrerPolicy="no-referrer"
                                 className="w-full h-full object-cover"
-                                onError={(e) => {
-                                  const target = e.target as HTMLImageElement;
-                                  if (target.src !== fallbackCover) {
-                                    target.src = fallbackCover;
-                                  }
-                                }}
+                                onError={() =>
+                                  setFailedCoverIds((prev) => {
+                                    const next = new Set(prev);
+                                    next.add(pl.id);
+                                    return next;
+                                  })
+                                }
                               />
                             ) : (
                               <Music className="w-3.5 h-3.5 text-neutral-400" />

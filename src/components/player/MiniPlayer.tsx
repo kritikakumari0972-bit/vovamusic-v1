@@ -11,10 +11,11 @@ import {
   X,
   ListMusic,
   SlidersHorizontal,
+  Music,
 } from 'lucide-react';
 import { usePlayer, usePlayerTime } from '../../services/player/playerContext';
 import { audioEqualizerEngine } from '../../services/player/audioEqualizerEngine';
-import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
+import { normalizeArtworkUrl } from '../../utils/artworkHelper';
 import { SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
 import { LiveBeatVisualizer } from '../common/LiveBeatVisualizer';
 import { useTrackBannerPalette } from '../../hooks/useTrackBannerPalette';
@@ -80,7 +81,13 @@ export const MiniPlayer: React.FC = () => {
       prevTrackSnapshotRef.current = null;
       return;
     }
-    const nextArt = getTrackArtwork(currentTrack);
+    const nextArt =
+      normalizeArtworkUrl(currentTrack.customArtworkUrl) ||
+      normalizeArtworkUrl(currentTrack.highResArtworkUrl) ||
+      normalizeArtworkUrl(currentTrack.artworkUrl) ||
+      (currentTrack.youtubeVideoId && /^[a-zA-Z0-9_-]{8,16}$/.test(currentTrack.youtubeVideoId)
+        ? `https://i.ytimg.com/vi/${currentTrack.youtubeVideoId}/hqdefault.jpg`
+        : '');
     const prev = prevTrackSnapshotRef.current;
     if (prev && prev.id !== currentTrack.id) {
       setOutgoingMiniCover({
@@ -159,15 +166,17 @@ export const MiniPlayer: React.FC = () => {
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 rounded-2xl overflow-hidden"
       >
-        <img
-          key={`mini-bg-${currentTrack.id}-${artworkSrc}`}
-          src={artworkSrc}
-          alt=""
-          referrerPolicy="no-referrer"
-          decoding="async"
-          onError={handleArtworkError}
-          className="w-full h-full object-cover scale-105 opacity-14 saturate-115 [transform:translateZ(0)]"
-        />
+        {artworkSrc && (
+          <img
+            key={`mini-bg-${currentTrack.id}-${artworkSrc}`}
+            src={artworkSrc}
+            alt=""
+            referrerPolicy="no-referrer"
+            decoding="async"
+            onError={handleArtworkError}
+            className="w-full h-full object-cover scale-105 opacity-14 saturate-115 [transform:translateZ(0)]"
+          />
+        )}
         <div className="absolute inset-0 bg-[var(--nm-surface-mini-scrim)]" />
         <div
           className={`absolute inset-0 transition-opacity duration-500 ${
@@ -239,7 +248,7 @@ export const MiniPlayer: React.FC = () => {
               trackTransitionPhase === 'ending' ? 'nm-track-near-end' : ''
             }`}
           >
-            {outgoingMiniCover && (
+            {outgoingMiniCover && outgoingMiniCover.artwork && (
               <img
                 key={outgoingMiniCover.key}
                 src={outgoingMiniCover.artwork}
@@ -249,14 +258,20 @@ export const MiniPlayer: React.FC = () => {
                 className="pointer-events-none absolute inset-0 z-20 w-full h-full object-cover nm-song-exit-mini"
               />
             )}
-            <img
-              key={`mini-art-${currentTrack.id}-${artworkSrc}`}
-              src={artworkSrc}
-              alt={currentTrack.title}
-              referrerPolicy="no-referrer"
-              onError={handleArtworkError}
-              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-            />
+            {artworkSrc ? (
+              <img
+                key={`mini-art-${currentTrack.id}-${artworkSrc}`}
+                src={artworkSrc}
+                alt={currentTrack.title}
+                referrerPolicy="no-referrer"
+                onError={handleArtworkError}
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+              />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-neutral-800 via-neutral-900 to-black">
+                <Music className="w-4 h-4 text-white/35" />
+              </div>
+            )}
 
             {isPlaying && !isBuffering && (
               <div className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/80 border border-white/10 z-10">

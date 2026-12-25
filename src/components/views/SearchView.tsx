@@ -31,13 +31,12 @@ import { TrackRow } from '../track/TrackRow';
 import { AddToPlaylistModal } from '../track/AddToPlaylistModal';
 import { usePlayer } from '../../services/player/playerContext';
 import {
-  getTrackArtwork,
-  generateDistinctiveArtworkUrl,
   getArtistAvatarUrl,
   normalizeArtworkUrl,
   isPlaylistOrCompilationAlbum,
   isCompilationArtworkUrl,
 } from '../../utils/artworkHelper';
+import { TrackArtworkImage } from '../common/TrackArtworkImage';
 import {
   artistsShareVerifiedPerson,
   extractTrackVariantTag,
@@ -1193,12 +1192,10 @@ export const SearchView: React.FC<SearchViewProps> = ({
                   <div className="space-y-3 min-w-0">
                     <h2 className="text-base font-bold text-white tracking-tight">Top result</h2>
                     <div className="nm-keep-dark group relative isolate overflow-hidden rounded-2xl bg-[#10111b] border border-white/10 hover:border-white/20 p-5 sm:p-6 min-h-[224px] flex flex-col justify-between gap-5 transition">
-                      <img
-                        key={`backdrop-${results[0].id}-${getTrackArtwork(results[0])}`}
-                        src={getTrackArtwork(results[0])}
-                        alt=""
-                        aria-hidden="true"
-                        referrerPolicy="no-referrer"
+                      <TrackArtworkImage
+                        track={results[0]}
+                        ariaHidden
+                        hidePlaceholder
                         className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-105 opacity-16 [transform:translateZ(0)]"
                       />
                       <div
@@ -1213,18 +1210,11 @@ export const SearchView: React.FC<SearchViewProps> = ({
                           aria-label={`Play ${results[0].title}`}
                           className="relative w-24 h-24 rounded-xl overflow-hidden bg-neutral-900 shrink-0 shadow-2xl border border-white/10 cursor-pointer"
                         >
-                          <img
-                            key={`cover-${results[0].id}-${getTrackArtwork(results[0])}`}
-                            src={getTrackArtwork(results[0])}
+                          <TrackArtworkImage
+                            track={results[0]}
                             alt={results[0].title}
-                            referrerPolicy="no-referrer"
-                            onError={(e) => {
-                              const fb = generateDistinctiveArtworkUrl(results[0].title, results[0].artist);
-                              if ((e.target as HTMLImageElement).src !== fb) {
-                                (e.target as HTMLImageElement).src = fb;
-                              }
-                            }}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            iconClassName="w-8 h-8 text-white/35"
                           />
                         </button>
 
@@ -1355,18 +1345,17 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     className="group w-full text-left p-2.5 rounded-2xl bg-white/[0.025] hover:bg-white/[0.07] border border-transparent hover:border-white/10 transition cursor-pointer flex flex-col"
                   >
                     <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-neutral-900 mb-2.5 shadow-md">
-                      <img
-                        key={`alb-${alb.id}-${normalizeArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl)}`}
-                        src={normalizeArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl) || generateDistinctiveArtworkUrl(alb.title, alb.artist)}
-                        alt={alb.title}
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          const fb = generateDistinctiveArtworkUrl(alb.title, alb.artist);
-                          if ((e.target as HTMLImageElement).src !== fb) {
-                            (e.target as HTMLImageElement).src = fb;
-                          }
+                      <TrackArtworkImage
+                        track={{
+                          id: alb.id,
+                          title: alb.title,
+                          artist: alb.artist,
+                          artworkUrl: alb.artworkUrl,
+                          highResArtworkUrl: alb.highResArtworkUrl,
                         }}
+                        alt={alb.title}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        iconClassName="w-8 h-8 text-white/30"
                       />
                     </div>
                     <h3 className="font-semibold text-xs text-white truncate">{alb.title}</h3>

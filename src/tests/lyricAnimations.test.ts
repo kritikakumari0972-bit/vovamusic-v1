@@ -93,6 +93,17 @@ describe('Lyric animations registry & settings-only guarantee', () => {
     expect(settingsView).toMatch(/import\s+.*LyricAnimationPicker/);
     expect(settingsView).toContain('<LyricAnimationPicker');
   });
+
+  it('invokes all React hooks unconditionally before any early return null in LyricsModal', () => {
+    const lyricsModal = fs.readFileSync(
+      path.join(ROOT, 'src/components/player/LyricsModal.tsx'),
+      'utf8'
+    );
+    const earlyReturnIdx = lyricsModal.indexOf('if ((!showLyricsModal && !isClosing) || !currentTrack) return null;');
+    expect(earlyReturnIdx).toBeGreaterThan(-1);
+    const afterEarlyReturn = lyricsModal.slice(earlyReturnIdx);
+    expect(afterEarlyReturn).not.toMatch(/\buse(?:State|Effect|LayoutEffect|Memo|Callback|Ref|Context)\s*\(/);
+  });
 });
 
 describe('Song banner consistency & compilation guards', () => {

@@ -5,12 +5,12 @@ import { SearchEngine } from '../../services/api/searchEngine';
 import { usePlayer } from '../../services/player/playerContext';
 import { TrackRow } from '../track/TrackRow';
 import {
-  generateDistinctiveArtworkUrl,
   getArtistAvatarUrl,
   normalizeArtworkUrl,
   isPlaylistOrCompilationAlbum,
   isCompilationArtworkUrl,
 } from '../../utils/artworkHelper';
+import { TrackArtworkImage } from '../common/TrackArtworkImage';
 import { SonicFetchingAnimation } from '../common/SonicFetchingAnimation';
 
 interface ArtistDetailViewProps {
@@ -205,18 +205,17 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
                 className="group w-full text-left p-2.5 rounded-2xl bg-white/[0.025] hover:bg-white/[0.07] border border-transparent hover:border-white/10 transition cursor-pointer flex flex-col"
               >
                 <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-neutral-900 mb-2.5 shadow-md">
-                  <img
-                    key={`art-alb-${alb.id}-${alb.highResArtworkUrl || alb.artworkUrl || alb.title}`}
-                    src={normalizeArtworkUrl(alb.highResArtworkUrl || alb.artworkUrl) || generateDistinctiveArtworkUrl(alb.title, alb.artist)}
-                    alt={alb.title}
-                    referrerPolicy="no-referrer"
-                    onError={(e) => {
-                      const fb = generateDistinctiveArtworkUrl(alb.title, alb.artist);
-                      if ((e.target as HTMLImageElement).src !== fb) {
-                        (e.target as HTMLImageElement).src = fb;
-                      }
+                  <TrackArtworkImage
+                    track={{
+                      id: alb.id,
+                      title: alb.title,
+                      artist: alb.artist,
+                      artworkUrl: alb.artworkUrl,
+                      highResArtworkUrl: alb.highResArtworkUrl,
                     }}
+                    alt={alb.title}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    iconClassName="w-8 h-8 text-white/30"
                   />
                 </div>
                 <h3 className="font-semibold text-xs text-white truncate">{alb.title}</h3>

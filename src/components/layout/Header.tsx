@@ -7,6 +7,7 @@ import {
   Mic,
   MicOff,
   Clock,
+  Music,
 } from 'lucide-react';
 import { ActiveNavTab } from './Sidebar';
 import { SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
@@ -16,7 +17,6 @@ import {
   normalizeArtworkUrl,
   isCompilationArtworkUrl,
   getArtistAvatarUrl,
-  generateDistinctiveArtworkUrl,
 } from '../../utils/artworkHelper';
 import {
   loadRecentSearches,
@@ -102,6 +102,7 @@ export const Header: React.FC<HeaderProps> = ({
   const [voiceState, setVoiceState] = useState<VoiceState>('idle');
   const [liveSpeechPreview, setLiveSpeechPreview] = useState('');
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
+  const [failedQuickPickKeys, setFailedQuickPickKeys] = useState<Set<string>>(() => new Set());
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -878,11 +879,13 @@ export const Header: React.FC<HeaderProps> = ({
                   Quick Picks
                 </div>
                 {quickPicks.map((pick, idx) => {
+                  const songArt = pick.type === 'artist' ? '' : normalizeArtworkUrl(pick.artworkUrl);
+                  const qpKey = `${pick.id}::${songArt}`;
                   const imgSrc =
-                    normalizeArtworkUrl(pick.artworkUrl) ||
-                    (pick.type === 'artist'
-                      ? getArtistAvatarUrl(pick.title)
-                      : generateDistinctiveArtworkUrl(pick.title, pick.subtitle));
+                    pick.type === 'artist'
+                      ? getArtistAvatarUrl(pick.title, pick.artworkUrl)
+                      : songArt;
+                  const showBrokenFallback = pick.type !== 'artist' && (!imgSrc || failedQuickPickKeys.has(qpKey));
                   return (
                     <button
                       key={`${pick.id}-${idx}`}
@@ -895,24 +898,31 @@ export const Header: React.FC<HeaderProps> = ({
                           : 'text-neutral-200 hover:text-white hover:bg-white/[0.06]'
                       }`}
                     >
-                      <img
-                        key={`qp-${pick.id}-${idx}-${imgSrc}`}
-                        src={imgSrc}
-                        alt={pick.title}
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          const fb =
-                            pick.type === 'artist'
-                              ? getArtistAvatarUrl(pick.title)
-                              : generateDistinctiveArtworkUrl(pick.title, pick.subtitle);
-                          if ((e.target as HTMLImageElement).src !== fb) {
-                            (e.target as HTMLImageElement).src = fb;
-                          }
-                        }}
-                        className={`w-9 h-9 object-cover bg-neutral-800 shrink-0 ${
-                          pick.type === 'artist' ? 'rounded-full' : 'rounded-lg'
-                        }`}
-                      />
+                      {showBrokenFallback ? (
+                        <div className="w-9 h-9 rounded-lg bg-neutral-800 border border-white/10 flex items-center justify-center shrink-0">
+                          <Music className="w-4 h-4 text-neutral-400" />
+                        </div>
+                      ) : (
+                        <img
+                          key={`qp-${pick.id}-${idx}-${imgSrc}`}
+                          src={imgSrc}
+                          alt={pick.title}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            if (pick.type === 'artist') {
+                              const fb = getArtistAvatarUrl(pick.title);
+                              if ((e.target as HTMLImageElement).src !== fb) {
+                                (e.target as HTMLImageElement).src = fb;
+                              }
+                            } else {
+                              setFailedQuickPickKeys((prev) => new Set(prev).add(qpKey));
+                            }
+                          }}
+                          className={`w-9 h-9 object-cover bg-neutral-800 shrink-0 ${
+                            pick.type === 'artist' ? 'rounded-full' : 'rounded-lg'
+                          }`}
+                        />
+                      )}
                       <div className="min-w-0 flex-1">
                         <div className="text-xs sm:text-sm font-semibold text-white truncate">
                           {pick.title}

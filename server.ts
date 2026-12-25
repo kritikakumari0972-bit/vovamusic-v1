@@ -1255,8 +1255,14 @@ function applyCrossTrackArtworkCollisionGuard(tracks: any[], query = ''): void {
       const sameArtist = tracksShareDistinctiveArtist(tr.artist || '', owner.artist || '');
       const albumsDiffer = Boolean(albNorm && owner.albumNorm && !sameAlbum);
       if (albumsDiffer || (!sameAlbum && !sameTitle && !sameArtist)) {
-        tr.artworkUrl = '';
-        tr.highResArtworkUrl = '';
+        if (tr.youtubeVideoId && isValidYouTubeVideoId(tr.youtubeVideoId)) {
+          const ytThumb = `https://i.ytimg.com/vi/${tr.youtubeVideoId}/hqdefault.jpg`;
+          tr.artworkUrl = ytThumb;
+          tr.highResArtworkUrl = ytThumb;
+        } else {
+          tr.artworkUrl = '';
+          tr.highResArtworkUrl = '';
+        }
         continue;
       }
     } else {
@@ -1526,25 +1532,53 @@ async function resolveAuthenticArtworkForTracks(tracks: any[], maxLookups = 24, 
       );
     }
 
+    let resolvedWinner = false;
     if (candidates.length > 0) {
       candidates.sort((a, b) => b.score - a.score);
       const winner = candidates[0];
       if (winner && winner.score >= 280) {
-      authenticArtworkCache.set(cacheKey, {
-        album: winner.album,
-        artwork: winner.artwork,
-        ts: Date.now(),
-      });
-      for (const t of group) {
-        t.album = winner.album;
-        t.artworkUrl = winner.artwork;
-        t.highResArtworkUrl = winner.artwork;
-        t.title = decodeHtmlEntities(String(t.title || ''))
-          .replace(/[\(\[]\s*from\s+["'‘“]+[^"'\”\)\]]*(?:acoustics|unwind|covers|melodies\s+of|moments\s+with|valentine)[^"'\”\)\]]*["'’”]*\s*[\)\]]/gi, '')
-          .replace(/\s+/g, ' ')
-          .trim();
+        resolvedWinner = true;
+        authenticArtworkCache.set(cacheKey, {
+          album: winner.album,
+          artwork: winner.artwork,
+          ts: Date.now(),
+        });
+        for (const t of group) {
+          t.album = winner.album;
+          t.artworkUrl = winner.artwork;
+          t.highResArtworkUrl = winner.artwork;
+          t.title = decodeHtmlEntities(String(t.title || ''))
+            .replace(/[\(\[]\s*from\s+["'‘“]+[^"'\”\)\]]*(?:acoustics|unwind|covers|melodies\s+of|moments\s+with|valentine)[^"'\”\)\]]*["'’”]*\s*[\)\]]/gi, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+        }
       }
-      }
+    }
+
+    if (!resolvedWinner && !rep.youtubeVideoId) {
+      try {
+        const lookupArtist = primaryArtist !== 'Unknown Artist' ? primaryArtist : rep.artist || '';
+        const ytVid = await Promise.race([
+          resolveYouTubeVideoId(strippedTitleForLookup || rawTitle, lookupArtist, {
+            durationSeconds: rep.durationSeconds,
+          }),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 1400)),
+        ]);
+        if (ytVid && isValidYouTubeVideoId(ytVid)) {
+          const cleanYtThumb = `https://i.ytimg.com/vi/${ytVid}/hqdefault.jpg`;
+          authenticArtworkCache.set(cacheKey, {
+            album: '',
+            artwork: cleanYtThumb,
+            ts: Date.now(),
+          });
+          for (const t of group) {
+            t.youtubeVideoId = ytVid;
+            t.hasOfficialVideo = true;
+            if (!t.artworkUrl) t.artworkUrl = cleanYtThumb;
+            if (!t.highResArtworkUrl) t.highResArtworkUrl = cleanYtThumb;
+          }
+        }
+      } catch {}
     }
   });
 
@@ -2213,10 +2247,10 @@ function areSameSongRecording(trackA: any, trackB: any): boolean {
   const sameMasterDuration = durA > 0 && durB > 0 && Math.abs(durA - durB) <= 5;
   const closeMasterDuration = durA > 0 && durB > 0 && Math.abs(durA - durB) <= 12;
 
-  // Shared real artist token (never count generic stop words or high-frequency surnames)
+  // Shared real artist tokens (used below for subset/split checks); verified person matching enforces strict boundary guards
   const realATokens = aTokens.filter((tok: string) => !COMMON_NON_DISTINCTIVE_ARTIST_TOKENS.has(tok));
   const realBTokens = bTokens.filter((tok: string) => !COMMON_NON_DISTINCTIVE_ARTIST_TOKENS.has(tok));
-  const hasSharedArtist = personCheck.matched || realATokens.some((tok: string) => realBTokens.includes(tok));
+  const hasSharedArtist = personCheck.matched;
   if (hasSharedArtist) {
     const yrA = parseInt(String(trackA.releaseDate || '').slice(0, 4), 10) || 0;
     const yrB = parseInt(String(trackB.releaseDate || '').slice(0, 4), 10) || 0;
@@ -6934,8 +6968,8 @@ async function verifyAndRankDetectedTracks(aiDetection: AiDetectedMusic, rawQuer
     .slice(0, 9);
 
   await Promise.race([
-    resolveAuthenticArtworkForTracks([verifiedTrack, ...cleanRelatedTracks], 4, targetPhrase),
-    new Promise<void>((resolve) => setTimeout(resolve, 900)),
+    resolveAuthenticArtworkForTracks([verifiedTrack, ...cleanRelatedTracks], 8, targetPhrase),
+    new Promise<void>((resolve) => setTimeout(resolve, 1500)),
   ]);
   stripRemainingCompilationBanners([verifiedTrack, ...cleanRelatedTracks], targetPhrase);
   applyCrossTrackArtworkCollisionGuard([verifiedTrack, ...cleanRelatedTracks], targetPhrase);
@@ -8935,7 +8969,8 @@ app.get('/api/search/comprehensive', async (req: Request, res: Response) => {
               .map((p: string) => cleanTitleForLookup(p))
               .some((part: string) => part && !canonicalListForTitle.some((c) => part.includes(c)) && !normalizeForComparison(activeQuery).includes(part));
           const incomingDominatesPlays =
-            (newTrack.playCount || 0) >= 500_000 && (newTrack.playCount || 0) >= Math.max(1, prevPlays) * 10;
+            ((newTrack.playCount || 0) >= 500_000 && (newTrack.playCount || 0) >= Math.max(1, prevPlays) * 10) ||
+            (effNewRank >= 250_000 && prevPlays < 10_000 && effExRank < 50_000 && !existingIsCanon);
           const incomingCleanerCanonArtist =
             existingIsCanon &&
             incomingIsCanon &&
@@ -10049,8 +10084,8 @@ app.get('/api/search/comprehensive', async (req: Request, res: Response) => {
     }
 
     await Promise.race([
-      resolveAuthenticArtworkForTracks(sortedTracks.slice(0, 12), 6, filterQuery),
-      new Promise<void>((resolve) => setTimeout(resolve, 680)),
+      resolveAuthenticArtworkForTracks(sortedTracks.slice(0, 30), 18, filterQuery),
+      new Promise<void>((resolve) => setTimeout(resolve, 2200)),
     ]);
     stripRemainingCompilationBanners(sortedTracks, filterQuery);
 
@@ -15399,27 +15434,32 @@ async function findBestSaavnMasterUrl(
   if (cleanA) querySet.add(`${cleanT} ${cleanA}`);
   querySet.add(cleanT);
 
-  const queries = Array.from(querySet);
-  for (const q of queries) {
-    const results = await fetchSaavnResults(q, 15, 4500);
-    if (!results.length) continue;
+  const queries = Array.from(querySet).slice(0, 4);
+  const resultBatches = await Promise.all(
+    queries.map((q) => fetchSaavnResults(q, 15, 2600).catch(() => []))
+  );
 
-    let bestItem: any = null;
-    let bestScore = -1;
-    for (const item of results) {
+  let bestItem: any = null;
+  let bestScore = -1;
+  const seenIds = new Set<string>();
+  for (const batch of resultBatches) {
+    for (const item of batch) {
+      const id = String(item?.id || '');
+      if (id && seenIds.has(id)) continue;
+      if (id) seenIds.add(id);
       const sc = scoreSaavnCandidate(item, rawTitle, rawArtist, expectedDurationSec);
       if (sc > bestScore) {
         bestScore = sc;
         bestItem = item;
       }
     }
+  }
 
-    const minScore = cleanA ? 230 : 150;
-    if (bestItem && bestScore >= minScore) {
-      const dec = await resolveWorkingSaavnUrl(bestItem.more_info.encrypted_media_url);
-      if (dec && dec.startsWith('http')) {
-        return dec;
-      }
+  const minScore = cleanA ? 230 : 150;
+  if (bestItem && bestScore >= minScore) {
+    const dec = await resolveWorkingSaavnUrl(bestItem.more_info.encrypted_media_url);
+    if (dec && dec.startsWith('http')) {
+      return dec;
     }
   }
   return null;
@@ -16112,14 +16152,97 @@ async function proxyProgressiveAudio(
   }
 }
 
-// Transcode HLS / non-MP3-progressive streams safely: wait for first audio bytes BEFORE committing HTTP 200
-function transcodeAndStream(sourceUrl: string, cacheFile: string, req: Request, res: Response): Promise<boolean> {
-  if (fs.existsSync(cacheFile) && fs.statSync(cacheFile).size > 900000) {
+const audioMaterializeInFlight = new Map<string, Promise<boolean>>();
+
+// Transcode HLS / non-MP3-progressive streams safely: single-flight HTTP 206 materialization for seekable finite duration
+async function transcodeAndStream(
+  sourceUrl: string,
+  cacheFile: string,
+  req: Request,
+  res: Response,
+  expectedDurationSec = 0
+): Promise<boolean> {
+  if (fs.existsSync(cacheFile) && fs.statSync(cacheFile).size > 600000) {
     streamMediaFile(cacheFile, req, res, 'audio/mpeg');
-    return Promise.resolve(true);
+    return true;
   }
   if (!HAS_FFMPEG) {
-    return Promise.resolve(false);
+    return false;
+  }
+
+  const isHls = sourceUrl.includes('.m3u8') || sourceUrl.includes('/playlist');
+  const shouldMaterializeSeekable =
+    !isVercelRuntime &&
+    req.query.pipe !== '1' &&
+    (expectedDurationSec === 0 || expectedDurationSec <= 480);
+
+  if (shouldMaterializeSeekable) {
+    let job = audioMaterializeInFlight.get(cacheFile);
+    if (!job) {
+      job = new Promise<boolean>((resolve) => {
+        const dir = path.dirname(cacheFile);
+        if (!fs.existsSync(dir)) {
+          try { fs.mkdirSync(dir, { recursive: true }); } catch {}
+        }
+        const tempCache = `${cacheFile}.tmp_${Date.now()}.mp3`;
+        const ffmpegArgs = [
+          '-y',
+          '-thread_queue_size', '1024',
+          '-fflags', '+discardcorrupt+genpts',
+          ...(isHls ? [] : ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '2']),
+          '-i', sourceUrl,
+          '-vn',
+          '-c:a', 'libmp3lame',
+          '-b:a', '256k',
+          '-ar', '44100',
+          '-id3v2_version', '3',
+          tempCache,
+        ];
+        const ff = spawn(FFMPEG_PATH, ffmpegArgs, { stdio: ['ignore', 'ignore', 'ignore'] });
+        let settled = false;
+        const finish = (ok: boolean) => {
+          if (!settled) {
+            settled = true;
+            resolve(ok);
+          }
+        };
+        const timer = setTimeout(() => {
+          try { ff.kill(); } catch {}
+          try { if (fs.existsSync(tempCache)) fs.unlinkSync(tempCache); } catch {}
+          finish(false);
+        }, 26000);
+
+        ff.on('close', (code) => {
+          clearTimeout(timer);
+          if (code === 0 && fs.existsSync(tempCache) && fs.statSync(tempCache).size > 600000) {
+            try {
+              fs.renameSync(tempCache, cacheFile);
+              finish(true);
+              return;
+            } catch {}
+          }
+          try { if (fs.existsSync(tempCache)) fs.unlinkSync(tempCache); } catch {}
+          finish(false);
+        });
+        ff.on('error', () => {
+          clearTimeout(timer);
+          try { if (fs.existsSync(tempCache)) fs.unlinkSync(tempCache); } catch {}
+          finish(false);
+        });
+      }).finally(() => {
+        audioMaterializeInFlight.delete(cacheFile);
+      });
+      audioMaterializeInFlight.set(cacheFile, job);
+    }
+
+    const materialized = await job;
+    if (res.destroyed || res.writableEnded) {
+      return materialized;
+    }
+    if (materialized && fs.existsSync(cacheFile) && fs.statSync(cacheFile).size > 600000) {
+      streamMediaFile(cacheFile, req, res, 'audio/mpeg');
+      return true;
+    }
   }
 
   return new Promise<boolean>((resolve) => {
@@ -16329,7 +16452,13 @@ async function canDirectRedirectAudio(sourceUrl: string, req: Request): Promise<
   }
 }
 
-async function deliverAudioStream(sourceUrl: string, cacheFile: string, req: Request, res: Response): Promise<boolean> {
+async function deliverAudioStream(
+  sourceUrl: string,
+  cacheFile: string,
+  req: Request,
+  res: Response,
+  expectedDurationSec = 0
+): Promise<boolean> {
   if (!sourceUrl || !sourceUrl.startsWith('http')) return false;
   const isHls = sourceUrl.includes('.m3u8') || sourceUrl.includes('/playlist');
   if (!isHls) {
@@ -16347,7 +16476,7 @@ async function deliverAudioStream(sourceUrl: string, cacheFile: string, req: Req
     const proxied = await proxyProgressiveAudio(sourceUrl, req, res);
     if (proxied) return true;
   }
-  return transcodeAndStream(sourceUrl, cacheFile, req, res);
+  return transcodeAndStream(sourceUrl, cacheFile, req, res, expectedDurationSec);
 }
 
 // Native media stream for audio (Full length, complete songs - NO 30s LIMIT! Instant Progressive Stream)
@@ -16371,10 +16500,10 @@ app.get('/api/stream/audio', async (req: Request, res: Response) => {
     const cacheFile = `/tmp/audio_cache/v12_${cleanKey}.mp3`;
     const explicitStreamUrl = (req.query.streamUrl as string || '').trim();
 
-    // 1. Serve immediately from v12 hash-isolated cache ONLY if > 900KB (full-length track)
+    // 1. Serve immediately from v12 hash-isolated cache ONLY if > 600KB (full-length track)
     if (fs.existsSync(cacheFile)) {
       const sz = fs.statSync(cacheFile).size;
-      if (sz > 900000) {
+      if (sz > 600000) {
         return streamMediaFile(cacheFile, req, res, 'audio/mpeg');
       } else {
         try { fs.unlinkSync(cacheFile); } catch {}
@@ -16383,7 +16512,7 @@ app.get('/api/stream/audio', async (req: Request, res: Response) => {
 
     const resolvedCacheEntry = resolvedAudioUrlCache.get(cleanKey);
     if (resolvedCacheEntry && Date.now() - resolvedCacheEntry.ts < 900000) {
-      if (await deliverAudioStream(resolvedCacheEntry.url, cacheFile, req, res)) return;
+      if (await deliverAudioStream(resolvedCacheEntry.url, cacheFile, req, res, expectedDurationSec)) return;
       resolvedAudioUrlCache.delete(cleanKey);
     }
 
@@ -16392,7 +16521,7 @@ app.get('/api/stream/audio', async (req: Request, res: Response) => {
 
     // 2. Fast-path explicit verified full-length CDN URL if already attached (e.g. direct decrypted Saavn master)
     if (explicitStreamUrl && explicitStreamUrl.startsWith('http') && !isPreviewStreamUrl(explicitStreamUrl)) {
-      if (await deliverAudioStream(explicitStreamUrl, cacheFile, req, res)) {
+      if (await deliverAudioStream(explicitStreamUrl, cacheFile, req, res, expectedDurationSec)) {
         resolvedAudioUrlCache.set(cleanKey, { url: explicitStreamUrl, ts: Date.now() });
         return;
       }
@@ -16411,7 +16540,7 @@ app.get('/api/stream/audio', async (req: Request, res: Response) => {
     if (saavnId || (cleanT && !skipSaavnForCrossoverOrEdit)) {
       try {
         const saavnMaster = await findBestSaavnMasterUrl(title, artist, saavnId, expectedDurationSec);
-        if (saavnMaster && (await deliverAudioStream(saavnMaster, cacheFile, req, res))) {
+        if (saavnMaster && (await deliverAudioStream(saavnMaster, cacheFile, req, res, expectedDurationSec))) {
           resolvedAudioUrlCache.set(cleanKey, { url: saavnMaster, ts: Date.now() });
           return;
         }
@@ -16424,7 +16553,7 @@ app.get('/api/stream/audio', async (req: Request, res: Response) => {
     if (cleanT) {
       try {
         const fullLengthStreamUrl = await findAccurateAudioStreamUrl(title, artist, expectedDurationSec);
-        if (fullLengthStreamUrl && (await deliverAudioStream(fullLengthStreamUrl, cacheFile, req, res))) {
+        if (fullLengthStreamUrl && (await deliverAudioStream(fullLengthStreamUrl, cacheFile, req, res, expectedDurationSec))) {
           resolvedAudioUrlCache.set(cleanKey, { url: fullLengthStreamUrl, ts: Date.now() });
           return;
         }
@@ -16437,7 +16566,7 @@ app.get('/api/stream/audio', async (req: Request, res: Response) => {
     if (cleanT) {
       try {
         const audiusStream = await fetchAudiusStreamUrl(title, artist, expectedDurationSec);
-        if (audiusStream && (await deliverAudioStream(audiusStream, cacheFile, req, res))) {
+        if (audiusStream && (await deliverAudioStream(audiusStream, cacheFile, req, res, expectedDurationSec))) {
           resolvedAudioUrlCache.set(cleanKey, { url: audiusStream, ts: Date.now() });
           return;
         }
@@ -16448,7 +16577,7 @@ app.get('/api/stream/audio', async (req: Request, res: Response) => {
     if (cleanT) {
       try {
         const mirrorStream = await findFullLengthMirrorAudioUrl(title, artist, expectedDurationSec);
-        if (mirrorStream && (await deliverAudioStream(mirrorStream, cacheFile, req, res))) {
+        if (mirrorStream && (await deliverAudioStream(mirrorStream, cacheFile, req, res, expectedDurationSec))) {
           resolvedAudioUrlCache.set(cleanKey, { url: mirrorStream, ts: Date.now() });
           return;
         }
@@ -16481,7 +16610,7 @@ app.get('/api/stream/audio', async (req: Request, res: Response) => {
           });
           proc.on('error', () => { clearTimeout(timer); resolve(''); });
         });
-        if (ytAudioUrl && (await deliverAudioStream(ytAudioUrl, cacheFile, req, res))) {
+        if (ytAudioUrl && (await deliverAudioStream(ytAudioUrl, cacheFile, req, res, expectedDurationSec))) {
           resolvedAudioUrlCache.set(cleanKey, { url: ytAudioUrl, ts: Date.now() });
           return;
         }
@@ -16556,7 +16685,7 @@ app.get('/api/stream/audio', async (req: Request, res: Response) => {
               });
               proc.on('error', () => { clearTimeout(timer); resolve(''); });
             });
-            if (ytAudioUrl && (await deliverAudioStream(ytAudioUrl, cacheFile, req, res))) {
+            if (ytAudioUrl && (await deliverAudioStream(ytAudioUrl, cacheFile, req, res, expectedDurationSec))) {
               resolvedAudioUrlCache.set(cleanKey, { url: ytAudioUrl, ts: Date.now() });
               return;
             }
@@ -17777,6 +17906,53 @@ app.get('/api/artwork/proxy', async (req: Request, res: Response) => {
     return res.send(buf);
   } catch {
     return res.status(502).json({ error: 'Failed to proxy artwork' });
+  }
+});
+
+const artworkResolveEndpointCache = new BoundedTtlCache<string, { artworkUrl: string; youtubeVideoId?: string }>(400, 3600_000);
+
+// On-demand authentic artwork resolver (returns real album cover or YouTube thumbnail URL, never SVG)
+app.get('/api/artwork/resolve', async (req: Request, res: Response) => {
+  const title = decodeHtmlEntities(String(req.query.title || '')).trim();
+  const artist = decodeHtmlEntities(String(req.query.artist || '')).trim();
+  const youtubeId = String(req.query.youtubeId || '').trim();
+  if (!title) {
+    return res.status(400).json({ artworkUrl: '' });
+  }
+
+  const cacheKey = `${normalizeForComparison(title)}:::${normalizeForComparison(cleanArtistForMatch(artist))}`;
+  const cached = artworkResolveEndpointCache.get(cacheKey);
+  if (cached) {
+    return res.json(cached);
+  }
+
+  try {
+    const tempTrack: any = {
+      title,
+      artist: artist || 'Unknown Artist',
+      artworkUrl: '',
+      highResArtworkUrl: '',
+      youtubeVideoId: isValidYouTubeVideoId(youtubeId) ? youtubeId : undefined,
+    };
+    await Promise.race([
+      resolveAuthenticArtworkForTracks([tempTrack], 1, title),
+      new Promise<void>((resolve) => setTimeout(resolve, 2600)),
+    ]);
+    const finalUrl = normalizeServerArtworkUrl(tempTrack.highResArtworkUrl || tempTrack.artworkUrl || '');
+    const payload = {
+      artworkUrl:
+        finalUrl ||
+        (tempTrack.youtubeVideoId && isValidYouTubeVideoId(tempTrack.youtubeVideoId)
+          ? `https://i.ytimg.com/vi/${tempTrack.youtubeVideoId}/hqdefault.jpg`
+          : ''),
+      youtubeVideoId: tempTrack.youtubeVideoId,
+    };
+    if (payload.artworkUrl) {
+      artworkResolveEndpointCache.set(cacheKey, payload);
+    }
+    return res.json(payload);
+  } catch {
+    return res.json({ artworkUrl: '' });
   }
 });
 

@@ -4,11 +4,11 @@ import { Album, Track } from '../../types/music';
 import { usePlayer } from '../../services/player/playerContext';
 import { TrackRow } from '../track/TrackRow';
 import {
-  generateDistinctiveArtworkUrl,
   normalizeArtworkUrl,
   isPlaylistOrCompilationAlbum,
   isCompilationArtworkUrl,
 } from '../../utils/artworkHelper';
+import { TrackArtworkImage } from '../common/TrackArtworkImage';
 import { SonicFetchingAnimation } from '../common/SonicFetchingAnimation';
 
 interface AlbumDetailViewProps {
@@ -124,9 +124,13 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({ album, onBack,
     }
   };
 
-  const coverUrl =
-    normalizeArtworkUrl(album.highResArtworkUrl || album.artworkUrl) ||
-    generateDistinctiveArtworkUrl(album.title, album.artist);
+  const albumArtTrack = {
+    id: album.id,
+    title: album.title,
+    artist: album.artist,
+    artworkUrl: album.artworkUrl,
+    highResArtworkUrl: album.highResArtworkUrl,
+  };
   const totalSeconds = tracks.reduce((sum, t) => sum + (t.durationSeconds || 0), 0);
   const totalMins = Math.floor(totalSeconds / 60);
   const songCount = tracks.length > 0 ? tracks.length : album.totalTracks;
@@ -144,12 +148,10 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({ album, onBack,
 
       {/* Ambient Blurred Album Hero */}
       <section className="nm-keep-dark relative isolate overflow-hidden rounded-3xl bg-[#10111b] border border-white/10 p-6 sm:p-8 flex flex-col sm:flex-row items-center sm:items-end gap-6">
-        <img
-          key={`alb-bg-${album.id}-${coverUrl}`}
-          src={coverUrl}
-          alt=""
-          aria-hidden="true"
-          referrerPolicy="no-referrer"
+        <TrackArtworkImage
+          track={albumArtTrack}
+          ariaHidden
+          hidePlaceholder
           className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-105 opacity-18 [transform:translateZ(0)]"
         />
         <div
@@ -158,18 +160,11 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({ album, onBack,
         />
 
         <div className="relative z-10 w-44 h-44 sm:w-52 sm:h-52 rounded-2xl overflow-hidden bg-neutral-900 border border-white/15 shadow-2xl shrink-0">
-          <img
-            key={`alb-cov-${album.id}-${coverUrl}`}
-            src={coverUrl}
+          <TrackArtworkImage
+            track={albumArtTrack}
             alt={album.title}
-            referrerPolicy="no-referrer"
-            onError={(e) => {
-              const fb = generateDistinctiveArtworkUrl(album.title, album.artist);
-              if ((e.target as HTMLImageElement).src !== fb) {
-                (e.target as HTMLImageElement).src = fb;
-              }
-            }}
             className="w-full h-full object-cover"
+            iconClassName="w-14 h-14 text-white/30"
           />
         </div>
 

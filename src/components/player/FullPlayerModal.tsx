@@ -34,11 +34,13 @@ import {
   Disc3,
   Sun,
   SlidersHorizontal,
+  Music,
 } from 'lucide-react';
 import { usePlayer, usePlayerTime } from '../../services/player/playerContext';
 import { audioEqualizerEngine } from '../../services/player/audioEqualizerEngine';
 import { dbService } from '../../services/storage/indexedDbService';
-import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../../utils/artworkHelper';
+import { normalizeArtworkUrl } from '../../utils/artworkHelper';
+import { TrackArtworkImage } from '../common/TrackArtworkImage';
 import { AddToPlaylistModal } from '../track/AddToPlaylistModal';
 import { SleepTimerModal } from './SleepTimerModal';
 import { WavyProgressBar } from './WavyProgressBar';
@@ -231,7 +233,13 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean }> = ({
     }
     const nextSnapshot = {
       id: currentTrack.id,
-      artwork: getTrackArtwork(currentTrack),
+      artwork:
+        normalizeArtworkUrl(currentTrack.customArtworkUrl) ||
+        normalizeArtworkUrl(currentTrack.highResArtworkUrl) ||
+        normalizeArtworkUrl(currentTrack.artworkUrl) ||
+        (currentTrack.youtubeVideoId && /^[a-zA-Z0-9_-]{8,16}$/.test(currentTrack.youtubeVideoId)
+          ? `https://i.ytimg.com/vi/${currentTrack.youtubeVideoId}/hqdefault.jpg`
+          : ''),
       title: currentTrack.title,
       primary: bannerPalette.primary,
       secondary: bannerPalette.secondary,
@@ -853,14 +861,20 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean }> = ({
             <div className="w-full max-w-2xl space-y-3">
               <div className="flex items-center justify-between gap-2 px-1">
                 <div className="flex items-center gap-2 min-w-0">
-                  <img
-                    key={`fp-vis-${currentTrack.id}-${activeArtwork}`}
-                    src={activeArtwork}
-                    alt={currentTrack.title}
-                    referrerPolicy="no-referrer"
-                    onError={handleArtworkError}
-                    className="w-10 h-10 rounded-xl object-cover border border-white/15 shrink-0"
-                  />
+                  {activeArtwork ? (
+                    <img
+                      key={`fp-vis-${currentTrack.id}-${activeArtwork}`}
+                      src={activeArtwork}
+                      alt={currentTrack.title}
+                      referrerPolicy="no-referrer"
+                      onError={handleArtworkError}
+                      className="w-10 h-10 rounded-xl object-cover border border-white/15 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-xl bg-neutral-900 border border-white/15 shrink-0 flex items-center justify-center">
+                      <Music className="w-4 h-4 text-white/35" />
+                    </div>
+                  )}
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-white truncate">{currentTrack.title}</div>
                     <div className="text-[11px] text-slate-400 truncate">{currentTrack.artist}</div>
@@ -941,7 +955,7 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean }> = ({
                   }}
                 />
               )}
-              {outgoingTrackVisual && (
+              {outgoingTrackVisual && outgoingTrackVisual.artwork && (
                 <div
                   key={outgoingTrackVisual.key}
                   aria-hidden="true"
@@ -1000,16 +1014,22 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean }> = ({
                   trackTransitionPhase === 'starting' ? 'nm-song-enter-art' : ''
                 } overflow-hidden bg-neutral-900 transition-[box-shadow,transform] duration-300`}
               >
-                <img
-                  key={`fp-main-${currentTrack.id}-${activeArtwork}`}
-                  src={activeArtwork}
-                  alt={currentTrack.title}
-                  referrerPolicy="no-referrer"
-                  onError={handleArtworkError}
-                  className={`w-full h-full object-cover ${
-                    effectiveArtworkStyle === 'vinyl' && isPlaying ? 'animate-[spin_14s_linear_infinite]' : ''
-                  }`}
-                />
+                {activeArtwork ? (
+                  <img
+                    key={`fp-main-${currentTrack.id}-${activeArtwork}`}
+                    src={activeArtwork}
+                    alt={currentTrack.title}
+                    referrerPolicy="no-referrer"
+                    onError={handleArtworkError}
+                    className={`w-full h-full object-cover ${
+                      effectiveArtworkStyle === 'vinyl' && isPlaying ? 'animate-[spin_14s_linear_infinite]' : ''
+                    }`}
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-neutral-800 via-neutral-900 to-black">
+                    <Music className="w-16 h-16 text-white/25" />
+                  </div>
+                )}
                 {effectiveArtworkStyle === 'vinyl' && (
                   <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
                     <div className="w-12 h-12 rounded-full bg-black/80 border-2 border-white/30 flex items-center justify-center">
@@ -1622,19 +1642,14 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean }> = ({
                     className="group flex items-center justify-between gap-2 p-2 rounded-xl hover:bg-white/5 cursor-pointer transition"
                   >
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                      <img
-                        key={`fp-q-${t.id}-${getTrackArtwork(t)}`}
-                        src={getTrackArtwork(t)}
-                        alt={t.title}
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          const fb = generateDistinctiveArtworkUrl(t.title, t.artist);
-                          if ((e.target as HTMLImageElement).src !== fb) {
-                            (e.target as HTMLImageElement).src = fb;
-                          }
-                        }}
-                        className="w-9 h-9 rounded-lg object-cover shrink-0 bg-neutral-900"
-                      />
+                      <div className="w-9 h-9 rounded-lg overflow-hidden shrink-0 bg-neutral-900">
+                        <TrackArtworkImage
+                          track={t}
+                          alt={t.title}
+                          className="w-full h-full object-cover"
+                          iconClassName="w-4 h-4 text-white/35"
+                        />
+                      </div>
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-white truncate">{t.title}</p>
                         <p className="text-[11px] text-neutral-400 truncate">{t.artist}</p>
@@ -1708,19 +1723,14 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean }> = ({
                       className="group flex items-center justify-between gap-2 p-2 rounded-xl hover:bg-white/5 cursor-pointer transition"
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                        <img
-                          key={`fp-auto-${t.id}-${getTrackArtwork(t)}`}
-                          src={getTrackArtwork(t)}
-                          alt={t.title}
-                          referrerPolicy="no-referrer"
-                          onError={(e) => {
-                            const fb = generateDistinctiveArtworkUrl(t.title, t.artist);
-                            if ((e.target as HTMLImageElement).src !== fb) {
-                              (e.target as HTMLImageElement).src = fb;
-                            }
-                          }}
-                          className="w-9 h-9 rounded-lg object-cover shrink-0 bg-neutral-900"
-                        />
+                        <div className="w-9 h-9 rounded-lg overflow-hidden shrink-0 bg-neutral-900">
+                          <TrackArtworkImage
+                            track={t}
+                            alt={t.title}
+                            className="w-full h-full object-cover"
+                            iconClassName="w-4 h-4 text-white/35"
+                          />
+                        </div>
                         <div className="min-w-0">
                           <p className="text-xs font-semibold text-white truncate">{t.title}</p>
                           <p className="text-[11px] text-neutral-400 truncate">{t.artist}</p>
