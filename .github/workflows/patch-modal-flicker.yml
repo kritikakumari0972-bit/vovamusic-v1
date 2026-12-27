@@ -1,0 +1,121 @@
+name: Patch modal flicker
+
+on:
+  workflow_dispatch:
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Stabilize lyrics + modal compositor CSS
+        run: |
+          python3 << 'PY'
+          from pathlib import Path
+          import re
+          p = Path('src/index.css')
+          c = p.read_text()
+
+          # 1) lyrics-line-row: drop permanent will-change (forces continuous layer churn)
+          old = """.lyrics-line-row {
+  transition:
+    transform 0.32s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 0.2s ease;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+}"""
+          new = """.lyrics-line-row {
+  transition:
+    transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 0.18s ease;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: translateZ(0);
+  /* will-change only while actively animating — permanent will-change causes desktop blink */
+}"""
+          if old in c:
+              c = c.replace(old, new, 1)
+              print('lyrics-line-row patched')
+          else:
+              print('lyrics-line-row block not exact match; trying soft replace')
+              c2 = re.sub(
+                  r'\.lyrics-line-row \{[^}]*will-change:\s*transform,\s*opacity;[^}]*\}',
+                  new,
+                  c,
+                  count=1,
+                  flags=re.S,
+              )
+              if c2 != c:
+                  c = c2
+                  print('lyrics-line-row soft patched')
+              else:
+                  print('lyrics-line-row SKIPPED')
+
+          # 2) lyrics-word-sweep: drop permanent will-change
+          c = c.replace(
+              '.lyrics-word-sweep {\n  display: inline-block;\n  padding-block: 0.14em;\n  margin-block: -0.14em;\n  padding-inline: 0.05em;\n  margin-inline: -0.025em;\n  background-image: linear-gradient(\n    90deg,\n    #ffffff 0%,\n    #ffffff var(--ly-p, -20%),\n    color-mix(in srgb, #ffffff 52%, var(--nm-ly-tint, #ffffff) 48%) calc(var(--ly-p, -20%) + 7%),\n    rgba(255, 255, 255, 0.36) calc(var(--ly-p, -20%) + 16%),\n    rgba(255, 255, 255, 0.36) 100%\n  );\n  -webkit-background-clip: text;\n  background-clip: text;\n  color: transparent;\n  -webkit-text-fill-color: transparent;\n  will-change: transform;\n}',
+              '.lyrics-word-sweep {\n  display: inline-block;\n  padding-block: 0.14em;\n  margin-block: -0.14em;\n  padding-inline: 0.05em;\n  margin-inline: -0.025em;\n  background-image: linear-gradient(\n    90deg,\n    #ffffff 0%,\n    #ffffff var(--ly-p, -20%),\n    color-mix(in srgb, #ffffff 52%, var(--nm-ly-tint, #ffffff) 48%) calc(var(--ly-p, -20%) + 7%),\n    rgba(255, 255, 255, 0.36) calc(var(--ly-p, -20%) + 16%),\n    rgba(255, 255, 255, 0.36) 100%\n  );\n  -webkit-background-clip: text;\n  background-clip: text;\n  color: transparent;\n  -webkit-text-fill-color: transparent;\n}',
+          )
+
+          # 3) Append strong desktop modal/lyrics anti-flicker if missing
+          marker = '/* MODAL_LYRICS_DESKTOP_ANTIFLICKER */'
+          if marker not in c:
+              extra = '''
+/* MODAL_LYRICS_DESKTOP_ANTIFLICKER */
+@media (hover: hover) and (pointer: fine) {
+  .nm-lyrics-enter,
+  .nm-lyrics-exit,
+  .nm-player-enter,
+  .nm-player-exit,
+  .nm-modal-enter,
+  .nm-modal-exit,
+  .nm-drawer-enter,
+  .nm-drawer-exit {
+    -webkit-font-smoothing: antialiased;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+  }
+
+  /* Active lyric filter animations re-rasterize glyphs every frame on desktop */
+  .lyric-anim-base,
+  .lyric-anim-spotlight-bloom,
+  .lyric-anim-halo-pulse,
+  [class*="lyric-anim-"] {
+    filter: none !important;
+  }
+
+  .lyrics-line-row {
+    will-change: auto;
+  }
+
+  .lyrics-line-row.drop-shadow-\\[0_2px_18px_rgba\\(0\\,0\\,0\\,0\\.45\\)\\],
+  .lyrics-line-row[class*="drop-shadow"] {
+    filter: none;
+  }
+}
+'''
+              c = c + extra
+              print('appended modal antiflicker')
+          else:
+              print('modal antiflicker already present')
+
+          p.write_text(c)
+          print('done lines', c.count(chr(10))+1)
+          PY
+
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add src/index.css
+          if git diff --staged --quiet; then
+            echo No changes
+          else
+            git commit -m "fix: reduce lyrics/modal desktop blink (drop permanent will-change, kill filter anims on fine pointer)"
+            git push
+          fi
