@@ -1,0 +1,62 @@
+name: Restore index.css
+
+on:
+  workflow_dispatch:
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Restore CSS from last good commit
+        run: |
+          set -euo pipefail
+          git show 8b9b9a4979bf04ec59759a4fbc8a012a2b3353a5:src/index.css > /tmp/index.css.good
+          wc -l /tmp/index.css.good
+          cp /tmp/index.css.good src/index.css
+
+      - name: Apply desktop anti-flicker patches
+        run: |
+          python3 << 'PY'
+          from pathlib import Path
+          import re
+          p = Path("src/index.css")
+          content = p.read_text()
+          old = """  button,\n  [role=\"button\"],\n  a,\n  input[type=\"range\"],\n  select {\n    touch-action: manipulation;\n  }"""
+          new = """  button,\n  [role=\"button\"],\n  a,\n  input[type=\"range\"],\n  select {\n    touch-action: manipulation;\n  }\n\n  button,\n  [role=\"button\"],\n  a {\n    -webkit-font-smoothing: antialiased;\n    -moz-osx-font-smoothing: grayscale;\n    backface-visibility: hidden;\n    -webkit-backface-visibility: hidden;\n  }\n\n  button,\n  [role=\"button\"] {\n    transform: translateZ(0);\n  }"""
+          if old in content:
+              content = content.replace(old, new, 1)
+              print("base patch applied")
+          else:
+              print("base patch skipped")
+          content = re.sub(r"(\.nm-btn-cta:hover:not\\(:disabled\\)\\s*\\{[^}]*)filter:\\s*brightness\\([^)]+\\);\\s*", r"\\1", content)
+          content = re.sub(r"(\.nm-btn-cta:active:not\\(:disabled\\)\\s*\\{[^}]*)filter:\\s*brightness\\([^)]+\\);\\s*", r"\\1", content)
+          content = re.sub(r"(\.nm-btn-accent:hover:not\\(:disabled\\)\\s*\\{[^}]*)filter:\\s*brightness\\([^)]+\\);\\s*", r"\\1", content)
+          content = re.sub(r"(\.nm-btn-accent:active:not\\(:disabled\\)\\s*\\{[^}]*)filter:\\s*brightness\\([^)]+\\);\\s*", r"\\1", content)
+          content = re.sub(r"(\.nm-btn-danger:hover:not\\(:disabled\\)\\s*\\{[^}]*)filter:\\s*brightness\\([^)]+\\);\\s*", r"\\1", content)
+          content = re.sub(r",\\s*\\n\\s*filter 0\\.18s ease", "", content)
+          content = re.sub(r"filter 0\\.18s ease,\\s*\\n", "", content)
+          anti = """\n/* Desktop anti-flicker */\n@media (hover: hover) and (pointer: fine) {\n  .nm-btn-cta, .nm-btn-glass, .nm-btn-transport, .nm-btn-ghost, .nm-btn-accent, .nm-btn-danger {\n    -webkit-font-smoothing: antialiased;\n    backface-visibility: hidden;\n    transform: translateZ(0);\n    filter: none;\n  }\n  [data-nm-modal], .nm-modal-shell, .full-player-reveal {\n    transform: translateZ(0);\n    backface-visibility: hidden;\n  }\n}\n"""
+          marker = "/* Battery Saver / Reduced FX Override */"
+          if marker in content and "Desktop anti-flicker" not in content:
+              content = content.replace(marker, anti + marker, 1)
+          p.write_text(content)
+          print("final lines", content.count(chr(10))+1)
+          PY
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add src/index.css
+          if git diff --staged --quiet; then
+            echo "No changes"
+          else
+            git commit -m "fix: restore src/index.css and stop desktop button/text blinking"
+            git push
+          fi
