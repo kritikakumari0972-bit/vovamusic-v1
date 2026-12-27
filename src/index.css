@@ -645,18 +645,14 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  -webkit-text-fill-color: transparent;
-  will-change: transform;
-}
+  -webkit-text-fill-color: transparent;}
 
 .lyrics-line-row {
   transition:
     transform 0.32s cubic-bezier(0.16, 1, 0.3, 1),
     opacity 0.28s cubic-bezier(0.16, 1, 0.3, 1),
     background-color 0.2s ease;
-  backface-visibility: hidden;
-  will-change: transform, opacity;
-}
+  backface-visibility: hidden;}
 
 .lyrics-line-row:hover,
 .lyrics-line-row:focus-visible {
@@ -2485,3 +2481,28 @@ html[data-theme-mode="light"] .nm-keep-dark {
   }
 }
 
+
+/* MODAL_LYRICS_DESKTOP_ANTIFLICKER */
+@media (hover: hover) and (pointer: fine) {
+  .nm-lyrics-enter,
+  .nm-lyrics-exit,
+  .nm-player-enter,
+  .nm-player-exit,
+  .nm-modal-enter,
+  .nm-modal-exit,
+  .nm-drawer-enter,
+  .nm-drawer-exit {
+    -webkit-font-smoothing: antialiased;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+  }
+
+  /* filter-based lyric entrance anims re-rasterize text every frame on desktop */
+  [class*="lyric-anim-"] {
+    filter: none !important;
+  }
+
+  .lyrics-line-row {
+    will-change: auto;
+  }
+}
