@@ -11,32 +11,89 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Strip filter brightness from nm-btn rules
+      - name: Patch CSS anti-flicker
         run: |
-          set -euo pipefail
           python3 << 'PY'
           from pathlib import Path
           import re
           p = Path('src/index.css')
           c = p.read_text()
-          before = c.count('filter: brightness')
-          # Remove filter:brightness lines only inside nm-btn hover/active blocks
-          # Safer: remove any line that is only whitespace + filter: brightness(...);
-          # but only between the tactile button section and the light-mode overrides
+          changed = False
+
+          # Button filter:brightness strip
           start = c.find('/* Tactile Studio Hardware')
           end = c.find('html[data-theme-mode="light"] .nm-card-tactile')
-          if start < 0 or end < 0:
-              raise SystemExit(f'markers not found start={start} end={end}')
-          head, mid, tail = c[:start], c[start:end], c[end:]
-          mid2 = re.sub(r'^\s*filter:\s*brightness\([^)]+\);\s*\n', '', mid, flags=re.M)
-          # Remove filter from transition lists in this section
-          mid2 = re.sub(r',\s*\n\s*filter 0\.18s ease', '', mid2)
-          mid2 = re.sub(r'filter 0\.18s ease,\s*\n', '', mid2)
-          c2 = head + mid2 + tail
-          after = c2.count('filter: brightness')
-          p.write_text(c2)
-          print(f'filter:brightness count {before} -> {after}')
-          print('btn section still has brightness', 'filter: brightness' in mid2)
+          if start >= 0 and end > start:
+              head, mid, tail = c[:start], c[start:end], c[end:]
+              mid2 = re.sub(r'^\s*filter:\s*brightness\([^)]+\);\s*\n', '', mid, flags=re.M)
+              mid2 = re.sub(r',\s*\n\s*filter 0\.18s ease', '', mid2)
+              mid2 = re.sub(r'filter 0\.18s ease,\s*\n', '', mid2)
+              if mid2 != mid:
+                  c = head + mid2 + tail
+                  changed = True
+                  print('btn filters stripped')
+
+          # lyrics-line-row: remove permanent will-change
+          c2, n = re.subn(
+              r'(\.lyrics-line-row \{[^}]*?)\s*will-change:\s*transform,\s*opacity;\s*',
+              r'\1',
+              c,
+              count=1,
+              flags=re.S,
+          )
+          if n:
+              c = c2
+              changed = True
+              print('removed lyrics-line-row will-change')
+
+          # lyrics-word-sweep: remove permanent will-change
+          c2, n = re.subn(
+              r'(\.lyrics-word-sweep \{[^}]*?)\s*will-change:\s*transform;\s*',
+              r'\1',
+              c,
+              count=1,
+              flags=re.S,
+          )
+          if n:
+              c = c2
+              changed = True
+              print('removed lyrics-word-sweep will-change')
+
+          marker = '/* MODAL_LYRICS_DESKTOP_ANTIFLICKER */'
+          if marker not in c:
+              c += '''
+/* MODAL_LYRICS_DESKTOP_ANTIFLICKER */
+@media (hover: hover) and (pointer: fine) {
+  .nm-lyrics-enter,
+  .nm-lyrics-exit,
+  .nm-player-enter,
+  .nm-player-exit,
+  .nm-modal-enter,
+  .nm-modal-exit,
+  .nm-drawer-enter,
+  .nm-drawer-exit {
+    -webkit-font-smoothing: antialiased;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+  }
+
+  /* filter-based lyric entrance anims re-rasterize text every frame on desktop */
+  [class*="lyric-anim-"] {
+    filter: none !important;
+  }
+
+  .lyrics-line-row {
+    will-change: auto;
+  }
+}
+'''
+              changed = True
+              print('appended modal antiflicker block')
+
+          if not changed:
+              print('no changes needed')
+          p.write_text(c)
+          print('lines', c.count(chr(10)) + 1)
           PY
 
       - name: Commit
@@ -47,6 +104,6 @@ jobs:
           if git diff --staged --quiet; then
             echo No changes
           else
-            git commit -m "fix: remove filter:brightness from button hover (desktop text blink)"
+            git commit -m "fix: stabilize lyrics/modal desktop flicker (will-change + filter)"
             git push
           fi
