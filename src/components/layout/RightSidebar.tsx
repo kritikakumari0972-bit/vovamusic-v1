@@ -506,7 +506,7 @@ export const RightSidebar: React.FC = () => {
               return (
                 <div
                   key={`${activeTab}-${track.id}-${idx}`}
-                  onClick={() => playTrack(track, topChartsTracks)}
+                  onClick={() => playTrack(track, [track])}
                   className={`flex items-center justify-between p-2 rounded-xl transition cursor-pointer group ${
                     isCurrent
                       ? 'bg-violet-600/20 border border-violet-500/35 text-white'
@@ -581,7 +581,7 @@ export const RightSidebar: React.FC = () => {
                     if (isCurrent && isPlaying) {
                       togglePlayPause();
                     } else {
-                      playTrack(track, topChartsTracks);
+                      playTrack(track, [track]);
                     }
                   }}
                   className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${

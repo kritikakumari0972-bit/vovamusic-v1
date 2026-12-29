@@ -206,70 +206,70 @@ export function classifyTrackVibe(track?: Track | null): TrackVibeCategory | nul
     return '90s Bollywood';
   }
 
-  if (/party|dance|club/i.test(genreLower)) return 'Party';
-  if (/punjabi/i.test(genreLower)) return 'Punjabi';
-  if (/romantic/i.test(genreLower)) return 'Romantic';
-  if (/sad|heartbreak|melancholy/i.test(genreLower)) return 'Sad';
-  if (/motivational|gym|workout/i.test(genreLower)) return 'Motivational';
-  if (/hip-?hop|rap/i.test(genreLower)) return 'Hip-Hop';
-  if (/electronic|edm/i.test(genreLower)) return 'Electronic';
-  if (/rock/i.test(genreLower)) return 'Rock';
-  if (/chill|lo-?fi|relax/i.test(genreLower)) return 'Chill';
-  if (/pop/i.test(genreLower)) return 'Pop';
-  if (/bollywood/i.test(genreLower)) return 'Bollywood';
+  if (/\bparty\b|\bdance\b|\bclub\b/i.test(genreLower)) return 'Party';
+  if (/\bpunjabi\b/i.test(genreLower)) return 'Punjabi';
+  if (/\bromantic\b/i.test(genreLower)) return 'Romantic';
+  if (/\b(sad|heartbreak|melancholy)\b/i.test(genreLower)) return 'Sad';
+  if (/\b(motivational|gym|workout)\b/i.test(genreLower)) return 'Motivational';
+  if (/\b(hip-?hop|rap)\b/i.test(genreLower)) return 'Hip-Hop';
+  if (/\b(electronic|edm)\b/i.test(genreLower)) return 'Electronic';
+  if (/\brock\b/i.test(genreLower)) return 'Rock';
+  if (/\b(chill|lo-?fi|relax)\b/i.test(genreLower)) return 'Chill';
+  if (/\bpop\b/i.test(genreLower)) return 'Pop';
+  if (/\bbollywood\b/i.test(genreLower)) return 'Bollywood';
 
-  // 5. Infer from title + artist markers
-  if (/phonk|drift|kordhell|dvrst|hensonn|interworld|sxmpra|moondeity|playaphonk|ghostface playa|pharmacist/i.test(full)) {
+  // 5. Infer from title + artist markers (strict word boundaries prevent false substring hits)
+  if (/\b(phonk|drift|kordhell|dvrst|hensonn|interworld|sxmpra|moondeity|playaphonk|ghostface\s+playa|pharmacist)\b/i.test(full)) {
     return 'Phonk';
   }
-  if (/haryanvi|ragni|sumit goswami|gulzaar|masoom sharma|renuka panwar|dhanda nyoliwala|khasa aala chahar|raj mawar|sapna choudhary|raju punjabi/i.test(full)) {
+  if (/\b(haryanvi|ragni|sumit\s+goswami|gulzaar|masoom\s+sharma|renuka\s+panwar|dhanda\s+nyoliwala|khasa\s+aala\s+chahar|raj\s+mawar|sapna\s+choudhary|raju\s+punjabi)\b/i.test(full)) {
     return 'Haryanvi';
   }
-  if (/anime|naruto|demon slayer|suzume|radwimps|yoasobi|kenshi yonezu|one piece|attack on titan|jujutsu|ghibli/i.test(full)) {
+  if (/\b(anime|naruto|demon\s+slayer|suzume|radwimps|yoasobi|lisa\s+(?:gurenge|homura|crossing\s+field|unlasting|adamas|oath\s+sign)|kenshi\s+yonezu|one\s+piece|attack\s+on\s+titan|jujutsu|ghibli)\b/i.test(full)) {
     return 'Anime';
   }
-  if (/\bbts\b|blackpink|stray kids|newjeans|twice\b|jungkook|jimin|seventeen|aespa|le sserafim|enhypen|k-?pop/i.test(full)) {
+  if (/\b(bts|blackpink|stray\s+kids|newjeans|twice|jungkook|jimin|seventeen|aespa|le\s+sserafim|enhypen|k-?pop)\b/i.test(full)) {
     return 'K-Pop';
   }
-  if (/anirudh|sid sriram|ar rahman|a\.?r\.?\s*rahman|yuvan|thaman|devi sri|tollywood|kollywood|tamil|telugu/i.test(full)) {
+  if (/\b(anirudh|sid\s+sriram|ar\s+rahman|a\.?r\.?\s*rahman|yuvan|thaman|devi\s+sri|dsp|tollywood|kollywood|tamil|telugu)\b/i.test(full)) {
     return 'South Indian';
   }
-  if (/imran khan|bilal saeed|prophec|jass manak|garry sandhu|mankirt aulakh|babbu maan|diljit|karan aujla|ap dhillon|shubh|sidhu moose|guru randhawa|ammy virk|harrdy sandhu|parmish verma|talwiinder|punjabi/i.test(full)) {
+  if (/\b(imran\s+khan|bilal\s+saeed|prophec|jass\s+manak|garry\s+sandhu|mankirt\s+aulakh|babbu\s+maan|diljit|karan\s+aujla|ap\s+dhillon|shubh|sidhu\s+moose|guru\s+randhawa|ammy\s+virk|harrdy\s+sandhu|parmish\s+verma|talwiinder|punjabi)\b/i.test(full)) {
     return 'Punjabi';
   }
   if (
     (!releaseYear || releaseYear <= 2006) &&
-    /kishore|lata mangeshkar|\brafi\b|asha bhosle|kumar sanu|udit narayan|alka yagnik|abhijeet|kavita krishnamurthy|sadhana sargam|anuradha paudwal|nadeem-shravan|jatin-lalit|anu malik|viju shah|lucky ali|bappi lahiri|s\.?\s*p\.?\s*balasubrahmanyam|retro|90s/i.test(
+    /\b(kishore|lata\s+mangeshkar|rafi|asha\s+bhosle|kumar\s+sanu|udit\s+narayan|alka\s+yagnik|abhijeet|kavita\s+krishnamurthy|sadhana\s+sargam|anuradha\s+paudwal|nadeem-shravan|jatin-lalit|anu\s+malik|viju\s+shah|lucky\s+ali|bappi\s+lahiri|s\.?\s*p\.?\s*balasubrahmanyam|retro|90s)\b/i.test(
       full
     )
   ) {
     return '90s Bollywood';
   }
-  if (/kala chashma|kar gayi chull|badtameez dil|abhi toh party|saturday saturday|london thumakda|ghungroo|nashe si chadh|dj waley babu|bom diggy|aankh marey|morni banke|saki saki|garmi|bijlee bijlee|lamberghini|gallan goodiyaan|tamma tamma|badshah|honey singh|yo yo|mika singh|neha kakkar|tony kakkar/i.test(full)) {
+  if (/\b(kala\s+chashma|kar\s+gayi\s+chull|badtameez\s+dil|abhi\s+toh\s+party|saturday\s+saturday|london\s+thumakda|ghungroo|nashe\s+si\s+chadh|dj\s+waley\s+babu|bom\s+diggy|aankh\s+marey|morni\s+banke|saki\s+saki|garmi|bijlee\s+bijlee|lamberghini|gallan\s+goodiyaan|tamma\s+tamma|badshah|honey\s+singh|yo\s+yo|mika\s+singh|neha\s+kakkar|tony\s+kakkar)\b/i.test(full)) {
     return 'Party';
   }
-  if (/channa mereya|agar tum saath ho|bekhayali|phir bhi tumko|hamari adhuri|tujhe kitna chahne|ae dil hai mushkil|kaun tujhe|mann bharya|qismat|filhall|thukra ke mera pyaar|b praak|jaani\b|lewis capaldi|someone you loved|someone like you|dean lewis|james arthur|sam smith|stay with me|lord huron|the night we met/i.test(full)) {
+  if (/\b(channa\s+mereya|agar\s+tum\s+saath\s+ho|bekhayali|phir\s+bhi\s+tumko|hamari\s+adhuri|tujhe\s+kitna\s+chahne|ae\s+dil\s+hai\s+mushkil|kaun\s+tujhe|mann\s+bharya|qismat|filhall|thukra\s+ke\s+mera\s+pyaar|b\s+praak|jaani|lewis\s+capaldi|someone\s+you\s+loved|someone\s+like\s+you|dean\s+lewis|james\s+arthur|sam\s+smith|stay\s+with\s+me|lord\s+huron|the\s+night\s+we\s+met)\b/i.test(full)) {
     return 'Sad';
   }
-  if (/tum hi ho|kesariya|raataan lambiyan|apna bana le|shayad\b|agar tum mil jao|tere hawale|ve maahi|pehli nazar|tera hone laga hoon|khuda jaane|main agar kahoon|zaalima|mast magan|subhanallah|tu jaane na|until i found you|stephen sanchez|die with a smile|john legend|all of me|a thousand years|christina perri|thinking out loud|perfect\b/i.test(full)) {
+  if (/\b(tum\s+hi\s+ho|kesariya|raataan\s+lambiyan|apna\s+bana\s+le|shayad|agar\s+tum\s+mil\s+jao|tere\s+hawale|ve\s+maahi|pehli\s+nazar|tera\s+hone\s+laga\s+hoon|khuda\s+jaane|main\s+agar\s+kahoon|zaalima|mast\s+magan|subhanallah|tu\s+jaane\s+na|until\s+i\s+found\s+you|stephen\s+sanchez|die\s+with\s+a\s+smile|john\s+legend|all\s+of\s+me|a\s+thousand\s+years|christina\s+perri|thinking\s+out\s+loud|perfect)\b/i.test(full)) {
     return 'Romantic';
   }
-  if (/arijit|atif aslam|jubin|shreya|darshan raval|pritam|vishal mishra|vishal[\s-]+shekhar|shankar[\s-]+ehsaan|sachet[\s-]+parampara|sachin-jigar|arman malik|armaan malik|sonu nigam|\bkk\b|mohit chauhan|shaan\b|sunidhi chauhan|mithoon|papon|javed ali|asees kaur|tulsi kumar|stebin ben|palak muchhal|rochak kohli|amaal mallik|neeti mohan|shilpa rao|himesh reshammiya|ajay[\s-]+atul|amit trivedi|bollywood/i.test(full)) {
+  if (/\b(arijit|atif\s+aslam|jubin|shreya|darshan\s+raval|pritam|vishal\s+mishra|vishal[\s-]+shekhar|shankar[\s-]+ehsaan|sachet[\s-]+parampara|sachin-jigar|arman\s+malik|armaan\s+malik|sonu\s+nigam|kk|mohit\s+chauhan|shaan|sunidhi\s+chauhan|mithoon|papon|javed\s+ali|asees\s+kaur|tulsi\s+kumar|stebin\s+ben|palak\s+muchhal|rochak\s+kohli|amaal\s+mallik|neeti\s+mohan|shilpa\s+rao|himesh\s+reshammiya|ajay[\s-]+atul|amit\s+trivedi|bollywood)\b/i.test(full)) {
     return 'Bollywood';
   }
-  if (/divine\b|kr\$na|krsna|raftaar|seedhe maut|mc stan|emiway|eminem|drake|kendrick|travis scott|kanye|21 savage|metro boomin|future\b|lil baby|j\.?\s*cole|hip.?hop/i.test(full)) {
+  if (/\b(divine|kr\$na|krsna|raftaar|seedhe\s+maut|mc\s+stan|emiway|eminem|drake|kendrick|travis\s+scott|kanye|21\s+savage|metro\s+boomin|future|lil\s+baby|j\.?\s*cole|hip.?hop)\b/i.test(full)) {
     return 'Hip-Hop';
   }
-  if (/alan walker|marshmello|martin garrix|calvin harris|david guetta|chainsmokers|kygo|avicii|skrillex|tiesto|illenium|zedd\b|alesso|dj snake|major lazer|clean bandit|lost frequencies|galantis|kshmr|\bedm\b/i.test(full)) {
+  if (/\b(alan\s+walker|marshmello|martin\s+garrix|calvin\s+harris|david\s+guetta|chainsmokers|kygo|avicii|skrillex|tiesto|illenium|zedd|alesso|dj\s+snake|major\s+lazer|clean\s+bandit|lost\s+frequencies|galantis|kshmr|edm)\b/i.test(full)) {
     return 'Electronic';
   }
-  if (/the weeknd|dua lipa|bruno mars|ed sheeran|taylor swift|billie eilish|ariana grande|justin bieber|post malone|shawn mendes|harry styles|charlie puth|olivia rodrigo|\bsza\b|sabrina carpenter|adele\b|maroon 5|tate mcrae|benson boone|teddy swims|katy perry|lady gaga|rihanna|selena gomez|camila cabello|miley cyrus|doja cat|the kid laroi|lauv\b|sia\b|halsey|khalid|ellie goulding|zayn|stephen sanchez|jvke|ruth b\b|conan gray|lana del rey|hozier|alec benjamin|passenger\b|chappell roan|gracie abrams/i.test(full)) {
+  if (/\b(the\s+weeknd|dua\s+lipa|bruno\s+mars|ed\s+sheeran|taylor\s+swift|billie\s+eilish|ariana\s+grande|justin\s+bieber|post\s+malone|shawn\s+mendes|harry\s+styles|charlie\s+puth|olivia\s+rodrigo|sza|sabrina\s+carpenter|adele|maroon\s+5|tate\s+mcrae|benson\s+boone|teddy\s+swims|katy\s+perry|lady\s+gaga|rihanna|selena\s+gomez|camila\s+cabello|miley\s+cyrus|doja\s+cat|the\s+kid\s+laroi|lauv|sia|halsey|khalid|ellie\s+goulding|zayn|stephen\s+sanchez|jvke|ruth\s+b|conan\s+gray|lana\s+del\s+rey|hozier|alec\s+benjamin|passenger|chappell\s+roan|gracie\s+abrams)\b/i.test(full)) {
     return 'Pop';
   }
-  if (/imagine dragons|onerepublic|coldplay|linkin park|arctic monkeys|tame impala|queen\b|twenty one pilots|fall out boy|the neighbourhood|glass animals|green day|foo fighters|radiohead|the killers|vance joy|keane\b/i.test(full)) {
+  if (/\b(alice\s+merton|imagine\s+dragons|onerepublic|coldplay|linkin\s+park|arctic\s+monkeys|tame\s+impala|queen|twenty\s+one\s+pilots|fall\s+out\s+boy|the\s+neighbourhood|glass\s+animals|green\s+day|foo\s+fighters|radiohead|the\s+killers|vance\s+joy|keane)\b/i.test(full)) {
     return 'Rock';
   }
-  if (/lofi|lo-fi|prateek kuhad|anuv jain|cigarettes after sex|joji|kasoor|baarishein|husn\b/i.test(full)) {
+  if (/\b(lofi|lo-fi|prateek\s+kuhad|anuv\s+jain|cigarettes\s+after\s+sex|joji|kasoor|baarishein|husn)\b/i.test(full)) {
     return 'Chill';
   }
 

@@ -63,7 +63,7 @@ describe('autoNextResolver & song-end continuity', () => {
     });
   });
 
-  it('never drops to an empty autoplay list when strict vibe filtering eliminates all returned tracks', () => {
+  it('never leaks mismatched off-vibe tracks for strict seeds when vibe filtering eliminates all returned tracks', () => {
     const seed = makeTrack('seed', 'Hanuman Chalisa', 'Gulshan Kumar', { genre: 'Devotional' });
     const candA = makeTrack('a', 'Kesariya', 'Arijit Singh', { genre: 'Bollywood' });
     const candB = makeTrack('b', 'Chaleya', 'Arijit Singh', { genre: 'Bollywood' });
@@ -75,7 +75,7 @@ describe('autoNextResolver & song-end continuity', () => {
       filterUnplayedFresh: (tracks) => tracks,
     });
 
-    expect(recovered.map((t) => t.id)).toEqual(['a', 'b']);
+    expect(recovered).toEqual([]);
   });
 
   it('reuses non-seed candidates if every returned track is in recentPlayedKeys', () => {
@@ -105,7 +105,7 @@ describe('autoNextResolver & song-end continuity', () => {
     };
 
     const result = buildEmergencyFeedFallbackCandidates(feedData, seed, new Set(['hin-seen']));
-    expect(result.map((t) => t.id)).toEqual(['hin-fresh', 'eng-1', 'hin-seen']);
+    expect(result.map((t) => t.id)).toEqual(['hin-fresh', 'hin-seen', 'eng-1']);
   });
 
   it('detects near-end progress stall only when playback is active near EOF and stalled beyond threshold', () => {

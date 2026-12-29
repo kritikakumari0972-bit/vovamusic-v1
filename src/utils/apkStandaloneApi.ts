@@ -883,19 +883,38 @@ async function buildStandaloneHomeFeed(params?: URLSearchParams): Promise<any> {
     .split(',')
     .map((s) => s.trim())
     .filter((s) => s.length >= 2)
-    .slice(0, 3);
+    .slice(0, 5);
   const userGenres = (params?.get('genres') || '')
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
+  const userLanguages = (params?.get('languages') || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
   const userVibe = (params?.get('vibe') || '').trim().toLowerCase();
+  const excludeTitleKeys = new Set(
+    (params?.get('exclude') || '')
+      .split(',')
+      .map((s) => extractCoreTitleStrict(cleanTitleForLookupStrict(s)))
+      .filter(Boolean)
+  );
+  const avoidArtistKeys = new Set(
+    (params?.get('avoidArtists') || '')
+      .split(',')
+      .map((s) => getStandalonePrimaryArtistKey(s))
+      .filter((k) => k.length >= 2)
+  );
 
-  if (userArtists.length === 0 && userGenres.length === 0 && !userVibe) {
+  if (userArtists.length === 0 && userGenres.length === 0 && userLanguages.length === 0 && !userVibe) {
     return { ...basePayload, personalized: false, tasteLabel: 'Picked For You' };
   }
 
   const artistResults = await Promise.allSettled(
-    userArtists.map((a) => querySaavnSongs(a, 6, 1))
+    userArtists
+      .filter((a) => !avoidArtistKeys.has(getStandalonePrimaryArtistKey(a)))
+      .slice(0, 3)
+      .map((a) => querySaavnSongs(a, 7, 1))
   );
   const customTracks: Track[] = [];
   for (const r of artistResults) {
@@ -925,16 +944,52 @@ async function buildStandaloneHomeFeed(params?: URLSearchParams): Promise<any> {
   for (const g of [...userGenres, userVibe].filter(Boolean)) {
     for (const [k, list] of Object.entries(genrePools)) {
       if (g.includes(k) || k.includes(g)) {
-        matchedGenreTracks.push(...list.slice(0, 8));
+        matchedGenreTracks.push(...list.slice(0, 10));
       }
     }
   }
 
-  const personalizedRec = MatchingEngine.deduplicateAndMerge([
+  const wantsDevotional = userVibe.includes('devotional') || userGenres.some((g) => g.includes('devotional'));
+  const wantsEnglishOnly =
+    userLanguages.length > 0 &&
+    userLanguages.every((l) => l === 'english') &&
+    !userGenres.some((g) => /bollywood|hindi|punjabi|haryanvi|sufi|devotional/.test(g));
+  const wantsHindiOnly =
+    userLanguages.length > 0 &&
+    userLanguages.every((l) => l === 'hindi' || l === 'punjabi') &&
+    !userGenres.some((g) => /english|k-?pop|anime|phonk/.test(g));
+
+  const isCompatiblePersonalTrack = (t: Track): boolean => {
+    if (!t || !t.title || !t.artist) return false;
+    const tk = extractCoreTitleStrict(cleanTitleForLookupStrict(t.title));
+    if (tk && excludeTitleKeys.has(tk)) return false;
+    const ak = getStandalonePrimaryArtistKey(t.artist);
+    if (ak && avoidArtistKeys.has(ak)) return false;
+
+    const dev = isDevotionalTrack(t.title, t.artist, t.album || '', t.genre || '');
+    if (wantsDevotional && !dev) return false;
+    if (!wantsDevotional && dev) return false;
+
+    const tLang = inferTrackLanguage(t) || String(t.language || '').toLowerCase();
+    if (wantsEnglishOnly && (tLang === 'hindi' || tLang === 'punjabi')) return false;
+    if (wantsHindiOnly && tLang === 'english') return false;
+    return true;
+  };
+
+  const compatiblePersonal = MatchingEngine.deduplicateAndMerge([
     ...customTracks,
     ...matchedGenreTracks,
-    ...(basePayload.recommended || []),
-  ]).slice(0, 16);
+  ]).filter(isCompatiblePersonalTrack);
+
+  const personalWithBackfill =
+    compatiblePersonal.length >= 10
+      ? compatiblePersonal
+      : MatchingEngine.deduplicateAndMerge([
+          ...compatiblePersonal,
+          ...(basePayload.recommended || []).filter(isCompatiblePersonalTrack),
+        ]);
+
+  const personalizedRec = interleaveByPrimaryArtist(personalWithBackfill).slice(0, 16);
 
   const tasteLabel = userArtists[0]
     ? `Picked For You · ${userArtists[0]}`
@@ -1485,7 +1540,22 @@ async function handleRecommendations(params: URLSearchParams): Promise<any> {
   const deezerQueries: string[] = [];
   const itunesQueries: string[] = [];
 
-  if (seedVibe === '90s Bollywood') {
+  const isDesiUrbanSeed =
+    /\b(?:imran khan|bilal saeed|zack knight|arjun\s+(?:coomaraswamy|kanungo)|prophec|the prophec|raghav|mickey singh|jay sean|bewafa|amplifier|satisfya|aja we mahiya|pata chalgea|12 saal|kuwari)\b/i.test(
+      `${trackTitle} ${artist}`
+    );
+
+  if (isDesiUrbanSeed && seedVibe !== 'Devotional') {
+    if (primarySeedArtist) saavnQueries.push(`${primarySeedArtist} hit songs`);
+    const desiUrbanPools = [
+      'Imran Khan Bilal Saeed Punjabi urban hits',
+      'Zack Knight PropheC Mickey Singh hits',
+      'Guru Randhawa Sukhe Badshah Punjabi pop',
+      'Arjun RDB Honey Singh classic Punjabi urban',
+    ];
+    saavnQueries.push(desiUrbanPools[seedHash % desiUrbanPools.length]);
+    saavnQueries.push(desiUrbanPools[(seedHash + 1) % desiUrbanPools.length]);
+  } else if (seedVibe === '90s Bollywood') {
     if (primarySeedArtist) saavnQueries.push(`${primarySeedArtist} 90s classic hits`);
     const classicPools = [
       'Kumar Sanu Alka Yagnik 90s hits',
@@ -1836,7 +1906,7 @@ async function handleRecommendations(params: URLSearchParams): Promise<any> {
 
   const compatible = merged.filter((t) => areTracksTasteCompatible(syntheticSeed, t));
   const pool =
-    compatible.length >= 6
+    compatible.length >= 4
       ? compatible
       : merged.filter((t) => {
           const tv = classifyTrackVibe(t);
@@ -1844,7 +1914,7 @@ async function handleRecommendations(params: URLSearchParams): Promise<any> {
           if (!areTracksTasteCompatible(syntheticSeed, t)) return false;
           return !tv || !STRICT_ISOLATED_VIBES.has(tv);
         });
-  const usable = pool.length > 0 ? pool : compatible.length > 0 ? compatible : merged;
+  const usable = pool.length > 0 ? pool : compatible;
 
   const scored = [...usable].sort((a, b) => {
     const score = (t: Track) => {

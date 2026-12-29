@@ -25,6 +25,7 @@ import {
   loadInterestProfile,
   buildTasteSummary,
   decayScore,
+  getAvoidArtistKeysSet,
 } from '../../services/player/userInterestEngine';
 
 type HomeFilterTab = 'all' | 'india' | 'global' | 'moods';
@@ -222,7 +223,7 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
 
   const handlePrimaryPlay = () => {
     if (isCurrent) togglePlayPause();
-    else playTrack(activeTrack, safeTracks);
+    else playTrack(activeTrack, [activeTrack]);
   };
 
   return (
@@ -601,14 +602,14 @@ const ShelfCard: React.FC<ShelfCardProps> = React.memo(
           ease: EASE_OUT_EXPO,
         }}
         whileHover={{ y: -5 }}
-        onClick={() => (isCurrent ? togglePlayPause() : playTrack(track, queue))}
+        onClick={() => (isCurrent ? togglePlayPause() : playTrack(track, [track]))}
         role="button"
         tabIndex={0}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             if (isCurrent) togglePlayPause();
-            else playTrack(track, queue);
+            else playTrack(track, [track]);
           }
         }}
         className={`group flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nm-accent-primary)] rounded-xl ${className}`}
@@ -666,7 +667,7 @@ const ShelfCard: React.FC<ShelfCardProps> = React.memo(
             onClick={(e) => {
               e.stopPropagation();
               if (isCurrent) togglePlayPause();
-              else playTrack(track, queue);
+              else playTrack(track, [track]);
             }}
             aria-label={
               isThisBuffering
@@ -780,14 +781,14 @@ const ChartRow: React.FC<ChartRowProps> = React.memo(({ track, rank, queue, onOp
       viewport={{ once: true, amount: 'some' }}
       transition={{ duration: 0.38, delay: Math.min((rank - 2) * 0.045, 0.25), ease: EASE_OUT_EXPO }}
       whileHover={{ x: 4 }}
-      onClick={() => (isCurrent ? togglePlayPause() : playTrack(track, queue))}
+      onClick={() => (isCurrent ? togglePlayPause() : playTrack(track, [track]))}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           if (isCurrent) togglePlayPause();
-          else playTrack(track, queue);
+          else playTrack(track, [track]);
         }
       }}
       className="group relative flex items-center gap-3.5 px-3 py-2.5 min-h-[64px] rounded-xl hover:bg-[var(--nm-surface-subtle)] border-b border-[var(--nm-border)] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nm-accent-primary)] overflow-hidden"
@@ -923,14 +924,14 @@ const ChartSpotlightCard: React.FC<{
       whileInView={{ opacity: 1, scale: 1 }}
       viewport={{ once: true, amount: 'some' }}
       transition={{ duration: 0.5, ease: EASE_OUT_EXPO }}
-      onClick={() => (isCurrent ? togglePlayPause() : playTrack(track, queue))}
+      onClick={() => (isCurrent ? togglePlayPause() : playTrack(track, [track]))}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           if (isCurrent) togglePlayPause();
-          else playTrack(track, queue);
+          else playTrack(track, [track]);
         }
       }}
       className="nm-keep-dark group relative overflow-hidden rounded-2xl aspect-[4/3] lg:aspect-auto lg:h-full lg:min-h-[380px] bg-neutral-900 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.6)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nm-accent-primary)]"
@@ -986,7 +987,7 @@ const ChartSpotlightCard: React.FC<{
           onClick={(e) => {
             e.stopPropagation();
             if (isCurrent) togglePlayPause();
-            else playTrack(track, queue);
+            else playTrack(track, [track]);
           }}
           aria-label={isThisPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
           className="w-12 h-12 rounded-full bg-white text-[#09090b] flex items-center justify-center shrink-0 shadow-xl cursor-pointer"
@@ -1352,8 +1353,10 @@ export const HomeView: React.FC<HomeViewProps> = ({ onOpenArtist }) => {
       ).slice(0, 4);
       const primaryVibe = tasteSummary.topVibe || topProfileVibes[0] || '';
       const excludeTitles = historyTracks.slice(0, 8).map((t) => t.title).filter(Boolean);
+      const avoidArtists = Array.from(getAvoidArtistKeysSet(profile)).slice(0, 14);
+      const favIdsSig = favorites.slice(0, 6).map((f) => f.id).join(',');
 
-      const interestSig = `${mergedArtists.join('|')}::${mergedGenres.join('|')}::${mergedLanguages.join('|')}::${primaryVibe}`;
+      const interestSig = `${mergedArtists.join('|')}::${mergedGenres.join('|')}::${mergedLanguages.join('|')}::${primaryVibe}::${avoidArtists.join('|')}::${favIdsSig}`;
 
       try {
         const rawCache = localStorage.getItem(HOME_FEED_LOCAL_CACHE_KEY);
@@ -1385,6 +1388,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onOpenArtist }) => {
       if (mergedLanguages.length > 0) qs.set('languages', mergedLanguages.join(','));
       if (primaryVibe) qs.set('vibe', primaryVibe);
       if (excludeTitles.length > 0) qs.set('exclude', excludeTitles.join(','));
+      if (avoidArtists.length > 0) qs.set('avoidArtists', avoidArtists.join(','));
       if (forceFetch) qs.set('refresh', '1');
 
       try {
@@ -1422,6 +1426,16 @@ export const HomeView: React.FC<HomeViewProps> = ({ onOpenArtist }) => {
       }, delay);
     };
 
+    let tasteRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+    const handleTasteUpdated = () => {
+      if (tasteRefreshTimer) clearTimeout(tasteRefreshTimer);
+      tasteRefreshTimer = setTimeout(() => {
+        if (isMounted) {
+          void loadPersonalizedFeed(false);
+        }
+      }, 650);
+    };
+
     loadPersonalizedFeed(false);
     schedule12HourRefresh();
 
@@ -1441,11 +1455,16 @@ export const HomeView: React.FC<HomeViewProps> = ({ onOpenArtist }) => {
     };
 
     window.addEventListener('focus', handleResumeCheck);
+    window.addEventListener('novamusic:interest-updated', handleTasteUpdated);
+    window.addEventListener('novamusic:favorites-changed', handleTasteUpdated);
     document.addEventListener('visibilitychange', handleResumeCheck);
     return () => {
       isMounted = false;
       if (boundaryTimer) clearTimeout(boundaryTimer);
+      if (tasteRefreshTimer) clearTimeout(tasteRefreshTimer);
       window.removeEventListener('focus', handleResumeCheck);
+      window.removeEventListener('novamusic:interest-updated', handleTasteUpdated);
+      window.removeEventListener('novamusic:favorites-changed', handleTasteUpdated);
       document.removeEventListener('visibilitychange', handleResumeCheck);
     };
   }, [applyFeedPayload]);

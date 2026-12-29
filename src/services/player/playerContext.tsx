@@ -486,6 +486,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     buildTasteSummary(getInterestProfile())
   );
   const interestAnchorTrackRef = useRef<Track | null>(null);
+  const autoPlayChainCountRef = useRef<number>(0);
   const favoriteIdsInitializedRef = useRef<boolean>(false);
   const recentPlayedKeysRef = useRef<Set<string>>(new Set());
   const recentPlayedTitlesRef = useRef<string[]>([]);
@@ -563,9 +564,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ),
       ].slice(0, 80);
     }
-    // Keep memory bounded while holding ~80 recent tracks so nothing repeats soon
-    if (recentPlayedKeysRef.current.size > 200) {
-      const keep = new Set<string>();
+    // Keep memory bounded while retaining both recent track IDs and recent normalized titles
+    if (recentPlayedKeysRef.current.size > 220) {
+      const tail = Array.from(recentPlayedKeysRef.current).slice(-140);
+      const keep = new Set<string>(tail);
       for (const t of recentPlayedTitlesRef.current.slice(0, 65)) {
         const k = normalizeTrackIdentityKey(t);
         if (k) keep.add(k);
@@ -669,6 +671,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         })
         .catch(() => {});
     }
+    try {
+      window.dispatchEvent(new CustomEvent('novamusic:interest-updated'));
+    } catch {}
   };
 
   const resolveTrackAudioStreamUrl = (track: Track): string => {
@@ -1066,7 +1071,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     flushPlaybackSessionNow();
   }, [currentTrack?.id, queue, queueIndex, isShuffled, shuffleMode, repeatMode, playbackSpeed, isPlaying, flushPlaybackSessionNow]);
 
-  const buildTastePayload = async (track: Track): Promise<InterestRequestPayload> => {
+  const buildTastePayload = async (
+    track: Track,
+    forceRefresh = false
+  ): Promise<InterestRequestPayload> => {
     const extraTasteArtists: Array<{ name: string; weight: number }> = [];
     const extraTasteGenres: Array<{ name: string; weight: number }> = [];
     const extraTasteTracks: string[] = [];
@@ -1128,11 +1136,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       extraTasteGenres,
       extraTasteTracks,
       extraAvoidArtistKeys,
+      forceRefresh,
     });
   };
 
-  const fetchInterestRecommendations = async (track: Track, timeoutMs = 9000): Promise<Response> => {
-    const payload = await buildTastePayload(track);
+  const fetchInterestRecommendations = async (
+    track: Track,
+    timeoutMs = 11500,
+    forceRefresh = false
+  ): Promise<Response> => {
+    const payload = await buildTastePayload(track, forceRefresh);
     return fetch(resolveApiUrl('/api/recommendations/user-interest'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1203,7 +1216,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const seedVibe = seedTrack ? classifyTrackVibe(seedTrack) : null;
     const isStrictVibeSeed = Boolean(
       seedVibe &&
-        ['Devotional', '90s English', 'Anime', 'K-Pop', 'Haryanvi', 'Sufi', '90s Bollywood', 'English'].includes(
+        ['Devotional', '90s English', 'Anime', 'K-Pop', 'Haryanvi', 'Sufi', '90s Bollywood', 'English', 'Phonk'].includes(
           seedVibe
         )
     );
@@ -1215,30 +1228,36 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return isStrictVibeSeed ? [] : list;
     };
 
+    // 1. User favorites & listening history first (personal & taste-compatible, never generic charts)
     try {
-      const feedRes = await fetch(resolveApiUrl('/api/home/feed'), {
-        signal: AbortSignal.timeout(5000),
-      });
-      if (feedRes.ok) {
-        const feedData = await feedRes.json();
-        const fromFeed = buildEmergencyFeedFallbackCandidates(
-          feedData,
-          seedTrack,
-          recentPlayedKeysRef.current,
-          dislikedKeys
-        );
-        const picked = preferCompatible(fromFeed);
-        if (picked.length > 0) return picked;
-      }
+      const [favorites, hist] = await Promise.all([
+        dbService.getFavorites().catch(() => [] as Track[]),
+        dbService.getHistory(30).catch(() => [] as { id: string; track: Track; timestamp: number }[]),
+      ]);
+      const histTracks = hist.map((h) => h?.track).filter(Boolean) as Track[];
+      const personalPool = filterUnplayedFreshTracks(
+        preferCompatible(
+          buildEmergencyFeedFallbackCandidates(
+            { favorites, history: histTracks },
+            seedTrack,
+            recentPlayedKeysRef.current,
+            dislikedKeys,
+            String(Date.now())
+          )
+        ),
+        seedTrack
+      );
+      if (personalPool.length > 0) return personalPool;
     } catch {}
 
-    // If strict vibe seed had no match on Home feed, search server directly for that vibe/artist
+    // 2. Targeted artist/vibe search on server directly so fallback matches active taste
     if (seedTrack) {
       try {
+        const primaryArtist = getPrimaryArtistName(seedTrack.artist);
         const vibeSearchTerm =
           seedVibe === 'Devotional'
-            ? `${seedTrack.artist || 'hindu'} bhajan aarti`
-            : `${seedTrack.artist || seedTrack.title} ${seedVibe || ''}`.trim();
+            ? `${primaryArtist || 'hindu'} bhajan aarti`
+            : `${primaryArtist || seedTrack.title} ${seedVibe || ''}`.trim();
         const searchRes = await fetch(
           resolveApiUrl(`/api/search?q=${encodeURIComponent(vibeSearchTerm)}`),
           { signal: AbortSignal.timeout(5000) }
@@ -1255,17 +1274,23 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } catch {}
     }
 
+    // 3. Last resort: Home feed filtered strictly for compatibility + rotated seed
     try {
-      const hist = await dbService.getHistory(25);
-      const histTracks = hist.map((h) => h?.track).filter(Boolean) as Track[];
-      const candidates = buildEmergencyFeedFallbackCandidates(
-        { history: histTracks },
-        seedTrack,
-        recentPlayedKeysRef.current,
-        dislikedKeys
-      );
-      const picked = preferCompatible(candidates);
-      if (picked.length > 0) return picked;
+      const feedRes = await fetch(resolveApiUrl('/api/home/feed'), {
+        signal: AbortSignal.timeout(5000),
+      });
+      if (feedRes.ok) {
+        const feedData = await feedRes.json();
+        const fromFeed = buildEmergencyFeedFallbackCandidates(
+          feedData,
+          seedTrack,
+          recentPlayedKeysRef.current,
+          dislikedKeys,
+          String(Date.now())
+        );
+        const picked = filterUnplayedFreshTracks(preferCompatible(fromFeed), seedTrack);
+        if (picked.length > 0) return picked;
+      }
     } catch {}
 
     return preferCompatible(
@@ -1273,7 +1298,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         { queue: queueRef.current },
         seedTrack,
         recentPlayedKeysRef.current,
-        dislikedKeys
+        dislikedKeys,
+        String(Date.now())
       )
     );
   };
@@ -1290,7 +1316,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     isFetchingInterestRef.current = true;
     if (showLoading) setIsLoadingInterest(true);
     try {
-      const res = await fetchInterestRecommendations(track, 9000);
+      const res = await fetchInterestRecommendations(track, 11500, forceRefresh);
       if (res.ok) {
         const data = await res.json();
         // Discard stale responses if user already switched tracks
@@ -1312,8 +1338,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           });
           if (recovered.length > 0) {
             if (append) {
+              const dedupedCombined = filterUnplayedFreshTracks(
+                [...userInterestUpcomingRef.current, ...recovered],
+                track
+              );
               const merged = orderInterestPoolForDisplay(
-                [...userInterestUpcomingRef.current, ...recovered].slice(0, 24),
+                (dedupedCombined.length > 0 ? dedupedCombined : recovered).slice(0, 24),
                 track
               );
               userInterestUpcomingRef.current = merged;
@@ -2421,10 +2451,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       consecutiveAutoplayErrorsRef.current = 0;
     }
     if (source !== 'autoplay') {
+      autoPlayChainCountRef.current = 0;
       userInterestUpcomingRef.current = [];
       setUserInterestUpcoming([]);
       setUserInterestCluster(getVibeClusterDisplayName(classifyTrackVibe(track)));
     } else {
+      autoPlayChainCountRef.current += 1;
       // Remove played autoplay pick immediately from Recommended Next list
       const trackKey = normalizeTrackIdentityKey(track.title);
       const pruned = userInterestUpcomingRef.current.filter(
@@ -2575,8 +2607,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (source !== 'autoplay') {
         interestAnchorTrackRef.current = track;
         fetchUserInterestTracks(track, { append: false });
-      } else if (userInterestUpcomingRef.current.length <= 4) {
-        fetchUserInterestTracks(track, { append: true });
+      } else {
+        const curVibe = classifyTrackVibe(track);
+        const isStrictAnchor = Boolean(curVibe && STRICT_ISOLATED_VIBES.has(curVibe));
+        if (!isStrictAnchor && autoPlayChainCountRef.current > 0 && autoPlayChainCountRef.current % 5 === 0) {
+          interestAnchorTrackRef.current = track;
+        }
+        if (userInterestUpcomingRef.current.length <= 4) {
+          fetchUserInterestTracks(track, { append: true });
+        }
       }
 
       setCurrentTrack(track);
@@ -3206,7 +3245,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const cur = currentTrackRef.current;
       if (cur) {
         try {
-          const res = await fetchInterestRecommendations(cur, 8000);
+          const res = await fetchInterestRecommendations(cur, 11500);
           if (isSupersededAdvance()) return;
           if (res.ok) {
             const data = await res.json();
@@ -3578,6 +3617,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (cur && filtered.length <= 3) {
       fetchUserInterestTracks(cur, { append: true });
     }
+    try {
+      window.dispatchEvent(new CustomEvent('novamusic:interest-updated'));
+    } catch {}
   };
 
   const undoDismissRecommendation = (track: Track) => {
@@ -3591,6 +3633,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       userInterestUpcomingRef.current = next;
       setUserInterestUpcoming(next);
     }
+    try {
+      window.dispatchEvent(new CustomEvent('novamusic:interest-updated'));
+    } catch {}
   };
 
   const startInterestRadio = async (seedTrack?: Track | null) => {

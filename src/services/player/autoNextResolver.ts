@@ -143,17 +143,24 @@ export interface AutoplayRecoveryParams {
   rawTracks: Track[];
   applyVibeFilter: (tracks: Track[]) => Track[];
   filterUnplayedFresh: (tracks: Track[]) => Track[];
+  allowUnfilteredFallback?: boolean;
 }
 
 /**
  * Resolves usable recommendation candidates for continuous auto-play.
- * Never collapses to an empty array when the API returns playable non-seed tracks,
- * preventing strict vibe isolation from silently halting playback on song end.
+ * Preserves strict vibe and language compatibility instead of silently
+ * falling back to off-vibe tracks when compatible candidates are empty.
  */
 export function resolveAutoplayRecoveryTracks(
   params: AutoplayRecoveryParams
 ): Track[] {
-  const { seedTrack, rawTracks, applyVibeFilter, filterUnplayedFresh } = params;
+  const {
+    seedTrack,
+    rawTracks,
+    applyVibeFilter,
+    filterUnplayedFresh,
+    allowUnfilteredFallback = false,
+  } = params;
   if (!Array.isArray(rawTracks) || rawTracks.length === 0) return [];
 
   const seedTitleKey = normalizeAutoNextTitleKey(seedTrack.title);
@@ -167,11 +174,33 @@ export function resolveAutoplayRecoveryTracks(
 
   if (nonSeedTracks.length === 0) return [];
 
+  const seedVibe = classifyTrackVibe(seedTrack);
+  const seedLang = inferTrackLanguage(seedTrack);
+  const hasStrictIsolation = Boolean(
+    (seedVibe && STRICT_ISOLATED_VIBES.has(seedVibe)) || seedLang
+  );
+
   const vibeFiltered = applyVibeFilter(nonSeedTracks).filter((t) => t && t.id !== seedTrack.id);
-  const usableTracks = vibeFiltered.length > 0 ? vibeFiltered : nonSeedTracks;
+  const usableTracks =
+    vibeFiltered.length > 0
+      ? vibeFiltered
+      : allowUnfilteredFallback && !hasStrictIsolation
+      ? nonSeedTracks
+      : [];
+
+  if (usableTracks.length === 0) return [];
 
   const fresh = filterUnplayedFresh(usableTracks);
   return fresh.length > 0 ? fresh : usableTracks;
+}
+
+function hashEmergencySeed(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
 }
 
 /**
@@ -182,7 +211,8 @@ export function buildEmergencyFeedFallbackCandidates(
   feedData: Record<string, unknown> | null | undefined,
   seedTrack: Track | null | undefined,
   recentPlayedKeys?: Set<string>,
-  dislikedTrackKeys?: Set<string>
+  dislikedTrackKeys?: Set<string>,
+  randomSeed?: string
 ): Track[] {
   if (!feedData || typeof feedData !== 'object') return [];
 
@@ -191,6 +221,9 @@ export function buildEmergencyFeedFallbackCandidates(
   const seedLang = inferTrackLanguage(seedTrack) || String(seedTrack?.language || '').trim().toLowerCase();
   const seedGenre = String(seedTrack?.genre || '').trim().toLowerCase();
   const seedVibe = classifyTrackVibe(seedTrack);
+  const isStrictSeed = Boolean(
+    (seedVibe && STRICT_ISOLATED_VIBES.has(seedVibe)) || seedLang === 'english'
+  );
 
   const seenIds = new Set<string>();
   const seenTitles = new Set<string>();
@@ -206,6 +239,7 @@ export function buildEmergencyFeedFallbackCandidates(
       const titleKey = normalizeAutoNextTitleKey(track.title);
       if (seedTitleKey && titleKey === seedTitleKey) continue;
       if (dislikedTrackKeys && (dislikedTrackKeys.has(track.id) || (titleKey && dislikedTrackKeys.has(titleKey)))) continue;
+      if (seedTrack && isStrictSeed && !areTracksTasteCompatible(seedTrack, track)) continue;
       if (seenIds.has(track.id) || (titleKey && seenTitles.has(titleKey))) continue;
       seenIds.add(track.id);
       if (titleKey) seenTitles.add(titleKey);
@@ -224,16 +258,28 @@ export function buildEmergencyFeedFallbackCandidates(
         recentPlayedKeys && (recentPlayedKeys.has(t.id) || (tKey && recentPlayedKeys.has(tKey)))
       );
       if (!isRecent) s += 60;
-      if (seedLang && tLang && tLang === seedLang) s += 25;
+      if (seedLang && tLang) {
+        if (tLang === seedLang) {
+          s += 30;
+        } else {
+          const hindiPunjabiPair =
+            (seedLang === 'hindi' && tLang === 'punjabi') ||
+            (seedLang === 'punjabi' && tLang === 'hindi');
+          if (!hindiPunjabiPair) s -= 65;
+        }
+      }
       if (seedGenre && tGenre && tGenre === seedGenre) s += 15;
-      if (seedVibe && tVibe && tVibe === seedVibe) s += 15;
+      if (seedVibe && tVibe && tVibe === seedVibe) s += 20;
       else if (
         seedVibe &&
         tVibe &&
         tVibe !== seedVibe &&
         (STRICT_ISOLATED_VIBES.has(tVibe) || STRICT_ISOLATED_VIBES.has(seedVibe))
       ) {
-        s -= 80;
+        s -= 90;
+      }
+      if (randomSeed) {
+        s += hashEmergencySeed(`${randomSeed}:${t.id}`) % 18;
       }
       return s;
     };

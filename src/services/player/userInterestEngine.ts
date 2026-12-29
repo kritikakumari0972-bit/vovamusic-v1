@@ -82,6 +82,7 @@ export interface InterestRequestPayload {
   dislikedTitles: string[];
   excludeTitles: string[];
   sessionSeed: string;
+  refresh?: boolean;
 }
 
 export const INTEREST_PROFILE_STORAGE_KEY = 'novamusic_user_interest_v1';
@@ -832,6 +833,7 @@ export function buildInterestRequestPayload(
     extraTasteGenres?: Array<{ name: string; weight: number }>;
     extraTasteTracks?: string[];
     extraAvoidArtistKeys?: string[];
+    forceRefresh?: boolean;
     nowMs?: number;
   }
 ): InterestRequestPayload {
@@ -937,6 +939,7 @@ export function buildInterestRequestPayload(
     dislikedTitles,
     excludeTitles: Array.from(excludeSet).slice(0, 75),
     sessionSeed: `${nowMs}-${Math.random().toString(36).slice(2, 8)}`,
+    ...(options.forceRefresh ? { refresh: true } : {}),
   };
 }
 
