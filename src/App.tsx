@@ -10,7 +10,6 @@ import { MiniPlayer } from './components/player/MiniPlayer';
 import { LoadingScreen } from './components/layout/LoadingScreen';
 import { ParticleRainBackground } from './components/layout/ParticleRainBackground';
 import { HomeView } from './components/views/HomeView';
-import { RightSidebar } from './components/layout/RightSidebar';
 import { Playlist, Album } from './types/music';
 import type { SmartLibraryTab } from './components/views/SmartLibraryView';
 import {
@@ -18,6 +17,8 @@ import {
   loadPlayerCustomization,
 } from './services/player/playerCustomization';
 import { useAnimatedPresence } from './hooks/useAnimatedPresence';
+
+import { LyricsModal } from './components/player/LyricsModal';
 
 // Code-split secondary views and heavy modals for fast startup on mobile & desktop
 const SearchView = lazy(() =>
@@ -55,9 +56,6 @@ const AnalyticsView = lazy(() =>
 );
 const SettingsView = lazy(() =>
   import('./components/views/SettingsView').then((m) => ({ default: m.SettingsView }))
-);
-const LyricsModal = lazy(() =>
-  import('./components/player/LyricsModal').then((m) => ({ default: m.LyricsModal }))
 );
 const EqualizerModal = lazy(() =>
   import('./components/player/EqualizerModal').then((m) => ({ default: m.EqualizerModal }))
@@ -114,13 +112,13 @@ function AppContent() {
   const lyricsPresence = useAnimatedPresence(showLyricsModal, 210);
   const equalizerPresence = useAnimatedPresence(showEqualizerModal, 200);
   const queuePresence = useAnimatedPresence(showQueueDrawer, 200);
+  const isBackgroundOccluded = showFullPlayer || showLyricsModal;
 
   useEffect(() => {
     applyCustomizationToDom(loadPlayerCustomization());
     // Preload interactive player overlay chunks gently during browser idle time so opening/maximizing never stutters on desktop
     const preload = () => {
       void import('./components/player/FullPlayerModal');
-      void import('./components/player/LyricsModal');
       void import('./components/player/EqualizerModal');
       void import('./components/player/QueueDrawer');
     };
@@ -263,9 +261,13 @@ function AppContent() {
   };
 
   return (
-    <div className="nm-app-shell relative flex h-screen h-[100dvh] w-full overflow-hidden bg-[var(--nm-bg-base)] text-[var(--nm-text-primary)] font-['Plus_Jakarta_Sans'] select-none transition-colors duration-200 pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
-      {/* Ambient Animated Background */}
-      <ParticleRainBackground />
+    <div
+      className={`nm-app-shell relative flex h-screen h-[100dvh] w-full overflow-hidden bg-[var(--nm-bg-base)] text-[var(--nm-text-primary)] font-['Plus_Jakarta_Sans'] select-none transition-colors duration-200 pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] ${
+        isBackgroundOccluded ? 'nm-app-occluded' : ''
+      }`}
+    >
+      {/* Ambient Animated Background (pauses canvas loop while fullscreen modals cover it) */}
+      <ParticleRainBackground paused={isBackgroundOccluded} />
 
       {/* Animated Futuristic Intro Loading Screen */}
       <LoadingScreen />
@@ -298,7 +300,7 @@ function AppContent() {
           isAiSearching={isAiSearching}
         />
 
-        {/* Center Main Content & Right Panel Layout */}
+        {/* Center Main Content Layout */}
         <div className="flex-1 flex min-h-0 overflow-hidden">
           {/* Scrollable Page Body */}
           <main
@@ -397,11 +399,6 @@ function AppContent() {
               )}
             </Suspense>
           </main>
-
-          {/* Desktop Right Sidebar (Now Playing & Top Charts) */}
-          {activeTab === 'home' && !selectedArtist && !selectedAlbum && !selectedPlaylist && (
-            <RightSidebar />
-          )}
         </div>
 
         {/* Persistent Mini Player at bottom */}
@@ -415,14 +412,12 @@ function AppContent() {
 
         {/* Global Modals: Full Player, Lyrics, Equalizer, and Queue */}
         {fullPlayerPresence.mounted && (
-          <Suspense fallback={null}>
-            <FullPlayerModal isClosing={fullPlayerPresence.exiting} />
+          <Suspense fallback={<div className="fixed inset-0 z-50 bg-[#05060d]" aria-hidden="true" />}>
+            <FullPlayerModal isClosing={fullPlayerPresence.exiting} isOccluded={showLyricsModal} />
           </Suspense>
         )}
         {lyricsPresence.mounted && (
-          <Suspense fallback={null}>
-            <LyricsModal isClosing={lyricsPresence.exiting} />
-          </Suspense>
+          <LyricsModal isClosing={lyricsPresence.exiting} />
         )}
         {equalizerPresence.mounted && (
           <Suspense fallback={null}>

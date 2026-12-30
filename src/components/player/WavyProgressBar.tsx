@@ -300,8 +300,12 @@ export const WavyProgressBar: React.FC<WavyProgressBarProps> = ({
           (targetTimeRef.current - displayTimeRef.current) * Math.min(1, dt * 16);
       }
 
-      drawFrame();
+      const isHidden = container.offsetParent === null && window.getComputedStyle(container).position !== 'fixed';
+      if (!isHidden) {
+        drawFrame();
+      }
       const settled =
+        isHidden ||
         reducedMotion ||
         (!playing &&
           state.amp < 0.04 &&
@@ -321,9 +325,13 @@ export const WavyProgressBar: React.FC<WavyProgressBarProps> = ({
     };
     kickLoopRef.current = kickLoop;
 
-    const resizeObserver = new ResizeObserver(() => {
+    const resizeObserver = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
       updateCanvasSize();
       drawFrame();
+      if (rect && rect.width > 0 && isPlayingRef.current) {
+        kickLoop();
+      }
     });
     resizeObserver.observe(container);
 

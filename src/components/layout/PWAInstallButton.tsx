@@ -85,7 +85,7 @@ export const PWAInstallButton: React.FC = () => {
         </button>
 
         {showIOSGuide && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-4">
             <div className="w-full max-w-sm rounded-2xl bg-[#141522] border border-white/10 p-6 shadow-2xl relative">
               <button
                 onClick={() => setShowIOSGuide(false)}

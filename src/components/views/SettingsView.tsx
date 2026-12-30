@@ -701,7 +701,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </div>
 
       {/* Mobile Sticky Category Bar */}
-      <div className="lg:hidden sticky top-0 z-20 -mx-4 px-4 py-2 bg-[var(--nm-bg-base)]/95 backdrop-blur-md border-y border-[var(--nm-border)] overflow-x-auto flex items-center gap-1 scrollbar-none">
+      <div className="lg:hidden sticky top-0 z-20 -mx-4 px-4 py-2 bg-[var(--nm-bg-base)] border-y border-[var(--nm-border)] overflow-x-auto flex items-center gap-1 scrollbar-none">
         {SETTINGS_CATEGORIES.map((cat) => {
           const isActive = activeSection === cat.id && showSec(cat.id);
           const isMuted = normalizedSearch.length > 0 && !showSec(cat.id);

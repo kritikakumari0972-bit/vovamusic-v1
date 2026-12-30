@@ -10800,6 +10800,8 @@ function sanitizeSyncedLrc(rawLrc: string): string {
     .trim();
 }
 
+const serverLyricsCache = new Map<string, { expiresAt: number; payload: any }>();
+
 // Verified Lyrics Endpoint (prefers real time-synced LRC, falls back to clean plain lyrics)
 app.get('/api/lyrics', async (req: Request, res: Response) => {
   const title = (req.query.title as string || '').trim();
@@ -10810,18 +10812,39 @@ app.get('/api/lyrics', async (req: Request, res: Response) => {
     return;
   }
 
-  const cleanTitle = title
-    .replace(/\s*\([^)]*\)/g, '')
-    .replace(/\s*\[[^\]]*\]/g, '')
-    .replace(/\s*-\s*from\s+["']?[^"']+["']?/gi, '')
-    .replace(/\b(official\s*(music\s*)?video|official\s*audio|lyric(?:al)?\s*video|full\s*song)\b/gi, '')
-    .trim();
+  const cleanTitle = (
+    title
+      .replace(/\s*\([^)]*\)/g, '')
+      .replace(/\s*\[[^\]]*\]/g, '')
+      .replace(/\s*-\s*from\s+["']?[^"']+["']?/gi, '')
+      .replace(/\b(official\s*(music\s*)?video|official\s*audio|lyric(?:al)?\s*video|full\s*song)\b/gi, '')
+      .trim() || title
+  );
   const cleanArtist = artist
     .split(',')[0]
     .split('&')[0]
     .replace(/feat\..*/i, '')
     .replace(/ft\..*/i, '')
     .trim();
+
+  const cacheKey = `${cleanTitle.toLowerCase()}::${cleanArtist.toLowerCase()}::${durationSec || 0}`;
+  const cachedEntry = serverLyricsCache.get(cacheKey);
+  if (cachedEntry && cachedEntry.expiresAt > Date.now()) {
+    if (cachedEntry.payload) {
+      res.json(cachedEntry.payload);
+    } else {
+      res.status(404).json({ error: 'Lyrics not found' });
+    }
+    return;
+  }
+
+  const cacheStore = (payload: any, ttlMs: number) => {
+    if (serverLyricsCache.size >= 300) {
+      const oldest = serverLyricsCache.keys().next().value;
+      if (oldest) serverLyricsCache.delete(oldest);
+    }
+    serverLyricsCache.set(cacheKey, { expiresAt: Date.now() + ttlMs, payload });
+  };
 
   const headers = {
     'L-User-Agent': 'NovaMusicApp/1.0 (https://github.com/novamusic)',
@@ -10832,16 +10855,11 @@ app.get('/api/lyrics', async (req: Request, res: Response) => {
     const durParam = durationSec > 0 ? `&duration=${durationSec}` : '';
     const exactUrl = `https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanTitle)}&artist_name=${encodeURIComponent(cleanArtist)}${durParam}`;
     const searchUrl = `https://lrclib.net/api/search?q=${encodeURIComponent(`${cleanTitle} ${cleanArtist}`.trim())}`;
-    const ovhUrl = cleanArtist
-      ? `https://api.lyrics.ovh/v1/${encodeURIComponent(cleanArtist)}/${encodeURIComponent(cleanTitle)}`
-      : null;
 
-    const [exactSettled, searchSettled, ovhSettled] = await Promise.allSettled([
-      fetch(exactUrl, { headers, signal: AbortSignal.timeout(4500) }).then((r) => (r.ok ? r.json() : null)),
-      fetch(searchUrl, { headers, signal: AbortSignal.timeout(4500) }).then((r) => (r.ok ? r.json() : null)),
-      ovhUrl
-        ? fetch(ovhUrl, { signal: AbortSignal.timeout(4500) }).then((r) => (r.ok ? r.json() : null))
-        : Promise.resolve(null),
+    // Query fast LRCLIB endpoints first without blocking 4.5s on slow lyrics.ovh timeouts
+    const [exactSettled, searchSettled] = await Promise.allSettled([
+      fetch(exactUrl, { headers, signal: AbortSignal.timeout(3500) }).then((r) => (r.ok ? r.json() : null)),
+      fetch(searchUrl, { headers, signal: AbortSignal.timeout(3500) }).then((r) => (r.ok ? r.json() : null)),
     ]);
 
     const candidates: any[] = [];
@@ -10881,42 +10899,60 @@ app.get('/api/lyrics', async (req: Request, res: Response) => {
     if (syncedMatch) {
       const cleanSynced = sanitizeSyncedLrc(syncedMatch.syncedLyrics);
       const cleanPlain = syncedMatch.plainLyrics ? sanitizeLyricsText(syncedMatch.plainLyrics) : '';
-      res.json({
+      const payload = {
         trackName: cleanTitle,
         artistName: cleanArtist,
         syncedLyrics: cleanSynced,
         plainLyrics: cleanPlain || undefined,
         provider: '',
-      });
+      };
+      cacheStore(payload, 30 * 60 * 1000);
+      res.json(payload);
       return;
     }
 
-    // Fallback to clean plain lyrics from LRCLIB or Lyrics.ovh (no fake uniform timestamps)
+    // Fallback to clean plain lyrics from LRCLIB
     const plainCandidate = candidates.find((c) => typeof c.plainLyrics === 'string' && c.plainLyrics.trim().length > 25);
     if (plainCandidate) {
-      res.json({
+      const payload = {
         trackName: cleanTitle,
         artistName: cleanArtist,
         plainLyrics: sanitizeLyricsText(plainCandidate.plainLyrics),
         syncedLyrics: null,
         provider: '',
-      });
+      };
+      cacheStore(payload, 30 * 60 * 1000);
+      res.json(payload);
       return;
     }
 
-    if (ovhSettled.status === 'fulfilled' && ovhSettled.value?.lyrics) {
-      const cleanedOvh = sanitizeLyricsText(ovhSettled.value.lyrics);
-      if (cleanedOvh.length > 25) {
-        res.json({
-          trackName: cleanTitle,
-          artistName: cleanArtist,
-          plainLyrics: cleanedOvh,
-          syncedLyrics: null,
-          provider: '',
-        });
-        return;
+    // Only consult Lyrics.ovh when LRCLIB yielded nothing (bounded 2.5s timeout)
+    if (cleanArtist) {
+      const ovhUrl = `https://api.lyrics.ovh/v1/${encodeURIComponent(cleanArtist)}/${encodeURIComponent(cleanTitle)}`;
+      try {
+        const ovhRes = await fetch(ovhUrl, { signal: AbortSignal.timeout(2500) });
+        const ovhVal = ovhRes.ok ? await ovhRes.json() : null;
+        if (ovhVal?.lyrics) {
+          const cleanedOvh = sanitizeLyricsText(ovhVal.lyrics);
+          if (cleanedOvh.length > 25) {
+            const payload = {
+              trackName: cleanTitle,
+              artistName: cleanArtist,
+              plainLyrics: cleanedOvh,
+              syncedLyrics: null,
+              provider: '',
+            };
+            cacheStore(payload, 30 * 60 * 1000);
+            res.json(payload);
+            return;
+          }
+        }
+      } catch {
+        // Ignore slow/failing lyrics.ovh fallback
       }
     }
+
+    cacheStore(null, 5 * 60 * 1000);
 
     res.status(404).json({ error: 'No lyrics found for this track' });
   } catch (err: any) {

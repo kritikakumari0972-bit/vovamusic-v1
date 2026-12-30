@@ -8,6 +8,7 @@ interface AmbientBlurredBackdropProps {
   blurIntensity?: 'off' | 'subtle' | 'rich';
   isPlaying?: boolean;
   reduceAnimations?: boolean;
+  paused?: boolean;
   variant?: 'player' | 'lyrics';
 }
 
@@ -79,6 +80,7 @@ export const AmbientBlurredBackdrop: React.FC<AmbientBlurredBackdropProps> = ({
   blurIntensity = 'subtle',
   isPlaying = false,
   reduceAnimations = false,
+  paused = false,
   variant = 'player',
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -86,7 +88,7 @@ export const AmbientBlurredBackdrop: React.FC<AmbientBlurredBackdropProps> = ({
 
   const isOff = blurIntensity === 'off';
   const isRich = blurIntensity === 'rich';
-  const animateMesh = !reduceAnimations && !isOff && (isRich || isPlaying);
+  const animateMesh = !paused && !reduceAnimations && !isOff && (isRich || isPlaying);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -204,14 +206,14 @@ export const AmbientBlurredBackdrop: React.FC<AmbientBlurredBackdropProps> = ({
         ref={canvasRef}
         width={96}
         height={96}
-        className={`absolute inset-0 w-full h-full object-cover scale-110 transition-opacity duration-700 [transform:translateZ(0)] ${
+        className={`absolute inset-0 w-full h-full object-cover scale-110 transition-opacity duration-700 ${
           zoneWashReady ? canvasOpacity : 'opacity-50'
         }`}
       />
 
       {/* Silky Multi-Orb Gaussian-Falloff Aurora Glows */}
       <div
-        className={`absolute -inset-[12%] transition-opacity duration-700 [transform:translateZ(0)] ${orbLayerOpacity} ${
+        className={`absolute -inset-[12%] transition-opacity duration-700 ${orbLayerOpacity} ${
           animateMesh ? 'nm-ambient-drift' : ''
         }`}
         style={{
@@ -226,7 +228,7 @@ export const AmbientBlurredBackdrop: React.FC<AmbientBlurredBackdropProps> = ({
       {/* Secondary Counter-Glow Highlight for Deep Blurred Liquid Depth */}
       {!isOff && (
         <div
-          className="absolute inset-0 opacity-65 transition-opacity duration-700 [transform:translateZ(0)]"
+          className="absolute inset-0 opacity-65 transition-opacity duration-700"
           style={{
             background: `radial-gradient(circle at 76% 18%, ${palette.secondary}2e 0%, transparent 52%), radial-gradient(circle at 24% 84%, ${palette.primary}2b 0%, transparent 54%)`,
           }}

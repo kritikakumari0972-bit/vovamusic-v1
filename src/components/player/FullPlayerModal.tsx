@@ -63,8 +63,9 @@ import { AmbientBlurredBackdrop } from './AmbientBlurredBackdrop';
 
 const SPEED_OPTIONS = [0.75, 1.0, 1.25, 1.5];
 
-export const FullPlayerModal: React.FC<{ isClosing?: boolean }> = ({
+export const FullPlayerModal: React.FC<{ isClosing?: boolean; isOccluded?: boolean }> = ({
   isClosing = false,
+  isOccluded = false,
 }) => {
   const {
     currentTrack,
@@ -451,12 +452,14 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean }> = ({
     '--nm-song-tertiary': bannerPalette.tertiary,
     '--nm-song-glow': bannerPalette.glowStrong,
     '--nm-song-glow-soft': bannerPalette.glowSoft,
-    filter: brightnessPct !== 100 ? `brightness(${brightnessPct}%)` : undefined,
   } as React.CSSProperties;
 
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    const tag = (e.target as HTMLElement)?.tagName;
-    if (tag === 'INPUT' || tag === 'BUTTON' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    if (e.pointerType === 'mouse' || isOccluded) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, textarea, [role="button"], [role="slider"], [role="switch"], [role="tab"]')) {
+      return;
+    }
     const rect = e.currentTarget.getBoundingClientRect();
     gestureStartRef.current = {
       x: e.clientX,
@@ -516,7 +519,7 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean }> = ({
       onPointerUp={handleStagePointerUp}
       className={`nm-keep-dark fixed inset-0 z-50 ${
         isAmoled ? 'bg-black' : 'bg-[#05060d]'
-      } select-none overflow-hidden ${isClosing ? 'nm-player-exit' : 'nm-player-enter'}`}
+      } ${isOccluded ? 'nm-app-occluded pointer-events-none' : ''} select-none overflow-hidden ${isClosing ? 'nm-player-exit' : 'nm-player-enter'}`}
     >
       {/* Deeply Diffused Liquid-Bokeh Backdrop (Never exposes raw cover image pixels, zero desktop flicker) */}
       {!isAmoled && (
@@ -525,12 +528,21 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean }> = ({
           palette={bannerPalette}
           blurIntensity={customization.blurIntensity}
           isPlaying={isPlaying}
+          paused={isOccluded}
           reduceAnimations={customization.reduceAnimations}
           variant="player"
         />
       )}
 
-      {isFullscreenLayout && !inPlayerVideoMode && (
+      {brightnessPct < 100 && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[72] bg-black"
+          style={{ opacity: Math.min(0.6, Math.max(0, (100 - brightnessPct) / 100)) }}
+        />
+      )}
+
+      {isFullscreenLayout && !inPlayerVideoMode && !isOccluded && (
         <div className="pointer-events-none fixed inset-0 z-[2] opacity-55">
           <VisualizerEngine
             isPlaying={isPlaying}
@@ -897,13 +909,15 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean }> = ({
                   ))}
                 </select>
               </div>
-              <VisualizerEngine
-                isPlaying={isPlaying}
-                isVideoMode={inPlayerVideoMode}
-                palette={bannerPalette}
-                heightClass={isMinimal ? 'h-56' : 'h-64 sm:h-72'}
-                className="shadow-2xl"
-              />
+              {!isOccluded && (
+                <VisualizerEngine
+                  isPlaying={isPlaying}
+                  isVideoMode={inPlayerVideoMode}
+                  palette={bannerPalette}
+                  heightClass={isMinimal ? 'h-56' : 'h-64 sm:h-72'}
+                  className="shadow-2xl"
+                />
+              )}
             </div>
           ) : (
             /* Adaptive Artwork Stage: 3D Parallax, Vinyl Turntable, Circle, Rounded, Square + Song Ending/Starting Transitions */
@@ -1037,7 +1051,7 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean }> = ({
                     </div>
                   </div>
                 )}
-                {isPlaying && (
+                {isPlaying && !isOccluded && (
                   <div
                     aria-hidden="true"
                     className="pointer-events-none absolute top-3.5 right-3.5 h-7 flex items-center bg-black/80 px-2.5 rounded-lg border border-white/10 z-30"
@@ -1114,7 +1128,7 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean }> = ({
           <WavyProgressBar
             currentTime={currentTime}
             duration={effectiveDuration}
-            isPlaying={isPlaying}
+            isPlaying={isPlaying && !isOccluded}
             playbackSpeed={playbackSpeed}
             palette={bannerPalette}
             styleMode={customization.seekBarStyle}

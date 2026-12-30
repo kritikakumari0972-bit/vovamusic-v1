@@ -57,7 +57,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
     <>
       {showMoreHub && (
         <div
-          className="md:hidden fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-end"
+          className="md:hidden fixed inset-0 z-40 bg-black/82 flex items-end"
           onClick={() => setShowMoreHub(false)}
         >
           <div

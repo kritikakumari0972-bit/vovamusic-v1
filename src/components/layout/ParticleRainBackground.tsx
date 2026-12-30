@@ -121,7 +121,7 @@ function buildGlowStamps(rgbList: [string, string, string, string]): HTMLCanvasE
   });
 }
 
-export const ParticleRainBackground: React.FC = () => {
+export const ParticleRainBackground: React.FC<{ paused?: boolean }> = ({ paused = false }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [activePlate, setActivePlate] = useState<ColorPlate>(() =>
     getColorPlateById(getStoredColorPlateId())
@@ -131,6 +131,8 @@ export const ParticleRainBackground: React.FC = () => {
     return Boolean(c.particleRainEnabled && !c.reduceAnimations);
   });
   const plateRef = useRef<ColorPlate>(activePlate);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
 
   useEffect(() => {
     const syncCustom = (e?: Event) => {
@@ -144,7 +146,7 @@ export const ParticleRainBackground: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (!rainEnabled) return;
+    if (!rainEnabled || paused) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -284,7 +286,7 @@ export const ParticleRainBackground: React.FC = () => {
 
     const frameIntervalMs = isLowPowerDevice ? 42 : 32;
     const tick = (now: number) => {
-      if (reducedMotion || document.visibilityState === 'hidden') {
+      if (reducedMotion || pausedRef.current || document.visibilityState === 'hidden') {
         rafId = 0;
         return;
       }
@@ -350,7 +352,7 @@ export const ParticleRainBackground: React.FC = () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       motionQuery.removeEventListener('change', handleMotionChange);
     };
-  }, [rainEnabled]);
+  }, [rainEnabled, paused]);
 
   useEffect(() => {
     const handlePlateOnly = (ev: Event) => {

@@ -164,7 +164,7 @@ const LyricsFetchingVisualizer: React.FC<{ palette: ArtworkNeonPalette }> = ({ p
   }, []);
 
   return (
-    <div className="flex flex-col items-start justify-center h-full max-w-xl mx-auto lg:mx-0 px-2 py-8 space-y-7 select-none">
+    <div className="flex flex-col items-start justify-center min-h-[320px] h-full max-w-xl mx-auto lg:mx-0 px-2 py-8 space-y-7 select-none">
       <div className="w-60 sm:w-72 h-12 relative">
         <canvas ref={canvasRef} className="w-full h-full block" />
       </div>
@@ -229,7 +229,7 @@ const InstrumentalDots: React.FC<InstrumentalDotsProps> = ({
           className={`${dotSize} rounded-full bg-white lyrics-interlude-dot`}
           style={{
             opacity: active ? 0.35 : 0.45,
-            transform: 'scale(0.84) translateZ(0)',
+            transform: 'scale(0.84)',
           }}
         />
       ))}
@@ -456,6 +456,18 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
     const meta = trackMetaRef.current;
     if (!meta.id) return;
 
+    if (!forceRefresh) {
+      const memCached = LyricsService.getMemoryCached(meta.id);
+      if (memCached) {
+        loadedTrackIdRef.current = meta.id;
+        setLyricsData(memCached);
+        setLoading(false);
+        shouldSnapScrollRef.current = true;
+        setUserScrolledAway(false);
+        return;
+      }
+    }
+
     const alreadyHaveTrack = loadedTrackIdRef.current === meta.id;
     if (forceRefresh || !alreadyHaveTrack) {
       setLoading(true);
@@ -531,6 +543,7 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
 
     let rafId = 0;
     let cancelled = false;
+    let lastAuraPerf = 0;
 
     const getInterpolatedMs = (): number => {
       const anchor = clockAnchorRef.current;
@@ -598,7 +611,7 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
               ? 0.92 + local * 0.14
               : (0.8 + local * 0.34 + (isCurrentDot ? Math.sin(local * Math.PI) * 0.14 : 0)) * finishEase;
             dot.style.opacity = opacity.toFixed(3);
-            dot.style.transform = `scale(${scale.toFixed(3)}) translateZ(0)`;
+            dot.style.transform = `scale(${scale.toFixed(3)})`;
           }
         }
       } else if (data && !data.synced && plainAutoScrollRef.current && isPlayingRef.current && !userScrolledAwayRef.current && !selectModeRef.current) {
@@ -610,23 +623,35 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
         }
       }
 
-      // Genuine beat-reactive ambient halo & subtle artwork pulse (settles cleanly to 0 when no live signal)
+      // Genuine beat-reactive ambient halo & subtle artwork pulse (throttled ~24fps only during active audio playback)
       if (!reduced && (auraRef.current || artRef.current)) {
-        const snap = audioEqualizerEngine.sampleSpectrum(
-          spectrumBufRef.current,
-          16,
-          isPlayingRef.current && !inPlayerVideoModeRef.current,
-          false
-        );
-        if (auraRef.current) {
-          const opacity = snap.hasLiveSignal ? 0.6 + snap.bass * 0.26 + snap.beatPulse * 0.14 : 0.6;
-          const scale = snap.hasLiveSignal ? 1 + snap.beatPulse * 0.045 : 1;
-          auraRef.current.style.opacity = opacity.toFixed(3);
-          auraRef.current.style.transform = `scale(${scale.toFixed(3)}) translateZ(0)`;
-        }
-        if (artRef.current) {
-          const scale = snap.hasLiveSignal ? 1 + snap.beatPulse * 0.018 : 1;
-          artRef.current.style.transform = `scale(${scale.toFixed(4)}) translateZ(0)`;
+        const nowPerf = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        if (!isPlayingRef.current || inPlayerVideoModeRef.current) {
+          if (auraRef.current) {
+            auraRef.current.style.opacity = '0.6';
+            auraRef.current.style.transform = '';
+          }
+          if (artRef.current) {
+            artRef.current.style.transform = '';
+          }
+        } else if (nowPerf - lastAuraPerf >= 40) {
+          lastAuraPerf = nowPerf;
+          const snap = audioEqualizerEngine.sampleSpectrum(
+            spectrumBufRef.current,
+            16,
+            true,
+            false
+          );
+          if (auraRef.current) {
+            const opacity = snap.hasLiveSignal ? 0.6 + snap.bass * 0.26 + snap.beatPulse * 0.14 : 0.6;
+            const scale = snap.hasLiveSignal ? 1 + snap.beatPulse * 0.04 : 1;
+            auraRef.current.style.opacity = opacity.toFixed(3);
+            auraRef.current.style.transform = snap.hasLiveSignal ? `scale(${scale.toFixed(3)})` : '';
+          }
+          if (artRef.current) {
+            const scale = snap.hasLiveSignal ? 1 + snap.beatPulse * 0.016 : 1;
+            artRef.current.style.transform = snap.hasLiveSignal ? `scale(${scale.toFixed(4)})` : '';
+          }
         }
       }
 
@@ -947,7 +972,7 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
     offsetMs === 0 ? 'On beat' : `${Math.abs(offsetMs / 1000).toFixed(1)}s ${offsetMs > 0 ? 'earlier' : 'later'}`;
 
   const renderWordSweepLine = (text: string, useSweep: boolean, animScopeKey = 'w') => {
-    if (!useSweep || effectiveReducedMotion || activeWordSpans.length === 0) {
+    if (!useSweep || effectiveReducedMotion || activeWordSpans.length === 0 || (!isPlaying && currentTime <= 0.15)) {
       return text;
     }
     if (activeLyricAnim.wordMode) {
@@ -1008,7 +1033,7 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
         />
         <div
           ref={auraRef}
-          className="absolute inset-0 opacity-85 transform-gpu transition-[opacity] duration-500"
+          className="absolute inset-0 opacity-85 transition-[opacity] duration-500"
           style={{
             background: `radial-gradient(ellipse 68% 58% at 22% 28%, ${bannerPalette.glowStrong}, transparent 64%), radial-gradient(ellipse 62% 54% at 80% 74%, ${bannerPalette.glowSoft}, transparent 62%)`,
           }}
@@ -1393,7 +1418,7 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
             <div className="h-7 sm:h-9" aria-hidden="true" />
           )}
 
-          <div className="lyric-stage-3d w-full min-h-[120px] sm:min-h-[170px] flex items-center justify-center">
+          <div className={`${activeLyricAnim.category === '3d' ? 'lyric-stage-3d ' : ''}w-full min-h-[120px] sm:min-h-[170px] flex items-center justify-center`}>
             {activeState.isInstrumentalBreak || focusLines.curIdx < 0 ? (
               <InstrumentalDots
                 active
@@ -1439,9 +1464,9 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
         </div>
       ) : (
         /* FLOW EDITORIAL MODE: 2-column desktop stage (pinned artwork + scrolling lyrics), full-bleed mobile */
-        <div className="relative z-10 flex-1 min-h-0 w-full max-w-[1380px] mx-auto grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)] gap-6 lg:gap-14 xl:gap-20 px-5 sm:px-8 lg:px-12">
+        <div className="relative z-10 flex-1 min-h-0 w-full max-w-[1380px] mx-auto grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-6 lg:gap-14 xl:gap-20 px-5 sm:px-8 lg:px-12">
           {/* Desktop Pinned Artwork & Transport Column */}
-          <aside className="hidden lg:flex flex-col justify-center gap-6 py-4 min-w-0">
+          <aside className="hidden lg:flex flex-col justify-center gap-6 py-4 min-w-0 min-h-0 overflow-hidden">
             <div
               ref={artRef}
               onClick={togglePlayPause}
@@ -1452,8 +1477,8 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
                 if (e.key === 'Enter') togglePlayPause();
               }}
               className={`relative w-full aspect-square rounded-[28px] overflow-hidden nm-banner-neon-border ${
-                isPlaying ? 'nm-banner-neon-border-active' : 'nm-banner-neon-border-paused'
-              } bg-neutral-950 cursor-pointer group transform-gpu`}
+                isPlaying && !effectiveReducedMotion ? 'nm-banner-neon-border-active' : 'nm-banner-neon-border-paused'
+              } bg-neutral-950 cursor-pointer group`}
               style={{
                 boxShadow: `0 28px 64px -18px ${bannerPalette.glowStrong}, 0 12px 28px -12px rgba(0,0,0,0.65)`,
               }}
@@ -1559,12 +1584,12 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
           </aside>
 
           {/* Dominant Scrollable Lyrics Column */}
-          <section className="relative flex-1 min-h-0 min-w-0">
+          <section className="relative h-full min-h-0 min-w-0 overflow-hidden">
             <div
               ref={scrollRef}
               onWheel={handleManualScroll}
               onTouchMove={handleManualScroll}
-              className="relative h-full overflow-y-auto overscroll-contain lyrics-scroll-mask px-1 sm:px-2 lg:pr-6"
+              className="relative h-full w-full overflow-y-auto overscroll-contain lyrics-scroll-mask px-1 sm:px-2 lg:pr-6"
             >
               {loading ? (
                 <LyricsFetchingVisualizer palette={bannerPalette} />
@@ -1642,41 +1667,33 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
                     const isSelected = selectMode && selectedIndices.includes(idx);
                     const selectionFull = selectMode && !isSelected && selectedIndices.length >= MAX_QUOTE_LINES;
 
-                    // Depth-of-field blur & scale (cleared in select mode, when disabled, or on hover via CSS)
+                    // Subtle scale & opacity hierarchy without forcing per-line GPU layers
                     let opacity = 1;
                     let scale = 1;
-                    let blurPx = 0;
 
                     if (selectMode) {
                       opacity = isSelected ? 1 : selectionFull ? 0.34 : 0.62;
                       scale = 1;
-                      blurPx = 0;
                     } else if (isActivelySinging) {
                       opacity = 1;
                       scale = 1.015;
-                      blurPx = 0;
                     } else if (dist === 1) {
-                      opacity = isPast ? 0.38 : 0.56;
-                      scale = 0.965;
-                      blurPx = prefs.depthBlur && !prefersReducedMotion ? 0.45 : 0;
+                      opacity = isPast ? 0.42 : 0.6;
+                      scale = 0.975;
                     } else if (dist === 2) {
-                      opacity = isPast ? 0.27 : 0.39;
-                      scale = 0.945;
-                      blurPx = prefs.depthBlur && !prefersReducedMotion ? 1.1 : 0;
+                      opacity = isPast ? 0.3 : 0.44;
+                      scale = 0.96;
                     } else if (dist === 3) {
-                      opacity = isPast ? 0.2 : 0.28;
-                      scale = 0.93;
-                      blurPx = prefs.depthBlur && !prefersReducedMotion ? 1.6 : 0;
+                      opacity = isPast ? 0.22 : 0.32;
+                      scale = 1;
                     } else {
-                      opacity = isPast ? 0.16 : 0.22;
-                      scale = 0.92;
-                      blurPx = prefs.depthBlur && !prefersReducedMotion ? 1.9 : 0;
+                      opacity = isPast ? 0.18 : 0.26;
+                      scale = 1;
                     }
 
                     // Keep the first couple of lines easy to read during an intro before singing begins
                     if (!selectMode && activeState.activeIndex < 0 && idx <= 2) {
-                      opacity = idx === 0 ? 0.72 : idx === 1 ? 0.48 : 0.34;
-                      blurPx = prefs.depthBlur && !prefersReducedMotion && idx > 0 ? idx * 0.5 : 0;
+                      opacity = idx === 0 ? 0.78 : idx === 1 ? 0.56 : 0.4;
                     }
 
                     return (
@@ -1703,7 +1720,7 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
                           }}
                           style={{
                             opacity,
-                            transform: `scale(${scale}) translateZ(0)`,
+                            transform: !selectMode && scale !== 1 ? `scale(${scale})` : undefined,
                           }}
                           className={`group/line lyrics-line-row w-full text-left origin-left flex items-start justify-between gap-4 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 ${
                             selectMode
@@ -1719,7 +1736,14 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
                             isActivelySinging && !selectMode ? 'drop-shadow-[0_2px_18px_rgba(0,0,0,0.45)]' : ''
                           }`}
                         >
-                          <span dir="auto" className="lyric-stage-3d min-w-0 flex-1 break-words py-0.5">
+                          <span
+                            dir="auto"
+                            className={`${
+                              isActivelySinging && !selectMode && activeLyricAnim.category === '3d'
+                                ? 'lyric-stage-3d '
+                                : ''
+                            }min-w-0 flex-1 break-words py-0.5`}
+                          >
                             {isActivelySinging && !selectMode ? (
                               <span
                                 key={`la-${idx}-${currentTrack.id}-${activeLyricAnim.id}`}

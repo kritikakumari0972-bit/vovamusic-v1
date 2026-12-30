@@ -4,7 +4,21 @@ import { parseEnhancedLrcWords } from '../../utils/lyricsEngine';
 
 const WATERMARK_LINE_REGEX = /(?:lyrics?\s*(?:powered|provided|licensed)\s*by|musixmatch|lrclib|genius\.com|azlyrics|lyricsmint|all\s*rights\s*reserved|www\.[a-z0-9.-]+\.[a-z]{2,})/i;
 
+const memoryLyricsCache = new Map<string, LyricsData>();
+
 export class LyricsService {
+  public static getMemoryCached(trackId: string): LyricsData | null {
+    return memoryLyricsCache.get(trackId) ?? null;
+  }
+
+  private static setMemoryCached(trackId: string, data: LyricsData): void {
+    if (memoryLyricsCache.size >= 60) {
+      const oldest = memoryLyricsCache.keys().next().value;
+      if (oldest) memoryLyricsCache.delete(oldest);
+    }
+    memoryLyricsCache.set(trackId, data);
+  }
+
   private static cleanText(raw: string): string {
     if (!raw) return '';
     return raw
@@ -95,11 +109,14 @@ export class LyricsService {
     options?: { forceRefresh?: boolean; signal?: AbortSignal }
   ): Promise<LyricsData | null> {
     if (!options?.forceRefresh) {
+      const memCached = memoryLyricsCache.get(trackId);
+      if (memCached) return memCached;
+
       const cached = await dbService.getCachedLyrics(trackId);
       // Skip legacy pseudo-synced Lyrics.ovh cache entries so real synced LRC can load
       const isLegacyPseudoSync = Boolean(cached?.provider && /lyrics\.ovh/i.test(cached.provider));
       if (cached && !isLegacyPseudoSync) {
-        return {
+        const sanitized: LyricsData = {
           ...cached,
           lines: cached.lines
             .filter((l) => !WATERMARK_LINE_REGEX.test(l.text))
@@ -110,14 +127,18 @@ export class LyricsService {
           plainLyrics: cached.plainLyrics ? this.cleanText(cached.plainLyrics) : undefined,
           provider: '',
         };
+        this.setMemoryCached(trackId, sanitized);
+        return sanitized;
       }
     }
 
-    const cleanTitle = trackTitle
-      .replace(/\s*\([^)]*\)/g, '')
-      .replace(/\s*\[[^\]]*\]/g, '')
-      .replace(/\s*-\s*from\s+["']?[^"']+["']?/gi, '')
-      .trim();
+    const cleanTitle = (
+      trackTitle
+        .replace(/\s*\([^)]*\)/g, '')
+        .replace(/\s*\[[^\]]*\]/g, '')
+        .replace(/\s*-\s*from\s+["']?[^"']+["']?/gi, '')
+        .trim() || trackTitle.trim()
+    );
     const cleanArtist = artistName.split(',')[0].split('&')[0].trim();
 
     const controller = new AbortController();
@@ -165,6 +186,7 @@ export class LyricsService {
         provider: '',
       };
 
+      this.setMemoryCached(trackId, lyricsData);
       await dbService.saveCachedLyrics(trackId, lyricsData);
       return lyricsData;
     } catch (err: any) {

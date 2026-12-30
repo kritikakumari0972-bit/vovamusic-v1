@@ -174,7 +174,7 @@ export const MiniPlayer: React.FC = () => {
             referrerPolicy="no-referrer"
             decoding="async"
             onError={handleArtworkError}
-            className="w-full h-full object-cover scale-105 opacity-14 saturate-115 [transform:translateZ(0)]"
+            className="w-full h-full object-cover scale-105 opacity-14 saturate-115"
           />
         )}
         <div className="absolute inset-0 bg-[var(--nm-surface-mini-scrim)]" />
@@ -273,7 +273,7 @@ export const MiniPlayer: React.FC = () => {
               </div>
             )}
 
-            {isPlaying && !isBuffering && (
+            {isPlaying && !isBuffering && !showFullPlayer && !showLyricsModal && (
               <div className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/80 border border-white/10 z-10">
                 <LiveBeatVisualizer
                   isPlaying={isPlaying}
@@ -511,7 +511,7 @@ export const MiniPlayer: React.FC = () => {
             >
               <div
                 className={`w-full h-full rounded-full nm-banner-flowing-bar ${
-                  isPlaying ? 'nm-banner-flowing-bar-active' : ''
+                  isPlaying && !showFullPlayer && !showLyricsModal ? 'nm-banner-flowing-bar-active' : ''
                 }`}
                 style={{ transform: progressFlow.barTransform }}
               />
@@ -529,7 +529,7 @@ export const MiniPlayer: React.FC = () => {
               <div
                 data-testid="mini-player-flowing-bar"
                 className={`w-full h-full rounded-full nm-banner-flowing-bar ${
-                  isPlaying ? 'nm-banner-flowing-bar-active' : ''
+                  isPlaying && !showFullPlayer && !showLyricsModal ? 'nm-banner-flowing-bar-active' : ''
                 } transition-transform duration-150 ease-linear`}
                 style={{ transform: progressFlow.barTransform }}
               />

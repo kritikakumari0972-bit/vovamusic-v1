@@ -403,7 +403,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Sidebar Create Playlist Modal */}
       {showCreateModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-4"
           onClick={() => setShowCreateModal(false)}
         >
           <form
