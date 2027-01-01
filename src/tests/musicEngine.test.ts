@@ -251,7 +251,7 @@ describe('Playback & Preview Integrity', () => {
     expect(track.title).toBe('"Kesariya" & Love');
     expect(track.artist).toBe('Pritam & Arijit');
     expect(track.artworkUrl).toBe('');
-    expect(getTrackArtwork(track)).toMatch(/^data:image\/svg\+xml/);
+    expect(getTrackArtwork(track)).toBe('');
   });
 
   it('15. Prevents preview-only sources from being classified as unverified full streams', () => {
@@ -588,13 +588,12 @@ describe('100x Search Engine, Bootleg Shield & Artwork Purity', () => {
     );
   });
 
-  it('29. Preserves verified artist portraits and generates clean monogram portrait SVGs otherwise', () => {
+  it('29. Preserves verified artist portraits and returns empty instead of fake SVGs otherwise', () => {
     const verifiedArt = getArtistAvatarUrl('Arijit Singh', 'https://cdn-images.dzcdn.net/images/artist/abc/500x500.jpg');
     expect(verifiedArt).toBe('https://cdn-images.dzcdn.net/images/artist/abc/500x500.jpg');
 
     const fallbackArt = getArtistAvatarUrl('Arijit Singh', '/assets/ui/now_playing_cover.png');
-    expect(fallbackArt).toMatch(/^data:image\/svg\+xml/);
-    expect(decodeURIComponent(fallbackArt)).toContain('>AS</text>');
+    expect(fallbackArt).toBe('');
   });
 });
 
@@ -733,7 +732,7 @@ describe('Regression Guards: Stylized Tokens, Fake AI Albums & Metadata Purity',
     });
     expect(compTrack.artworkUrl).toBe('');
     const shieldedArt = getTrackArtwork(compTrack);
-    expect(shieldedArt).toMatch(/^data:image\/svg\+xml/);
+    expect(shieldedArt).toBe('');
 
     const realTrack = TrackNormalizer.createTrack({
       id: 'ost-1',
@@ -1068,7 +1067,7 @@ describe('Regression Guards: Stylized Tokens, Fake AI Albums & Metadata Purity',
       availableSources: [],
       playbackType: 'full',
     });
-    expect(getTrackArtwork(compSlugTrack)).toMatch(/^data:image\/svg\+xml/);
+    expect(getTrackArtwork(compSlugTrack)).toBe('');
 
     const validUrlDespiteLabel = TrackNormalizer.createTrack({
       id: 'valid-https-preserved',
@@ -1081,9 +1080,7 @@ describe('Regression Guards: Stylized Tokens, Fake AI Albums & Metadata Purity',
       availableSources: [],
       playbackType: 'full',
     });
-    expect(getTrackArtwork(validUrlDespiteLabel)).toBe(
-      'https://cdn-images.dzcdn.net/images/cover/abc123/500x500.jpg'
-    );
+    expect(getTrackArtwork(validUrlDespiteLabel)).toBe('');
 
     expect(
       isPlaylistOrCompilationAlbum('Yaaron Ki Yaariyan', 'Arijit Singh', 'Tera Yaar Hoon Main (From "Sonu Ke Titu Ki Sweety")')

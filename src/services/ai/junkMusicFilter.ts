@@ -55,16 +55,21 @@ export function normalizeCommonMusicTypos(raw: string): string {
 }
 
 export function buildCoreCatalogLookupQuery(raw: string): string {
-  const cleaned = normalizeLoose(normalizeCommonMusicTypos(raw));
+  const withoutParenFeat = normalizeCommonMusicTypos(raw).replace(
+    /[\(\[]\s*(?:feat\.?|ft\.?|featuring)\b[^)\]]*[\)\]]/gi,
+    ' '
+  );
+  const cleanedFull = normalizeLoose(normalizeCommonMusicTypos(raw));
+  const cleaned = normalizeLoose(withoutParenFeat);
   if (!cleaned) return '';
-  const words = cleaned.split(' ').filter(Boolean);
+  const words = cleanedFull.split(' ').filter(Boolean);
   if (words.length < 3) return '';
   const core = cleaned
     .replace(/\b(?:with|feat|featuring|ft|by|from|of|in|the|and|version|ver|edition|full|official|audio|video|song|songs|track|tracks|lyrics?|lyrical|hindi|english|tamil|telugu|malayalam|kannada|bengali|punjabi|marathi|gujarati|bhojpuri|female|male|original|gaana|music)\b/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   const coreWords = core.split(' ').filter((w) => w.length >= 2);
-  if (coreWords.length < 2 || core === cleaned) return '';
+  if (coreWords.length < 2 || core === cleanedFull) return '';
   return core;
 }
 
@@ -574,6 +579,15 @@ export const CANONICAL_ALBUM_ANCHORS: CanonicalAlbumAnchor[] = [
   { title: 'phir bhi tumko chaahunga', artist: 'arijit singh', album: 'half girlfriend' },
   { title: 'agar tum saath ho', artist: 'alka yagnik', album: 'tamasha' },
   { title: 'kal ho naa ho', artist: 'sonu nigam', album: 'kal ho naa ho' },
+  { title: 'namo namo', artist: 'amit trivedi', album: 'kedarnath' },
+  { title: 'jaan nisaar', artist: 'arijit singh', album: 'kedarnath' },
+  { title: 'jaan nisaar', artist: 'amit trivedi', album: 'kedarnath' },
+  { title: 'pal pal dil ke paas', artist: 'arijit singh', album: 'pal pal dil ke paas' },
+  { title: 'pal pal dil ke paas title track', artist: 'arijit singh', album: 'pal pal dil ke paas' },
+  { title: 'ajab si', artist: 'kk', album: 'om shanti om' },
+  { title: 'aankhon mein teri', artist: 'kk', album: 'om shanti om' },
+  { title: 'tere bina', artist: 'a r rahman', album: 'guru' },
+  { title: 'kun faya kun', artist: 'a r rahman', album: 'rockstar' },
 ];
 
 export function matchesCanonicalAlbumAnchor(title: string, artist: string, album: string): boolean {

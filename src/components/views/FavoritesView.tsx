@@ -30,6 +30,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
   const [favorites, setFavorites] = useState<Track[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('recent');
+  const [heroImgFailed, setHeroImgFailed] = useState(false);
 
   useEffect(() => {
     const syncFavorites = () => {
@@ -85,6 +86,10 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
 
   const heroArt = favorites.length > 0 ? getTrackArtwork(favorites[0]) : '';
 
+  useEffect(() => {
+    setHeroImgFailed(false);
+  }, [heroArt]);
+
   return (
     <div className="space-y-6 pb-10 max-w-6xl mx-auto">
       {/* Ambient Editorial Hero */}
@@ -93,13 +98,14 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-gradient-to-br from-rose-700/45 via-fuchsia-900/25 to-[#0b0910]"
         />
-        {heroArt && (
+        {heroArt && !heroImgFailed && (
           <img
             key={`fav-bg-${heroArt}`}
             src={heroArt}
             alt=""
             aria-hidden="true"
             referrerPolicy="no-referrer"
+            onError={() => setHeroImgFailed(true)}
             className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-105 opacity-14 [transform:translateZ(0)]"
           />
         )}

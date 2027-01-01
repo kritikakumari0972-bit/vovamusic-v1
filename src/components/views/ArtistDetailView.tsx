@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, Play, Shuffle, CheckCircle2, Clock } from 'lucide-react';
+import { ArrowLeft, Play, Shuffle, CheckCircle2, Clock, User } from 'lucide-react';
 import { Track, Album } from '../../types/music';
 import { SearchEngine } from '../../services/api/searchEngine';
 import { usePlayer } from '../../services/player/playerContext';
@@ -28,8 +28,13 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
   const [tracks, setTracks] = useState<Track[]>([]);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [artistAvatar, setArtistAvatar] = useState<string>('');
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const [fanCount, setFanCount] = useState<number | undefined>();
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [artistName, artistAvatar]);
 
   useEffect(() => {
     let mounted = true;
@@ -105,6 +110,7 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
   };
 
   const avatar = getArtistAvatarUrl(artistName, artistAvatar);
+  const showAvatarImg = Boolean(avatar) && !avatarFailed;
 
   return (
     <div className="space-y-8 pb-10 max-w-6xl mx-auto">
@@ -119,33 +125,37 @@ export const ArtistDetailView: React.FC<ArtistDetailViewProps> = ({
 
       {/* Ambient Blurred Artist Hero */}
       <section className="nm-keep-dark relative isolate overflow-hidden rounded-3xl p-6 sm:p-10 bg-[#10111b] border border-white/10 flex flex-col sm:flex-row items-center sm:items-end gap-6">
-        <img
-          key={`art-bg-${artistName}-${avatar}`}
-          src={avatar}
-          alt=""
-          aria-hidden="true"
-          referrerPolicy="no-referrer"
-          className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-105 opacity-18 [transform:translateZ(0)]"
-        />
+        {showAvatarImg && (
+          <img
+            key={`art-bg-${artistName}-${avatar}`}
+            src={avatar}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            onError={() => setAvatarFailed(true)}
+            className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-105 opacity-18 [transform:translateZ(0)]"
+          />
+        )}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#09090f]/92 via-[#09090f]/60 to-[#09090f]/35"
         />
 
         <div className="relative z-10 w-36 h-36 sm:w-44 sm:h-44 rounded-full overflow-hidden bg-neutral-900 border-2 border-white/20 shadow-2xl shrink-0">
-          <img
-            key={`art-av-${artistName}-${avatar}`}
-            src={avatar}
-            alt={artistName}
-            referrerPolicy="no-referrer"
-            onError={(e) => {
-              const fallback = getArtistAvatarUrl(artistName);
-              if ((e.target as HTMLImageElement).src !== fallback) {
-                (e.target as HTMLImageElement).src = fallback;
-              }
-            }}
-            className="w-full h-full object-cover"
-          />
+          {showAvatarImg ? (
+            <img
+              key={`art-av-${artistName}-${avatar}`}
+              src={avatar}
+              alt={artistName}
+              referrerPolicy="no-referrer"
+              onError={() => setAvatarFailed(true)}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-neutral-800 to-neutral-950">
+              <User className="w-14 h-14 text-white/35" />
+            </div>
+          )}
         </div>
 
         <div className="relative z-10 space-y-2 text-center sm:text-left min-w-0 flex-1">

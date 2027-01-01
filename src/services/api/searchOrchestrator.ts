@@ -622,18 +622,13 @@ export class SearchOrchestrator {
       };
       const hasStrongCatalogHit = rawTracks.slice(0, 8).some((tr) => {
         if (MatchingEngine.isJunkTrack(tr.title, tr.artist, trimmed, tr.album)) return false;
-        const effRank = normalizeEffectiveDeezerRank(tr.rank);
+        const rawRank = Number(tr.rank || 0);
+        const effRank = rawRank === 100000 ? 0 : rawRank;
         const sourcesCount = new Set((tr.availableSources || []).map((s) => s.provider)).size;
-        const tCore = MatchingEngine.extractCoreTitle(tr.title);
-        const isExactSingleStudio =
-          Boolean(qCoreNorm && tCore && tCore === qCoreNorm) &&
-          (tr.primarySource === 'saavn' || tr.primarySource === 'deezer' || tr.primarySource === 'itunes') &&
-          !(tr.playCount && tr.playCount > 0 && tr.playCount < 1_000);
         const hasPop =
-          (tr.playCount || 0) >= 5_000 ||
-          effRank >= 80_000 ||
-          sourcesCount >= 2 ||
-          isExactSingleStudio;
+          (tr.playCount || 0) >= 50_000 ||
+          effRank >= 120_000 ||
+          sourcesCount >= 2;
         return hasPop && isDirectExactTrack(tr);
       });
       if (

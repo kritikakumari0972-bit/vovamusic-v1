@@ -77,8 +77,13 @@ describe('Dynamic Song-Banner Neon Palette Engine', () => {
     expect(palette.tertiary).toMatch(/^#[0-9a-f]{6}$/i);
   });
 
-  it('extracts embedded stop colors cleanly from SVG fallback artwork URLs', () => {
-    const svgUrl = generateDistinctiveArtworkUrl('Kesariya', 'Arijit Singh');
+  it('extracts embedded stop colors cleanly from legacy SVG data URLs while returning empty from generateDistinctiveArtworkUrl', () => {
+    expect(generateDistinctiveArtworkUrl('Kesariya', 'Arijit Singh')).toBe('');
+    const svgUrl =
+      'data:image/svg+xml;utf8,' +
+      encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g"><stop offset="0%" stop-color="#f97316"/><stop offset="100%" stop-color="#ec4899"/></linearGradient></defs></svg>'
+      );
     const palette = extractPaletteFromSvgDataUrl(svgUrl, 'kesariya');
 
     expect(palette).not.toBeNull();

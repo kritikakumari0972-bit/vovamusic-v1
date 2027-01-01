@@ -21,16 +21,17 @@ describe('artworkHelper', () => {
     expect(art.startsWith('data:image/svg')).toBe(false);
   });
 
-  it('ignores legacy saved SVG data URIs and falls back to HTTPS or YouTube thumbnail', () => {
-    const fakeSvg = generateDistinctiveArtworkUrl('Kesariya', 'Arijit Singh');
+  it('eliminates fake SVG generation and strips legacy SVG data URIs while falling back to HTTPS or YouTube thumbnail', () => {
+    expect(generateDistinctiveArtworkUrl('Kesariya', 'Arijit Singh')).toBe('');
+    const legacySvg = 'data:image/svg+xml;utf8,%3Csvg%3E%3C/svg%3E';
     const realUrl = 'https://c.saavncdn.com/191/Brahmastra-Hindi-2022-500x500.jpg';
 
-    expect(normalizeArtworkUrl(fakeSvg)).toBe('');
+    expect(normalizeArtworkUrl(legacySvg)).toBe('');
 
     const art = getTrackArtwork({
       title: 'Kesariya',
       artist: 'Arijit Singh',
-      customArtworkUrl: fakeSvg,
+      customArtworkUrl: legacySvg,
       artworkUrl: realUrl,
     });
     expect(art).toBe(realUrl);
@@ -38,10 +39,18 @@ describe('artworkHelper', () => {
     const ytFallback = getTrackArtwork({
       title: 'Kesariya',
       artist: 'Arijit Singh',
-      artworkUrl: fakeSvg,
+      artworkUrl: legacySvg,
       youtubeVideoId: 'BddP6PYo2gs',
     });
     expect(ytFallback).toBe('https://i.ytimg.com/vi/BddP6PYo2gs/hqdefault.jpg');
+
+    expect(
+      getTrackArtwork({
+        title: 'Kesariya',
+        artist: 'Arijit Singh',
+        artworkUrl: legacySvg,
+      })
+    ).toBe('');
   });
 
   it('preserves user-uploaded raster custom covers', () => {

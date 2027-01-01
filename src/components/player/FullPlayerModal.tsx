@@ -39,7 +39,7 @@ import {
 import { usePlayer, usePlayerTime } from '../../services/player/playerContext';
 import { audioEqualizerEngine } from '../../services/player/audioEqualizerEngine';
 import { dbService } from '../../services/storage/indexedDbService';
-import { normalizeArtworkUrl } from '../../utils/artworkHelper';
+import { getTrackArtwork } from '../../utils/artworkHelper';
 import { TrackArtworkImage } from '../common/TrackArtworkImage';
 import { AddToPlaylistModal } from '../track/AddToPlaylistModal';
 import { SleepTimerModal } from './SleepTimerModal';
@@ -234,13 +234,7 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean; isOccluded?: boole
     }
     const nextSnapshot = {
       id: currentTrack.id,
-      artwork:
-        normalizeArtworkUrl(currentTrack.customArtworkUrl) ||
-        normalizeArtworkUrl(currentTrack.highResArtworkUrl) ||
-        normalizeArtworkUrl(currentTrack.artworkUrl) ||
-        (currentTrack.youtubeVideoId && /^[a-zA-Z0-9_-]{8,16}$/.test(currentTrack.youtubeVideoId)
-          ? `https://i.ytimg.com/vi/${currentTrack.youtubeVideoId}/hqdefault.jpg`
-          : ''),
+      artwork: getTrackArtwork(currentTrack),
       title: currentTrack.title,
       primary: bannerPalette.primary,
       secondary: bannerPalette.secondary,

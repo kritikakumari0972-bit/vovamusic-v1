@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { usePlayer, usePlayerTime } from '../../services/player/playerContext';
 import { audioEqualizerEngine } from '../../services/player/audioEqualizerEngine';
-import { normalizeArtworkUrl } from '../../utils/artworkHelper';
+import { getTrackArtwork } from '../../utils/artworkHelper';
 import { SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
 import { LiveBeatVisualizer } from '../common/LiveBeatVisualizer';
 import { useTrackBannerPalette } from '../../hooks/useTrackBannerPalette';
@@ -81,13 +81,7 @@ export const MiniPlayer: React.FC = () => {
       prevTrackSnapshotRef.current = null;
       return;
     }
-    const nextArt =
-      normalizeArtworkUrl(currentTrack.customArtworkUrl) ||
-      normalizeArtworkUrl(currentTrack.highResArtworkUrl) ||
-      normalizeArtworkUrl(currentTrack.artworkUrl) ||
-      (currentTrack.youtubeVideoId && /^[a-zA-Z0-9_-]{8,16}$/.test(currentTrack.youtubeVideoId)
-        ? `https://i.ytimg.com/vi/${currentTrack.youtubeVideoId}/hqdefault.jpg`
-        : '');
+    const nextArt = getTrackArtwork(currentTrack);
     const prev = prevTrackSnapshotRef.current;
     if (prev && prev.id !== currentTrack.id) {
       setOutgoingMiniCover({

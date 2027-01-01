@@ -115,7 +115,7 @@ describe('Topic/Genre Search Detector & UI Structural Guarantees', () => {
   it('wires 12-hour personalized cache, Picked For You shelf, and Party Hits shelf in HomeView.tsx', () => {
     const homeViewPath = path.resolve(process.cwd(), 'src/components/views/HomeView.tsx');
     const src = fs.readFileSync(homeViewPath, 'utf8');
-    expect(src).toContain('novamusic_home_feed_cache_v3');
+    expect(src).toContain('novamusic_home_feed_cache_v4');
     expect(src).toContain('getClient12HourCycleKey');
     expect(src).toContain('sectionId="cat-recommended"');
     expect(src).toContain('sectionId="cat-party"');

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Track } from '../types/music';
 import {
   getTrackArtwork,
+  isLiveConcertAlbum,
+  isPlaylistOrCompilationAlbum,
   normalizeArtworkUrl,
 } from '../utils/artworkHelper';
 
@@ -26,8 +28,13 @@ export function buildTrackArtworkCandidates(
   }
   pushUnique(track.customArtworkUrl);
   pushUnique(getTrackArtwork(track));
-  pushUnique(track.highResArtworkUrl);
-  pushUnique(track.artworkUrl);
+  const rejectCompilationOrLive =
+    isPlaylistOrCompilationAlbum(track.album, track.artist, track.title) ||
+    isLiveConcertAlbum(track.album);
+  if (!rejectCompilationOrLive) {
+    pushUnique(track.highResArtworkUrl);
+    pushUnique(track.artworkUrl);
+  }
 
   if (
     track.youtubeVideoId &&
@@ -98,7 +105,7 @@ interface FailureState {
 
 /**
  * Synchronous, zero-flash resilient artwork selector:
- * - Never emits fake data:image/svg+xml banners onto UI tracks.
+ * - Never emits fake synthetic SVG banners onto UI tracks.
  * - Cascades across direct -> retry param -> /api/artwork/proxy -> secondary URLs -> YouTube thumbnail -> /api/artwork/resolve.
  */
 export function useResilientArtwork(
@@ -111,6 +118,7 @@ export function useResilientArtwork(
       track?.id,
       track?.title,
       track?.artist,
+      track?.album,
       track?.customArtworkUrl,
       track?.highResArtworkUrl,
       track?.artworkUrl,
@@ -141,7 +149,7 @@ export function useResilientArtwork(
     return candidates;
   }, [candidates, cachedRemoteUrl]);
 
-  const scopeKey = `${track?.id || 'none'}::${allCandidates[0] || ''}`;
+  const scopeKey = `${track?.id || 'none'}::${candidates.join('|')}`;
 
   const [failureState, setFailureState] = useState<FailureState>({
     scopeKey,
@@ -159,6 +167,19 @@ export function useResilientArtwork(
           stage: 'direct',
           failed: false,
         };
+
+  const remoteIndex = cachedRemoteUrl ? allCandidates.indexOf(cachedRemoteUrl) : -1;
+  const recoveredFromRemote = Boolean(
+    activeState.failed && remoteIndex >= 0 && activeState.candidateIndex < remoteIndex
+  );
+  const effectiveState: FailureState = recoveredFromRemote
+    ? {
+        scopeKey,
+        candidateIndex: remoteIndex,
+        stage: 'direct',
+        failed: false,
+      }
+    : activeState;
 
   useEffect(() => {
     if (!trackTitle) return;
@@ -180,19 +201,19 @@ export function useResilientArtwork(
     };
   }, [trackTitle, trackArtist, trackYtId, remoteScopeKey, candidates.length, activeState.failed]);
 
-  const currentCandidate = allCandidates[activeState.candidateIndex];
+  const currentCandidate = allCandidates[effectiveState.candidateIndex];
   const src =
-    activeState.failed || !currentCandidate
+    effectiveState.failed || !currentCandidate
       ? ''
-      : activeState.stage === 'proxy' && /^https:\/\//i.test(currentCandidate)
+      : effectiveState.stage === 'proxy' && /^https:\/\//i.test(currentCandidate)
       ? `/api/artwork/proxy?url=${encodeURIComponent(currentCandidate)}`
-      : activeState.stage === 'retry'
+      : effectiveState.stage === 'retry'
       ? appendArtworkRetryParam(currentCandidate)
       : currentCandidate;
 
   const handleError = useCallback(() => {
     setFailureState((prev) => {
-      const base: FailureState =
+      let base: FailureState =
         prev.scopeKey === scopeKey
           ? prev
           : {
@@ -201,6 +222,15 @@ export function useResilientArtwork(
               stage: 'direct',
               failed: false,
             };
+
+      if (base.failed && remoteIndex >= 0 && base.candidateIndex < remoteIndex) {
+        base = {
+          scopeKey,
+          candidateIndex: remoteIndex,
+          stage: 'direct',
+          failed: false,
+        };
+      }
 
       if (base.failed) return base;
 
@@ -233,11 +263,11 @@ export function useResilientArtwork(
         failed: true,
       };
     });
-  }, [scopeKey, allCandidates]);
+  }, [scopeKey, allCandidates, remoteIndex]);
 
   return {
     src,
-    hasError: activeState.failed || !src,
+    hasError: effectiveState.failed || !src,
     handleError,
   };
 }

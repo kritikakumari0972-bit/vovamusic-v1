@@ -202,6 +202,77 @@ export function hasUnrequestedFeatVariant(rawTitle: string, rawQuery: string): b
   return !guestTokens.some((tok) => qNorm.includes(tok));
 }
 
+const ROMAN_TO_DIGIT: Record<string, string> = {
+  ii: '2',
+  iii: '3',
+  iv: '4',
+  v: '5',
+  vi: '6',
+  vii: '7',
+  viii: '8',
+};
+
+function normalizeSequelToken(rawTok: string): string {
+  const t = String(rawTok || '').toLowerCase().trim();
+  if (!t) return '';
+  if (ROMAN_TO_DIGIT[t]) return ROMAN_TO_DIGIT[t];
+  return t.replace(/\.0$/, '');
+}
+
+/**
+ * Extracts explicit sequel / part marker (e.g. "2" from "80 LAKH 2" or "Part 2", "2.0" -> "2"),
+ * while never confusing leading title numbers (e.g. "80 Lakh", "52 Bars", "295", "505").
+ */
+export function extractSequelMarker(rawTitle: string): string {
+  const core = extractCoreTitleStrict(rawTitle || '');
+  if (!core) return '';
+
+  const partMatch = core.match(/\b(?:part|pt|vol|volume|chapter|ch|season)\s*\.?\s*([2-9]|1[0-5]|ii|iii|iv|v|vi)\b/i);
+  if (partMatch?.[1]) {
+    return normalizeSequelToken(partMatch[1]);
+  }
+
+  const decMatch = String(rawTitle || '')
+    .toLowerCase()
+    .replace(/[\(\[]\s*(?:feat|ft|featuring|from)\b[^)\]]*[\)\]]/gi, ' ')
+    .match(/[a-z].*?\b([2-9]\.0)\b/);
+  if (decMatch?.[1]) {
+    return normalizeSequelToken(decMatch[1]);
+  }
+
+  const tokens = core.split(/\s+/).filter(Boolean);
+  if (tokens.length >= 2) {
+    const last = tokens[tokens.length - 1];
+    const prev = tokens[tokens.length - 2];
+    const hasAlphabeticPrev = /[a-z]/.test(tokens.slice(0, -1).join(' '));
+    // Match trailing "2..9" or Roman "ii..vi", ignoring dates/years or "1" unless Part 1
+    if (
+      hasAlphabeticPrev &&
+      !/^(?:part|pt|vol|volume|chapter|ch|season)$/.test(prev) &&
+      (/^[2-9]$/.test(last) || /^(?:ii|iii|iv|v|vi)$/.test(last))
+    ) {
+      return normalizeSequelToken(last);
+    }
+  }
+
+  return '';
+}
+
+export function hasUnrequestedSequelOrPartNumber(candidateTitle: string, rawQuery: string): boolean {
+  const candMarker = extractSequelMarker(candidateTitle);
+  if (!candMarker) return false;
+  const queryMarker = extractSequelMarker(rawQuery);
+  if (queryMarker === candMarker) return false;
+
+  const qNorm = normalizeTextForMatch(rawQuery || '');
+  if (!qNorm) return true;
+  const qTokens = qNorm.split(/\s+/).filter(Boolean);
+  if (qTokens.some((tok) => normalizeSequelToken(tok) === candMarker)) {
+    return false;
+  }
+  return true;
+}
+
 const COMPOUND_SPLIT_PREFIX_RE = /^(bad|good|big|old|new|hot|cold|dark|high|low|top|one|two|red|blue|gold|dead|sad|mad|soft|hard|wild|real|fake|last|first|fast|slow|rock|pop|sun|moon|star|day|night|rain|fire|ice|heart|soul|mind|play|super|hyper|ultra|over|under|black|white|sweet|dirty|crazy|free|deep|full|long|hard)$/i;
 const COMPOUND_SPLIT_SUFFIX_RE = /^(boy|boys|girl|girls|man|men|woman|women|star|stars|night|nights|day|days|time|way|life|love|song|songs|beat|beats|king|queen|mind|eyes|out|back|down|up|light|lights|burn|side|line|game|town|land|ride|step|drop|flip|work|home|world)$/i;
 
@@ -728,7 +799,9 @@ export function hasGroundedQueryRelationship(input: GroundingEvaluationInput): {
         (aliasResolvedQ.length >= 6 && classicTKey.startsWith(`${aliasResolvedQ} `)))
   );
 
+  const unrequestedSequel = hasUnrequestedSequelOrPartNumber(input.title, input.cleanQuery || input.rawQuery);
   const directTitleHit =
+    !unrequestedSequel &&
     Boolean(
       canonicalAliasMatch ||
         (coreTitle &&
@@ -947,13 +1020,16 @@ export function isVerifiedTrackRelevant(input: VerifiedTrackScoreInput): boolean
 
   if (!coreT || !candTargetNorm) return false;
 
+  const unrequestedSequel = hasUnrequestedSequelOrPartNumber(input.trackTitle, input.targetTitle);
   const exactTitle =
-    coreT === candTargetNorm ||
-    (Boolean(candTargetLookup) && lookupT === candTargetLookup);
+    !unrequestedSequel &&
+    (coreT === candTargetNorm ||
+      (Boolean(candTargetLookup) && lookupT === candTargetLookup));
   const titleMatched =
-    exactTitle ||
-    tokenFuzzySim(candTargetNorm, coreT) >= 0.78 ||
-    (phraseCoverageStrict(candTargetNorm, coreT) >= 0.65 && phraseCoverageStrict(coreT, candTargetNorm) >= 0.55);
+    !unrequestedSequel &&
+    (exactTitle ||
+      tokenFuzzySim(candTargetNorm, coreT) >= 0.78 ||
+      (phraseCoverageStrict(candTargetNorm, coreT) >= 0.65 && phraseCoverageStrict(coreT, candTargetNorm) >= 0.55));
 
   if (!titleMatched) return false;
 

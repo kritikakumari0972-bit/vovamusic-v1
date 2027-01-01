@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Track } from '../types/music';
-import { getTrackArtwork, generateDistinctiveArtworkUrl } from '../utils/artworkHelper';
+import { getTrackArtwork } from '../utils/artworkHelper';
 import {
   ArtworkNeonPalette,
   DEFAULT_NEON_PALETTE,
@@ -18,11 +18,7 @@ export function useTrackBannerPalette(
   track: Track | null | undefined,
   imgError = false
 ): ArtworkNeonPalette {
-  const artworkUrl = track
-    ? imgError
-      ? generateDistinctiveArtworkUrl(track.title, track.artist)
-      : getTrackArtwork(track)
-    : '';
+  const artworkUrl = track && !imgError ? getTrackArtwork(track) : '';
   const seedKey = track ? `${track.id}:${track.title}:${track.artist}` : '';
 
   const [palette, setPalette] = useState<ArtworkNeonPalette>(() => {

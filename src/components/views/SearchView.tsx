@@ -17,6 +17,7 @@ import {
   Disc3,
   ListPlus,
   TrendingUp,
+  User,
 } from 'lucide-react';
 import { Track, Artist, Album, SearchIntent } from '../../types/music';
 import { SearchEngine } from '../../services/api/searchEngine';
@@ -40,6 +41,7 @@ import { TrackArtworkImage } from '../common/TrackArtworkImage';
 import {
   artistsShareVerifiedPerson,
   extractTrackVariantTag,
+  hasUnrequestedSequelOrPartNumber,
   isTributeOrImpostorArtist,
 } from '../../services/ai/songDetectorGuardrails';
 import { shouldSuppressCoverAlbum, scoreSearchAlbum } from '../../services/ai/junkMusicFilter';
@@ -69,6 +71,7 @@ function applyBannerContinuityAndGuard(
     preferredBanner &&
     bannerArt &&
     !isCompilationArtworkUrl(bannerArt) &&
+    !isPlaylistOrCompilationAlbum(preferredBanner.title, preferredBanner.subtitle, preferredBanner.title, searchText) &&
     !/^https?:\/\/i\.ytimg\.com\//i.test(bannerArt)
   ) {
     const bannerCore = MatchingEngine.extractCoreTitle(preferredBanner.title);
@@ -183,6 +186,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const [activeTab, setActiveTab] = useState<'all' | 'songs' | 'artists' | 'albums'>('all');
   const [selectedTrackForPlaylist, setSelectedTrackForPlaylist] = useState<Track | null>(null);
   const [searched, setSearched] = useState(false);
+  const [failedArtistImgs, setFailedArtistImgs] = useState<Set<string>>(() => new Set());
 
   // Suggested popular searches & natural category queries
   const suggestedQueries = [
@@ -405,22 +409,27 @@ export const SearchView: React.FC<SearchViewProps> = ({
         /\b(?:movie|film|series|show|theme|rain)\b/i.test(q));
 
     try {
-      const [aiSettled, catalogSettled] = await Promise.allSettled([
-        preIntent.isCategorySearch
-          ? Promise.resolve(null)
-          : SearchEngine.detectWithAi(q, controller.signal),
-        SearchEngine.searchComprehensive(q, controller.signal, { skipAiDetect: true }),
-      ]);
+      let aiRes: Awaited<ReturnType<typeof SearchEngine.detectWithAi>> | null = null;
+      let catalogData: Awaited<ReturnType<typeof SearchEngine.searchComprehensive>> | null = null;
 
-      if (controller.signal.aborted) return;
-
-      const aiRes = aiSettled.status === 'fulfilled' ? aiSettled.value : null;
-      let catalogData = catalogSettled.status === 'fulfilled' ? catalogSettled.value : null;
+      if (isUrlOrClueOrLyric && !preIntent.isCategorySearch) {
+        const [aiSettled, catalogSettled] = await Promise.allSettled([
+          SearchEngine.detectWithAi(q, controller.signal),
+          SearchEngine.searchComprehensive(q, controller.signal, { skipAiDetect: true }),
+        ]);
+        if (controller.signal.aborted) return;
+        aiRes = aiSettled.status === 'fulfilled' ? aiSettled.value : null;
+        catalogData = catalogSettled.status === 'fulfilled' ? catalogSettled.value : null;
+      } else {
+        catalogData = await SearchEngine.searchComprehensive(q, controller.signal, { skipAiDetect: true });
+        if (controller.signal.aborted) return;
+      }
 
       const isCat = Boolean(preIntent.isCategorySearch || catalogData?.intent?.isCategorySearch);
       // Never let AI detection hijack a strong exact song-title (or title+artist) match already returned by catalog search
       const qCoreNorm = MatchingEngine.extractCoreTitle(q);
       const isTrackExactForQuery = (t: Track) => {
+        if (hasUnrequestedSequelOrPartNumber(t.title || '', q)) return false;
         const tCore = MatchingEngine.extractCoreTitle(t.title);
         if (!qCoreNorm || !tCore) return false;
         if (
@@ -442,18 +451,30 @@ export const SearchView: React.FC<SearchViewProps> = ({
         const rawRank = Number(t.rank || 0);
         const effRank = rawRank === 100000 ? 0 : rawRank;
         const srcCount = new Set((t.availableSources || []).map((s) => s.provider)).size;
-        const isExactSingleStudio = Boolean(
-          isTrackExactForQuery(t) &&
-            (t.primarySource === 'saavn' || t.primarySource === 'deezer' || t.primarySource === 'itunes') &&
-            !isPlaylistOrCompilationAlbum(t.album, t.artist, t.title, q) &&
-            ((t.playCount || 0) === 0 || (t.playCount || 0) >= 1_000)
-        );
-        return (t.playCount || 0) >= 5_000 || effRank >= 80_000 || srcCount >= 2 || isExactSingleStudio;
+        return (t.playCount || 0) >= 50_000 || effRank >= 120_000 || srcCount >= 2;
       };
       const strongDirectCatalogTrack =
         !isCat && !hasExplicitNonTitleCue && wordCount <= 6
-          ? (catalogData?.tracks || []).slice(0, 3).find((t) => isTrackExactForQuery(t) && isTrackAuthoritative(t))
+          ? (catalogData?.tracks || []).slice(0, 3).find((t: Track) => isTrackExactForQuery(t) && isTrackAuthoritative(t))
           : undefined;
+      const primaryCatArtist = catalogData?.intent?.detectedPrimaryArtist?.name || '';
+      const queryMatchesPrimaryArtist = Boolean(
+        primaryCatArtist &&
+          (MatchingEngine.phraseTokenCoverage(q, primaryCatArtist) >= 0.78 ||
+            MatchingEngine.phraseTokenCoverage(primaryCatArtist, q) >= 0.85)
+      );
+      const isDirectCatalogArtist = Boolean(
+        !isCat &&
+          !isUrlOrClueOrLyric &&
+          catalogData?.intent?.isArtistQuery &&
+          queryMatchesPrimaryArtist
+      );
+
+      if (!isUrlOrClueOrLyric && !isCat && !strongDirectCatalogTrack && !isDirectCatalogArtist) {
+        aiRes = await SearchEngine.detectWithAi(q, controller.signal);
+        if (controller.signal.aborted) return;
+      }
+
       const aiDiffersFromDirectQuery = Boolean(
         strongDirectCatalogTrack && aiRes?.verifiedTrack && !isTrackExactForQuery(aiRes.verifiedTrack)
       );
@@ -464,12 +485,6 @@ export const SearchView: React.FC<SearchViewProps> = ({
           !aiDiffersFromDirectQuery
       );
       const aiDetMode = aiHasValidMatch ? aiRes?.aiDetection?.detectedFromMode : undefined;
-      const primaryCatArtist = catalogData?.intent?.detectedPrimaryArtist?.name || '';
-      const queryMatchesPrimaryArtist = Boolean(
-        primaryCatArtist &&
-          (MatchingEngine.phraseTokenCoverage(q, primaryCatArtist) >= 0.78 ||
-            MatchingEngine.phraseTokenCoverage(primaryCatArtist, q) >= 0.85)
-      );
       const aiFoundMovieSoundtrack = Boolean(!isCat && aiHasValidMatch && aiDetMode === 'movie');
       const aiFoundLyricOrClue = Boolean(
         !isCat &&
@@ -479,12 +494,9 @@ export const SearchView: React.FC<SearchViewProps> = ({
           (aiDetMode === 'lyrics' || aiDetMode === 'clue' || aiDetMode === 'url' || aiDetMode === 'typo')
       );
       const isDirectArtistSearch = Boolean(
-        !isCat &&
-          !isUrlOrClueOrLyric &&
+        isDirectCatalogArtist &&
           !aiFoundLyricOrClue &&
-          !aiFoundMovieSoundtrack &&
-          catalogData?.intent?.isArtistQuery &&
-          queryMatchesPrimaryArtist
+          !aiFoundMovieSoundtrack
       );
       const detectedTitle =
         !isCat && !isDirectArtistSearch && aiHasValidMatch ? aiRes?.aiDetection?.canonicalTitle?.trim() || '' : '';
@@ -577,7 +589,8 @@ export const SearchView: React.FC<SearchViewProps> = ({
       const isStrongOriginalOrCatalog = (t: Track) =>
         (t.playCount || 0) >= 15000 ||
         (t.rank && t.rank !== 100000 && t.rank >= 120000) ||
-        (t.availableSources?.length || 0) >= 2;
+        (t.availableSources?.length || 0) >= 2 ||
+        (isTrackExactForQuery(t) && !isTributeOrImpostorArtist(t.artist || '', q));
       const cleanedNonSpam = dedupedTracks.filter(
         (t) =>
           (aiHasValidMatch && aiRes?.verifiedTrack && (t.id === aiRes.verifiedTrack.id || MatchingEngine.isSameRecording(t, aiRes.verifiedTrack, canonicalKeywords || q))) ||
@@ -599,11 +612,13 @@ export const SearchView: React.FC<SearchViewProps> = ({
           aiDetMode === 'typo' ||
           isUrlOrClueOrLyric ||
           /\s+x\s+/i.test(q);
+        const aiIsUnrequestedSequel = hasUnrequestedSequelOrPartNumber(aiRes.verifiedTrack.title || '', q);
         const topIsStrongerCatalog =
           !mustPinDetected &&
           orderedPool.length > 0 &&
           verifiedIndex !== 0 &&
-          ((isTrackExactForQuery(orderedPool[0]) && isTrackAuthoritative(orderedPool[0]) && !isTrackExactForQuery(aiRes.verifiedTrack)) ||
+          ((isTrackExactForQuery(orderedPool[0]) && aiIsUnrequestedSequel) ||
+            (isTrackExactForQuery(orderedPool[0]) && isTrackAuthoritative(orderedPool[0]) && !isTrackExactForQuery(aiRes.verifiedTrack)) ||
             (MatchingEngine.phraseTokenCoverage(q, `${orderedPool[0].title} ${orderedPool[0].artist}`) >= 0.72 &&
               ((orderedPool[0].playCount || 0) >= 50_000 || (orderedPool[0].rank || 0) >= 150_000) &&
               (orderedPool[0].playCount || 0) >= (aiRes.verifiedTrack.playCount || 0)));
@@ -627,7 +642,15 @@ export const SearchView: React.FC<SearchViewProps> = ({
           nextIntent.correctedQuery = movieLabel;
         }
       } else if (hasDetectedRealSong && detectedTitle) {
-        const titleAlreadyInQuery = MatchingEngine.phraseTokenCoverage(q, detectedTitle) >= 0.72;
+        const detCore = MatchingEngine.extractCoreTitle(detectedTitle);
+        const titleAlreadyInQuery = Boolean(
+          MatchingEngine.phraseTokenCoverage(q, detectedTitle) >= 0.72 ||
+            (qCoreNorm &&
+              detCore &&
+              (qCoreNorm === detCore ||
+                (MatchingEngine.phraseTokenCoverage(qCoreNorm, detCore) >= 0.75 &&
+                  MatchingEngine.phraseTokenCoverage(detCore, qCoreNorm) >= 0.75)))
+        );
         if (!titleAlreadyInQuery || aiDetMode === 'typo') {
           const displayLabel =
             detectedArtist && detectedArtist.toLowerCase() !== 'popular artist'
@@ -1028,16 +1051,21 @@ export const SearchView: React.FC<SearchViewProps> = ({
               );
               const queueForArtist = artistTracks.length > 0 ? artistTracks : results;
 
+              const showArtImg = Boolean(artImg) && !failedArtistImgs.has(artImg);
+
               return (
                 <section className="nm-keep-dark relative isolate overflow-hidden rounded-2xl bg-[#10111b] border border-white/10 p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-5">
-                  <img
-                    key={`sv-art-bg-${primaryArt.name}-${artImg}`}
-                    src={artImg}
-                    alt=""
-                    aria-hidden="true"
-                    referrerPolicy="no-referrer"
-                    className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-105 opacity-16 [transform:translateZ(0)]"
-                  />
+                  {showArtImg && (
+                    <img
+                      key={`sv-art-bg-${primaryArt.name}-${artImg}`}
+                      src={artImg}
+                      alt=""
+                      aria-hidden="true"
+                      referrerPolicy="no-referrer"
+                      onError={() => setFailedArtistImgs((prev) => new Set(prev).add(artImg))}
+                      className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-105 opacity-16 [transform:translateZ(0)]"
+                    />
+                  )}
                   <div
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#09090f]/92 via-[#09090f]/75 to-[#09090f]/60"
@@ -1049,19 +1077,20 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     className="relative z-10 flex items-center gap-4 sm:gap-5 min-w-0 flex-1 w-full text-left cursor-pointer group"
                   >
                     <div className="w-20 h-20 rounded-full overflow-hidden bg-neutral-900 border border-white/20 shrink-0 shadow-xl">
-                      <img
-                        key={`sv-art-av-${primaryArt.name}-${artImg}`}
-                        src={artImg}
-                        alt={primaryArt.name}
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          const fb = getArtistAvatarUrl(primaryArt.name);
-                          if ((e.target as HTMLImageElement).src !== fb) {
-                            (e.target as HTMLImageElement).src = fb;
-                          }
-                        }}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
+                      {showArtImg ? (
+                        <img
+                          key={`sv-art-av-${primaryArt.name}-${artImg}`}
+                          src={artImg}
+                          alt={primaryArt.name}
+                          referrerPolicy="no-referrer"
+                          onError={() => setFailedArtistImgs((prev) => new Set(prev).add(artImg))}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-neutral-800 to-neutral-950">
+                          <User className="w-8 h-8 text-white/40" />
+                        </div>
+                      )}
                     </div>
 
                     <div className="min-w-0 space-y-1">
@@ -1125,7 +1154,10 @@ export const SearchView: React.FC<SearchViewProps> = ({
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
-                {artists.slice(0, 6).map((art, idx) => (
+                {artists.slice(0, 6).map((art, idx) => {
+                  const artCardImg = getArtistAvatarUrl(art.name, art.imageUrl);
+                  const showArtCardImg = Boolean(artCardImg) && !failedArtistImgs.has(artCardImg);
+                  return (
                   <button
                     key={`top-art-${art.id}-${idx}`}
                     type="button"
@@ -1133,24 +1165,26 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     className="group w-full p-3 rounded-2xl bg-white/[0.025] hover:bg-white/[0.07] border border-transparent hover:border-white/10 transition cursor-pointer text-center flex flex-col items-center"
                   >
                     <div className="w-24 h-24 rounded-full overflow-hidden bg-neutral-900 mb-3 border border-white/10 shadow-md">
-                      <img
-                        key={`sv-top-art-card-${art.id}-${getArtistAvatarUrl(art.name, art.imageUrl)}`}
-                        src={getArtistAvatarUrl(art.name, art.imageUrl)}
-                        alt={art.name}
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          const fb = getArtistAvatarUrl(art.name);
-                          if ((e.target as HTMLImageElement).src !== fb) {
-                            (e.target as HTMLImageElement).src = fb;
-                          }
-                        }}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
+                      {showArtCardImg ? (
+                        <img
+                          key={`sv-top-art-card-${art.id}-${artCardImg}`}
+                          src={artCardImg}
+                          alt={art.name}
+                          referrerPolicy="no-referrer"
+                          onError={() => setFailedArtistImgs((prev) => new Set(prev).add(artCardImg))}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-neutral-800 to-neutral-950">
+                          <User className="w-8 h-8 text-white/40" />
+                        </div>
+                      )}
                     </div>
                     <h3 className="font-semibold text-xs text-white truncate max-w-full">{art.name}</h3>
                     <p className="text-[11px] text-neutral-400 truncate max-w-full mt-0.5">{art.genre || 'Artist'}</p>
                   </button>
-                ))}
+                  );
+                })}
               </div>
             </section>
           )}
@@ -1390,7 +1424,10 @@ export const SearchView: React.FC<SearchViewProps> = ({
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
-                {(activeTab === 'artists' ? artists : artists.slice(0, 6)).map((art, idx) => (
+                {(activeTab === 'artists' ? artists : artists.slice(0, 6)).map((art, idx) => {
+                  const artCardImg = getArtistAvatarUrl(art.name, art.imageUrl);
+                  const showArtCardImg = Boolean(artCardImg) && !failedArtistImgs.has(artCardImg);
+                  return (
                   <button
                     key={`${art.id}-${idx}`}
                     type="button"
@@ -1398,19 +1435,20 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     className="group w-full p-3 rounded-2xl bg-white/[0.025] hover:bg-white/[0.07] border border-transparent hover:border-white/10 transition cursor-pointer text-center flex flex-col items-center"
                   >
                     <div className="w-24 h-24 rounded-full overflow-hidden bg-neutral-900 mb-3 border border-white/10 shadow-md">
-                      <img
-                        key={`sv-art-card-${art.id}-${getArtistAvatarUrl(art.name, art.imageUrl)}`}
-                        src={getArtistAvatarUrl(art.name, art.imageUrl)}
-                        alt={art.name}
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          const fb = getArtistAvatarUrl(art.name);
-                          if ((e.target as HTMLImageElement).src !== fb) {
-                            (e.target as HTMLImageElement).src = fb;
-                          }
-                        }}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
+                      {showArtCardImg ? (
+                        <img
+                          key={`sv-art-card-${art.id}-${artCardImg}`}
+                          src={artCardImg}
+                          alt={art.name}
+                          referrerPolicy="no-referrer"
+                          onError={() => setFailedArtistImgs((prev) => new Set(prev).add(artCardImg))}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-neutral-800 to-neutral-950">
+                          <User className="w-8 h-8 text-white/40" />
+                        </div>
+                      )}
                     </div>
                     <h3 className="font-semibold text-xs text-white truncate w-full">{art.name}</h3>
                     <p className="text-[11px] text-neutral-400 truncate mt-0.5 tabular-nums w-full">
@@ -1421,7 +1459,8 @@ export const SearchView: React.FC<SearchViewProps> = ({
                         : art.genre || 'Artist'}
                     </p>
                   </button>
-                ))}
+                  );
+                })}
               </div>
             </section>
           )}

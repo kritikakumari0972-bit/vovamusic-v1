@@ -3,7 +3,7 @@ import { X, Disc3, ShieldCheck, Upload, RefreshCw, Info, Check } from 'lucide-re
 import { Track, PlaybackSource } from '../../types/music';
 import { buildHonestStreamAudioSpecs } from '../../services/audio/audioFormatInspector';
 import { dbService } from '../../services/storage/indexedDbService';
-import { getTrackArtwork } from '../../utils/artworkHelper';
+import { TrackArtworkImage } from '../common/TrackArtworkImage';
 
 interface TrackAudioSpecsModalProps {
   track: Track;
@@ -30,7 +30,6 @@ export const TrackAudioSpecsModal: React.FC<TrackAudioSpecsModalProps> = ({
       durationSeconds: track.durationSeconds,
       fileSizeBytes: activeSource?.fileSizeBytes,
     });
-  const artwork = getTrackArtwork(track);
 
   const handleUploadArtwork = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -119,12 +118,11 @@ export const TrackAudioSpecsModal: React.FC<TrackAudioSpecsModalProps> = ({
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <img
-              key={`specs-${track.id}-${artwork}`}
-              src={artwork}
-              alt={track.title}
-              referrerPolicy="no-referrer"
+            <TrackArtworkImage
+              track={track}
               className="w-16 h-16 rounded-2xl object-cover bg-neutral-900 border border-white/10 shrink-0"
+              placeholderClassName="w-16 h-16 rounded-2xl bg-neutral-900 border border-white/10 flex items-center justify-center shrink-0"
+              iconClassName="w-6 h-6 text-neutral-400"
             />
             <div className="min-w-0">
               <h3 className="text-base font-bold truncate">{track.title}</h3>

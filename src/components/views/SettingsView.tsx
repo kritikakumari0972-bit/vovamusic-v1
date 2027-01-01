@@ -80,7 +80,7 @@ import { ActiveNavTab } from '../layout/Sidebar';
 import type { SmartLibraryTab } from './SmartLibraryView';
 import { TrackAudioSpecsModal } from '../player/TrackAudioSpecsModal';
 import { LyricAnimationPicker } from '../settings/LyricAnimationPicker';
-import { getTrackArtwork } from '../../utils/artworkHelper';
+import { TrackArtworkImage } from '../common/TrackArtworkImage';
 
 interface SettingsViewProps {
   onNavigate?: (tab: ActiveNavTab) => void;
@@ -1211,12 +1211,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   {currentTrack ? (
                     <>
                       <div className="flex items-center gap-3 min-w-0">
-                        <img
-                          key={`settings-cur-${currentTrack.id}-${getTrackArtwork(currentTrack)}`}
-                          src={getTrackArtwork(currentTrack)}
-                          alt={currentTrack.title}
-                          referrerPolicy="no-referrer"
+                        <TrackArtworkImage
+                          track={currentTrack}
                           className="w-10 h-10 rounded-lg object-cover border border-white/10 shrink-0"
+                          placeholderClassName="w-10 h-10 rounded-lg bg-neutral-800 border border-white/10 flex items-center justify-center shrink-0"
+                          iconClassName="w-4 h-4 text-neutral-400"
                         />
                         <div className="min-w-0">
                           <div className="text-sm font-semibold text-white truncate">{currentTrack.title}</div>

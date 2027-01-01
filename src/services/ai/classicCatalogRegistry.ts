@@ -114,6 +114,14 @@ export const CANONICAL_ORIGINAL_ARTISTS: Record<string, string[]> = {
   'gerua': ['arijit singh', 'antara mitra', 'pritam'],
   'phir bhi tumko chaahunga': ['arijit singh', 'shashaa tirupati', 'mithoon'],
   'phir bhi tumko chahunga': ['arijit singh', 'shashaa tirupati', 'mithoon'],
+  'jhol': ['maanu', 'annural khalid', 'coke studio'],
+  'ajab si': ['kk', 'vishal & shekhar', 'vishal shekhar', 'om shanti om'],
+  'aankhon mein teri': ['kk', 'vishal & shekhar', 'vishal shekhar', 'om shanti om'],
+  'aankhon mein teri ajab si': ['kk', 'vishal & shekhar', 'vishal shekhar', 'om shanti om'],
+  'kalyani': ['arjn', 'kds', 'fifty4', 'ronn', 'shreya ghoshal'],
+  'kalyani remix': ['arjn', 'kds', 'fifty4', 'shreya ghoshal'],
+  'namo namo': ['amit trivedi', 'kedarnath'],
+  'jaan nisaar': ['arijit singh', 'asees kaur', 'amit trivedi', 'kedarnath'],
 
   // Iconic 1990s Bollywood
   'tip tip barsa paani': ['udit narayan', 'alka yagnik', 'viju shah', 'mohra'],
@@ -357,6 +365,9 @@ export const CANONICAL_CLASSIC_TITLE_ALIASES: Record<string, string> = {
   'ajib dastaan hai yeh': 'ajeeb dastan hai yeh',
   'pahli nazar mein': 'pehli nazar mein',
   'phir bhi tumko chahunga': 'phir bhi tumko chaahunga',
+  'aankhon mein teri': 'ajab si',
+  'aankhon mein teri ajab si': 'ajab si',
+  'ajab si aankhon mein teri': 'ajab si',
   'shree hanuman chalisa': 'hanuman chalisa',
   'shri hanuman chalisa': 'hanuman chalisa',
   'tu hai kahaan': 'tu hai kahan',
@@ -599,6 +610,14 @@ export const CANONICAL_ORIGINAL_SEARCH_HINTS: Record<string, string> = {
   'chaleya': 'chaleya arijit singh jawan',
   'sapphire': 'sapphire ed sheeran',
   'kalaastar': 'kalaastar yo yo honey singh',
+  'jhol': 'jhol maanu annural khalid',
+  'ajab si': 'ajab si om shanti om kk',
+  'aankhon mein teri': 'ajab si om shanti om kk',
+  'aankhon mein teri ajab si': 'ajab si om shanti om kk',
+  'kalyani': 'kalyani arjn kds fifty4',
+  'kalyani remix': 'kalyani remix arjn kds shreya ghoshal',
+  'namo namo': 'namo namo kedarnath amit trivedi',
+  'jaan nisaar': 'jaan nisaar kedarnath arijit singh',
 };
 
 function normalizeArtistAlbumHay(artist: string, album = ''): string {

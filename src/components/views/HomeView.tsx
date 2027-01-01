@@ -4,7 +4,7 @@ import {
   AnimatePresence,
   MotionConfig,
 } from 'motion/react';
-import { Play, Pause, Heart, ChevronLeft, ChevronRight, ArrowUpRight, Music } from 'lucide-react';
+import { Play, Pause, Heart, ChevronLeft, ChevronRight, ArrowUpRight, Music, User } from 'lucide-react';
 import { Playlist, Track } from '../../types/music';
 import { usePlayer } from '../../services/player/playerContext';
 import { dbService } from '../../services/storage/indexedDbService';
@@ -55,7 +55,7 @@ interface MoodCardData {
 
 const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
 const HERO_AUTO_MS = 7000;
-const HOME_FEED_LOCAL_CACHE_KEY = 'novamusic_home_feed_cache_v3';
+const HOME_FEED_LOCAL_CACHE_KEY = 'novamusic_home_feed_cache_v4';
 
 function getClient12HourCycleKey(): { cycleKey: string; nextRefreshAt: number } {
   const now = new Date();
@@ -1240,6 +1240,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onOpenArtist }) => {
     Array<{ id: string; name: string; imageUrl: string; genre?: string; region?: string }>
   >([]);
   const [hydratedPortraits, setHydratedPortraits] = useState<Record<string, string>>({});
+  const [failedArtistPortraits, setFailedArtistPortraits] = useState<Set<string>>(() => new Set());
   const attemptedPortraitsRef = useRef<Set<string>>(new Set());
 
   // National
@@ -1871,6 +1872,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onOpenArtist }) => {
                     >
                       {homeArtists.map((artist, idx) => {
                         const portrait = getArtistAvatarUrl(artist.name, artist.imageUrl);
+                        const showPortrait = Boolean(portrait) && !failedArtistPortraits.has(portrait);
                         return (
                           <motion.button
                             key={`${artist.id}-${idx}`}
@@ -1886,21 +1888,24 @@ export const HomeView: React.FC<HomeViewProps> = ({ onOpenArtist }) => {
                                 className="nm-artist-halo absolute inset-0 rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-300"
                               />
                               <div className="relative w-full h-full rounded-full overflow-hidden bg-[var(--nm-surface-subtle)] ring-2 ring-[var(--nm-bg-base)]">
-                                <img
-                                  key={`hv-art-${artist.name}-${portrait}`}
-                                  src={portrait}
-                                  alt={artist.name}
-                                  referrerPolicy="no-referrer"
-                                  loading="lazy"
-                                  decoding="async"
-                                  onError={(e) => {
-                                    const fb = getArtistAvatarUrl(artist.name);
-                                    if ((e.target as HTMLImageElement).src !== fb) {
-                                      (e.target as HTMLImageElement).src = fb;
-                                    }
-                                  }}
-                                  className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-110"
-                                />
+                                {showPortrait ? (
+                                  <img
+                                    key={`hv-art-${artist.name}-${portrait}`}
+                                    src={portrait}
+                                    alt={artist.name}
+                                    referrerPolicy="no-referrer"
+                                    loading="lazy"
+                                    decoding="async"
+                                    onError={() => {
+                                      setFailedArtistPortraits((prev) => new Set(prev).add(portrait));
+                                    }}
+                                    className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-110"
+                                  />
+                                ) : (
+                                  <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-neutral-800 to-neutral-950">
+                                    <User className="w-10 h-10 text-white/35" />
+                                  </div>
+                                )}
                               </div>
                             </div>
                             <span className="text-[13px] font-semibold text-[var(--nm-text-primary)] truncate w-full text-center transition-colors group-hover:text-[var(--nm-accent-secondary)]">

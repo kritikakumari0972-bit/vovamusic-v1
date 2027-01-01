@@ -8,6 +8,7 @@ import {
   MicOff,
   Clock,
   Music,
+  User,
 } from 'lucide-react';
 import { ActiveNavTab } from './Sidebar';
 import { SonicBufferingIndicator } from '../common/SonicFetchingAnimation';
@@ -16,6 +17,7 @@ import type { SearchQuickPick } from '../../services/ai/searchIntelligence';
 import {
   normalizeArtworkUrl,
   isCompilationArtworkUrl,
+  isPlaylistOrCompilationAlbum,
   getArtistAvatarUrl,
 } from '../../utils/artworkHelper';
 import {
@@ -24,6 +26,13 @@ import {
   removeRecentSearch,
   clearRecentSearches,
 } from '../../utils/recentSearches';
+
+const CLIENT_SUGGEST_CACHE = new Map<
+  string,
+  { quickPicks: SearchQuickPick[]; suggestions: string[]; ts: number }
+>();
+const CLIENT_SUGGEST_TTL_MS = 180_000;
+const CLIENT_SUGGEST_MAX = 80;
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -165,6 +174,7 @@ export const Header: React.FC<HeaderProps> = ({
           if (pick.type !== 'track') return false;
           const art = normalizeArtworkUrl(pick.artworkUrl);
           if (!art || isCompilationArtworkUrl(art)) return false;
+          if (isPlaylistOrCompilationAlbum(pick.title, pick.subtitle, pick.title)) return false;
           const pickCore = pick.title
             .replace(/[\(\[]\s*from\s+["'‘“][^"'\”\)\]]+["'’”]*\s*[\)\]]/gi, '')
             .replace(/[\(\[][^)\]]*(?:feat|ft|with|version|remix|edit)[^)\]]*[\)\]]/gi, '')
@@ -298,6 +308,17 @@ export const Header: React.FC<HeaderProps> = ({
     }
 
     setShowRecent(false);
+    const cacheKey = trimmed.toLowerCase();
+    const cached = CLIENT_SUGGEST_CACHE.get(cacheKey);
+    if (cached && Date.now() - cached.ts < CLIENT_SUGGEST_TTL_MS) {
+      setQuickPicks(cached.quickPicks);
+      setSuggestions(cached.suggestions);
+      setActiveSuggestionIndex(-1);
+      setIsSuggesting(false);
+      setShowSuggestions(cached.quickPicks.length > 0 || cached.suggestions.length > 0);
+      return;
+    }
+
     const controller = new AbortController();
     suggestAbortRef.current = controller;
     const timer = setTimeout(async () => {
@@ -315,6 +336,15 @@ export const Header: React.FC<HeaderProps> = ({
           const nextSugs: string[] = Array.isArray(data.suggestions)
             ? data.suggestions.slice(0, 7)
             : [];
+          if (CLIENT_SUGGEST_CACHE.size >= CLIENT_SUGGEST_MAX) {
+            const oldestKey = CLIENT_SUGGEST_CACHE.keys().next().value;
+            if (oldestKey) CLIENT_SUGGEST_CACHE.delete(oldestKey);
+          }
+          CLIENT_SUGGEST_CACHE.set(cacheKey, {
+            quickPicks: nextPicks,
+            suggestions: nextSugs,
+            ts: Date.now(),
+          });
           if (
             !controller.signal.aborted &&
             !suppressSuggestionsRef.current &&
@@ -343,7 +373,7 @@ export const Header: React.FC<HeaderProps> = ({
           setIsSuggesting(false);
         }
       }
-    }, 180);
+    }, 75);
     suggestTimerRef.current = timer;
 
     return () => {
@@ -879,13 +909,17 @@ export const Header: React.FC<HeaderProps> = ({
                   Quick Picks
                 </div>
                 {quickPicks.map((pick, idx) => {
-                  const songArt = pick.type === 'artist' ? '' : normalizeArtworkUrl(pick.artworkUrl);
-                  const qpKey = `${pick.id}::${songArt}`;
+                  const songArt =
+                    pick.type === 'artist' ||
+                    isPlaylistOrCompilationAlbum(pick.title, pick.subtitle, pick.title)
+                      ? ''
+                      : normalizeArtworkUrl(pick.artworkUrl);
                   const imgSrc =
                     pick.type === 'artist'
                       ? getArtistAvatarUrl(pick.title, pick.artworkUrl)
                       : songArt;
-                  const showBrokenFallback = pick.type !== 'artist' && (!imgSrc || failedQuickPickKeys.has(qpKey));
+                  const qpKey = `${pick.type}::${pick.id}::${imgSrc}`;
+                  const showBrokenFallback = !imgSrc || failedQuickPickKeys.has(qpKey);
                   return (
                     <button
                       key={`${pick.id}-${idx}`}
@@ -899,8 +933,16 @@ export const Header: React.FC<HeaderProps> = ({
                       }`}
                     >
                       {showBrokenFallback ? (
-                        <div className="w-9 h-9 rounded-lg bg-neutral-800 border border-white/10 flex items-center justify-center shrink-0">
-                          <Music className="w-4 h-4 text-neutral-400" />
+                        <div
+                          className={`w-9 h-9 bg-neutral-800 border border-white/10 flex items-center justify-center shrink-0 ${
+                            pick.type === 'artist' ? 'rounded-full' : 'rounded-lg'
+                          }`}
+                        >
+                          {pick.type === 'artist' ? (
+                            <User className="w-4 h-4 text-neutral-400" />
+                          ) : (
+                            <Music className="w-4 h-4 text-neutral-400" />
+                          )}
                         </div>
                       ) : (
                         <img
@@ -908,15 +950,8 @@ export const Header: React.FC<HeaderProps> = ({
                           src={imgSrc}
                           alt={pick.title}
                           referrerPolicy="no-referrer"
-                          onError={(e) => {
-                            if (pick.type === 'artist') {
-                              const fb = getArtistAvatarUrl(pick.title);
-                              if ((e.target as HTMLImageElement).src !== fb) {
-                                (e.target as HTMLImageElement).src = fb;
-                              }
-                            } else {
-                              setFailedQuickPickKeys((prev) => new Set(prev).add(qpKey));
-                            }
+                          onError={() => {
+                            setFailedQuickPickKeys((prev) => new Set(prev).add(qpKey));
                           }}
                           className={`w-9 h-9 object-cover bg-neutral-800 shrink-0 ${
                             pick.type === 'artist' ? 'rounded-full' : 'rounded-lg'
