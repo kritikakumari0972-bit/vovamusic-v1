@@ -89,8 +89,8 @@
   textarea,
   [contenteditable="true"],
   .nm-selectable {
-    -webkit-user-select: text;
-    user-select: text;
+    -webkit-user-select: text !important;
+    user-select: text !important;
   }
 }
 

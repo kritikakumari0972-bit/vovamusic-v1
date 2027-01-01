@@ -17635,14 +17635,15 @@ app.get('/api/album/:albumId/tracks', async (req: Request, res: Response) => {
   res.json({ tracks: [] });
 });
 
-// Serve PWA manifest explicitly in dev mode so Chrome never receives HTML
+// Serve PWA manifest explicitly so Chrome/Edge/Android always receive valid application/manifest+json
 app.get('/manifest.webmanifest', (_req: Request, res: Response) => {
   res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
   res.json({
     id: '/',
     name: 'NovaMusic',
     short_name: 'NovaMusic',
-    description: 'Advanced music streaming, video player, and discovery engine.',
+    description:
+      'NovaMusic is an advanced music streaming and discovery platform featuring multi-source audio, official music video playback, synchronized lyrics, offline downloads, and personalized recommendations.',
     theme_color: '#090a10',
     background_color: '#090a10',
     display: 'standalone',
@@ -17651,6 +17652,7 @@ app.get('/manifest.webmanifest', (_req: Request, res: Response) => {
     icons: [
       { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
       { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: '/pwa-maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
       { src: '/icon.svg', sizes: '512x512', type: 'image/svg+xml', purpose: 'any' },
     ],
   });

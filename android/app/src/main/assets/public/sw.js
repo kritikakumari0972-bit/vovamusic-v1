@@ -77,6 +77,9 @@ define(['./workbox-cd5fc262'], (function (workbox) { 'use strict';
    * See https://goo.gl/S9QRab
    */
   workbox.precacheAndRoute([{
+    "url": "pwa-maskable-512x512.png",
+    "revision": "89eb69c0f8240c3c1fc5483be937a83f"
+  }, {
     "url": "pwa-512x512.png",
     "revision": "48c4bc308bfbeec73f29a7c031e92726"
   }, {
@@ -84,7 +87,7 @@ define(['./workbox-cd5fc262'], (function (workbox) { 'use strict';
     "revision": "d1772d355e541dac57ce50821554909f"
   }, {
     "url": "index.html",
-    "revision": "4da5234eccccbb17d7c8ad34124993b4"
+    "revision": "813b95971690748664662db291be9c6f"
   }, {
     "url": "icon.svg",
     "revision": "cd989b13061b8765804a90b4d8640d91"
@@ -95,7 +98,10 @@ define(['./workbox-cd5fc262'], (function (workbox) { 'use strict';
     "url": "apple-touch-icon.png",
     "revision": "eb6d5a0de278831e9d8ee7c1c117c581"
   }, {
-    "url": "assets/web-DMigxuue.js",
+    "url": "assets/workbox-window.prod.es5-Bd17z0YL.js",
+    "revision": null
+  }, {
+    "url": "assets/web-CjxPNNAg.js",
     "revision": null
   }, {
     "url": "assets/vendor-react-CtfQ24xT.js",
@@ -104,89 +110,95 @@ define(['./workbox-cd5fc262'], (function (workbox) { 'use strict';
     "url": "assets/vendor-motion-BAoIG7_P.js",
     "revision": null
   }, {
-    "url": "assets/vendor-icons-CyNdnfp3.js",
-    "revision": null
-  }, {
-    "url": "assets/usePlayerCustomization-BUwfKoBU.js",
+    "url": "assets/vendor-icons-Di3auxGa.js",
     "revision": null
   }, {
     "url": "assets/smartPlaylists-CtLGblV_.js",
     "revision": null
   }, {
-    "url": "assets/searchEngine-DPNxFcZb.js",
+    "url": "assets/searchEngine-uYFNaKjj.js",
     "revision": null
   }, {
     "url": "assets/rolldown-runtime-DUjHZjTj.js",
     "revision": null
   }, {
-    "url": "assets/nativeSaveFile-C765mFD8.js",
+    "url": "assets/nativeSaveFile-DwqX9Ejt.js",
     "revision": null
   }, {
-    "url": "assets/index-xcNSbpkM.js",
+    "url": "assets/index-QPwhBsQK.js",
     "revision": null
   }, {
-    "url": "assets/index-DLcEupDe.css",
+    "url": "assets/index-JfSz5Fvx.css",
     "revision": null
   }, {
-    "url": "assets/WavyProgressBar-D_8zxJ9v.js",
+    "url": "assets/TrackRow-o0aYBaGI.js",
     "revision": null
   }, {
-    "url": "assets/TrackRow-Dkxq8wSW.js",
+    "url": "assets/ThreeVisualizerStage-CaKR1oTh.js",
     "revision": null
   }, {
-    "url": "assets/ThreeVisualizerStage-1-Gk2qqw.js",
+    "url": "assets/SmartLibraryView-DsmbJS_b.js",
     "revision": null
   }, {
-    "url": "assets/SmartLibraryView-SwxYOW8r.js",
+    "url": "assets/SettingsView-D7vfop3D.js",
     "revision": null
   }, {
-    "url": "assets/SettingsView-Ctfpwp52.js",
+    "url": "assets/SearchView-BBoTIXn8.js",
     "revision": null
   }, {
-    "url": "assets/SearchView-DHdhKue6.js",
+    "url": "assets/QueueDrawer-vFyYVdCc.js",
     "revision": null
   }, {
-    "url": "assets/QueueDrawer-CdqCPb5q.js",
+    "url": "assets/PlaylistsView-BuqNv2qk.js",
     "revision": null
   }, {
-    "url": "assets/PlaylistsView-Dz5aj6Gu.js",
+    "url": "assets/PlaylistDetailView-ByPf2-Fd.js",
     "revision": null
   }, {
-    "url": "assets/PlaylistDetailView-C2kzxXhD.js",
+    "url": "assets/HistoryView-DE8gzV2V.js",
     "revision": null
   }, {
-    "url": "assets/LyricsModal-WywL7VLT.js",
+    "url": "assets/FullPlayerModal-CnqkcZam.js",
     "revision": null
   }, {
-    "url": "assets/HistoryView-BRxsjlNn.js",
+    "url": "assets/FavoritesView-BOZHyGKp.js",
     "revision": null
   }, {
-    "url": "assets/FullPlayerModal-f51PjwuM.js",
+    "url": "assets/EqualizerModal-CoII4AlD.js",
     "revision": null
   }, {
-    "url": "assets/FavoritesView-q7oawOJ9.js",
+    "url": "assets/DownloadsView-BW63AEi_.js",
     "revision": null
   }, {
-    "url": "assets/EqualizerModal-Cea_1i84.js",
+    "url": "assets/DiscoverView-B6tqXHcD.js",
     "revision": null
   }, {
-    "url": "assets/DownloadsView-Dxsu-bXj.js",
+    "url": "assets/ArtistDetailView-BaGjVONP.js",
     "revision": null
   }, {
-    "url": "assets/DiscoverView-B01IFJM6.js",
+    "url": "assets/AnalyticsView-BjqsD8uO.js",
     "revision": null
   }, {
-    "url": "assets/ArtistDetailView-BjljHnmp.js",
+    "url": "assets/AlbumDetailView-8Aj9gEFQ.js",
     "revision": null
   }, {
-    "url": "assets/AnalyticsView-D2RTXYjT.js",
+    "url": "assets/AddToPlaylistModal-DZ-mVySj.js",
     "revision": null
   }, {
-    "url": "assets/AlbumDetailView-C5bHrO7u.js",
-    "revision": null
+    "url": "icon.svg",
+    "revision": "cd989b13061b8765804a90b4d8640d91"
   }, {
-    "url": "assets/AddToPlaylistModal-BHHkbtZs.js",
-    "revision": null
+    "url": "pwa-192x192.png",
+    "revision": "d1772d355e541dac57ce50821554909f"
+  }, {
+    "url": "pwa-512x512.png",
+    "revision": "48c4bc308bfbeec73f29a7c031e92726"
+  }, {
+    "url": "pwa-maskable-512x512.png",
+    "revision": "89eb69c0f8240c3c1fc5483be937a83f"
+  }, {
+    "url": "manifest.webmanifest",
+    "revision": "5640cd8c3e863534e490f8ec2bc537a2"
   }], {});
   workbox.cleanupOutdatedCaches();
   workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("/index.html"), {

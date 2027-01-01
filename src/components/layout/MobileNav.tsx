@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { ActiveNavTab } from './Sidebar';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface MobileNavProps {
   activeTab: ActiveNavTab;
@@ -104,6 +105,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                 );
               })}
             </div>
+            <PWAInstallButton variant="mobile" showInstalledBadge={false} />
           </div>
         </div>
       )}

@@ -52,7 +52,10 @@ import {
   generateSpacedQueryVariants,
   canonicalClassicTitleKey,
   extractContentTokens,
+  hasUnrequestedSequelOrPartNumber,
+  stripFeaturedCredits,
 } from '../services/ai/songDetectorGuardrails';
+import { buildCoreCatalogLookupQuery } from '../services/ai/junkMusicFilter';
 import {
   analyzeMusicQuery,
   mergeSearchSuggestions,
@@ -173,14 +176,95 @@ function filterCleanSaavnItems(items: any[], queryContext = ''): Track[] {
     .map((item) => SaavnAdapter.mapSaavnItem(item));
 }
 
+async function querySaavnViaAutocompleteAndAlbums(query: string, limit = 12): Promise<Track[]> {
+  const cleanQ = query.trim();
+  if (!cleanQ) return [];
+  const autoUrl = `${SAAVN_BASE}?__call=autocomplete.get&_format=json&_marker=0&cc=in&includeMetaTags=1&query=${encodeURIComponent(cleanQ)}`;
+  const albUrl = `${SAAVN_BASE}?__call=search.getAlbumResults&api_version=4&_format=json&_marker=0&ctx=web6dot0&cc=in&q=${encodeURIComponent(cleanQ)}&n=5`;
+
+  const [autoData, albData] = await Promise.all([
+    nativeHttpJson<any>(autoUrl, { timeoutMs: 4500, headers: SAAVN_REGION_HEADERS }).catch(() => null),
+    nativeHttpJson<any>(albUrl, { timeoutMs: 4500, headers: SAAVN_REGION_HEADERS }).catch(() => null),
+  ]);
+
+  const pidSet = new Set<string>();
+  const albumIdSet = new Set<string>();
+  for (const s of Array.isArray(autoData?.songs?.data) ? autoData.songs.data : []) {
+    if (s?.id) pidSet.add(String(s.id));
+  }
+  for (const a of Array.isArray(autoData?.albums?.data) ? autoData.albums.data.slice(0, 5) : []) {
+    if (a?.id) albumIdSet.add(String(a.id));
+    for (const p of String(a?.more_info?.song_pids || '').split(',').map((x) => x.trim()).filter(Boolean)) {
+      pidSet.add(p);
+    }
+  }
+  for (const a of Array.isArray(albData?.results) ? albData.results.slice(0, 4) : []) {
+    if (a?.id) albumIdSet.add(String(a.id));
+  }
+
+  const pidsList = Array.from(pidSet).slice(0, 14);
+  const albumIds = Array.from(albumIdSet).slice(0, pidsList.length >= 4 ? 2 : 3);
+  if (pidsList.length === 0 && albumIds.length === 0) return [];
+
+  const [songDet, ...albDets] = await Promise.all([
+    pidsList.length > 0
+      ? nativeHttpJson<any>(
+          `${SAAVN_BASE}?__call=song.getDetails&_format=json&_marker=0&cc=in&api_version=4&ctx=web6dot0&pids=${encodeURIComponent(pidsList.join(','))}`,
+          { timeoutMs: 5500, headers: SAAVN_REGION_HEADERS }
+        ).catch(() => null)
+      : Promise.resolve(null),
+    ...albumIds.map((id) =>
+      nativeHttpJson<any>(
+        `${SAAVN_BASE}?__call=content.getAlbumDetails&_format=json&_marker=0&cc=in&api_version=4&ctx=web6dot0&albumid=${encodeURIComponent(id)}`,
+        { timeoutMs: 5500, headers: SAAVN_REGION_HEADERS }
+      ).catch(() => null)
+    ),
+  ]);
+
+  const rawItems: any[] = [];
+  if (Array.isArray(songDet?.songs)) {
+    rawItems.push(...songDet.songs);
+  } else if (songDet && typeof songDet === 'object') {
+    for (const pid of pidsList) {
+      if (songDet[pid]?.title) rawItems.push(songDet[pid]);
+    }
+  }
+  for (const alb of albDets) {
+    const list = Array.isArray(alb?.list) ? alb.list : Array.isArray(alb?.songs) ? alb.songs : [];
+    rawItems.push(...list);
+  }
+
+  return filterCleanSaavnItems(rawItems, cleanQ).slice(0, limit);
+}
+
 async function querySaavnSongs(query: string, limit = 20, page = 1): Promise<Track[]> {
-  if (!query.trim()) return [];
+  const cleanQ = query.trim();
+  if (!cleanQ) return [];
   const url = `${SAAVN_BASE}?__call=search.getResults&q=${encodeURIComponent(
-    query.trim()
+    cleanQ
   )}&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=${limit}&p=${page}`;
-  const data = await nativeHttpJson<any>(url, { timeoutMs: 11000, headers: SAAVN_REGION_HEADERS });
+  const data = await nativeHttpJson<any>(url, { timeoutMs: 9000, headers: SAAVN_REGION_HEADERS });
   const results = Array.isArray(data?.results) ? data.results : [];
-  return filterCleanSaavnItems(results, query);
+  const primary = filterCleanSaavnItems(results, cleanQ);
+
+  // If page 1 search.getResults returned few non-compilation tracks, hydrate via autocomplete + album details
+  const studioCount = primary.filter(
+    (t) => Boolean(t.artworkUrl) && !isPlaylistOrCompilationAlbum(t.album, t.artist, t.title, cleanQ)
+  ).length;
+  if (page === 1 && studioCount < 3) {
+    const extra = await querySaavnViaAutocompleteAndAlbums(cleanQ, limit);
+    if (extra.length > 0) {
+      const seen = new Set(primary.map((t) => t.id));
+      for (const item of extra) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          primary.push(item);
+        }
+      }
+    }
+  }
+
+  return primary.slice(0, limit);
 }
 
 function mapDeezerTrack(item: any): Track {
@@ -326,13 +410,19 @@ async function queryAudiusSongs(query: string, limit = 10): Promise<Track[]> {
     .filter((item: any) => item && item.id && item.title)
     .map((item: any) => {
       const streamUrl = `${AUDIUS_BASE}/tracks/${item.id}/stream?app_name=novamusic`;
-      const artwork = normalizeArtworkUrl(
+      const title = String(item.title || 'Untitled');
+      const artist = String(item.user?.name || item.user?.handle || 'Audius Artist');
+      const rawArt = normalizeArtworkUrl(
         item.artwork?.['1000x1000'] || item.artwork?.['480x480'] || item.artwork?.['150x150'] || ''
       );
+      const artwork =
+        isPlaylistOrCompilationAlbum(undefined, artist, title, query) || isCompilationArtworkUrl(rawArt)
+          ? ''
+          : rawArt;
       return TrackNormalizer.createTrack({
         id: `audius-${item.id}`,
-        title: String(item.title || 'Untitled'),
-        artist: String(item.user?.name || item.user?.handle || 'Audius Artist'),
+        title,
+        artist,
         durationSeconds: typeof item.duration === 'number' ? Math.round(item.duration) : 180,
         artworkUrl: artwork,
         highResArtworkUrl: artwork,
@@ -1030,32 +1120,50 @@ async function handleComprehensiveSearch(q: string): Promise<any> {
     }
   }
 
-  const [saavnTracksRes, saavnAlbumsRes, saavnArtistsRes, deezerTracksRes, itunesTracksRes, ...extraBatches] =
-    await Promise.allSettled([
-      querySaavnSongs(trimmed, 25, 1),
-      nativeHttpJson<any>(
-        `${SAAVN_BASE}?__call=search.getAlbumResults&q=${encodeURIComponent(
-          trimmed
-        )}&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=10`,
-        { timeoutMs: 8500 }
-      ),
-      nativeHttpJson<any>(
-        `${SAAVN_BASE}?__call=search.getArtistResults&q=${encodeURIComponent(
-          trimmed
-        )}&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=8`,
-        { timeoutMs: 8500 }
-      ),
-      queryDeezerSongs(trimmed, 18),
-      queryITunesSongs(trimmed, 18),
-      ...extraCatQueries.slice(0, 2).flatMap((cq) => [
-        querySaavnSongs(cq, 12, 1),
-        queryDeezerSongs(cq, 10),
-      ]),
-    ]);
+  const coreLookupQ = intent.isCategorySearch ? '' : buildCoreCatalogLookupQuery(trimmed);
+  const useCoreLookup =
+    Boolean(coreLookupQ) &&
+    coreLookupQ.length >= 2 &&
+    coreLookupQ.toLowerCase() !== trimmed.toLowerCase();
+
+  const [
+    saavnTracksRes,
+    saavnAlbumsRes,
+    saavnArtistsRes,
+    deezerTracksRes,
+    itunesTracksRes,
+    coreSaavnRes,
+    coreDeezerRes,
+    ...extraBatches
+  ] = await Promise.allSettled([
+    querySaavnSongs(trimmed, 25, 1),
+    nativeHttpJson<any>(
+      `${SAAVN_BASE}?__call=search.getAlbumResults&q=${encodeURIComponent(
+        useCoreLookup ? coreLookupQ : trimmed
+      )}&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=10`,
+      { timeoutMs: 8500 }
+    ),
+    nativeHttpJson<any>(
+      `${SAAVN_BASE}?__call=search.getArtistResults&q=${encodeURIComponent(
+        trimmed
+      )}&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=8`,
+      { timeoutMs: 8500 }
+    ),
+    queryDeezerSongs(trimmed, 18),
+    queryITunesSongs(trimmed, 18),
+    useCoreLookup ? querySaavnSongs(coreLookupQ, 18, 1) : Promise.resolve([] as Track[]),
+    useCoreLookup ? queryDeezerSongs(coreLookupQ, 14) : Promise.resolve([] as Track[]),
+    ...extraCatQueries.slice(0, 2).flatMap((cq) => [
+      querySaavnSongs(cq, 12, 1),
+      queryDeezerSongs(cq, 10),
+    ]),
+  ]);
 
   const rawTracks: Track[] = [];
   if (saavnTracksRes.status === 'fulfilled') rawTracks.push(...saavnTracksRes.value);
+  if (coreSaavnRes.status === 'fulfilled') rawTracks.push(...coreSaavnRes.value);
   if (deezerTracksRes.status === 'fulfilled') rawTracks.push(...deezerTracksRes.value);
+  if (coreDeezerRes.status === 'fulfilled') rawTracks.push(...coreDeezerRes.value);
   if (itunesTracksRes.status === 'fulfilled') rawTracks.push(...itunesTracksRes.value);
   for (const eb of extraBatches) {
     if (eb.status === 'fulfilled' && Array.isArray(eb.value)) {
@@ -1063,7 +1171,10 @@ async function handleComprehensiveSearch(q: string): Promise<any> {
     }
   }
 
-  const merged = MatchingEngine.deduplicateAndMerge(rawTracks, trimmed);
+  const merged = MatchingEngine.deduplicateAndMerge(rawTracks, trimmed).filter((t) => {
+    if (intent.isCategorySearch) return true;
+    return !hasUnrequestedSequelOrPartNumber(t.title || '', trimmed);
+  });
   const ranked = RankingEngine.rank(merged, intent, trimmed);
   const finalTracks = ranked.length > 0 ? ranked : merged;
 
@@ -1244,7 +1355,12 @@ async function handleAlbumTracks(albumIdRaw: string): Promise<any> {
     const tracks = list.map((item: any) => {
       const title = String(item.trackName || 'Untitled');
       const artist = String(item.artistName || 'Unknown');
-      const art = normalizeArtworkUrl(item.artworkUrl100 || '');
+      const rawArt = normalizeArtworkUrl(item.artworkUrl100 || '');
+      const art =
+        isPlaylistOrCompilationAlbum(item.collectionName, artist, title) ||
+        isCompilationArtworkUrl(item.artworkUrl100)
+          ? ''
+          : rawArt;
       return TrackNormalizer.createTrack({
         id: `itunes-${item.trackId}`,
         title,
@@ -1810,13 +1926,24 @@ async function handleRecommendations(params: URLSearchParams): Promise<any> {
             ) {
               for (const dt of radRes.value.data.slice(0, 10)) {
                 if (!dt?.id || !dt?.title || !dt?.artist?.name) continue;
+                const dTitle = String(dt.title);
+                const dArtist = String(dt.artist.name);
+                const dAlbum = String(dt.album?.title || '');
+                const rawRadArt = normalizeArtworkUrl(
+                  dt.album?.cover_xl || dt.album?.cover_big || dt.album?.cover_medium || ''
+                );
+                const safeRadArt =
+                  isPlaylistOrCompilationAlbum(dAlbum, dArtist, dTitle) || isCompilationArtworkUrl(rawRadArt)
+                    ? ''
+                    : rawRadArt;
                 const created = TrackNormalizer.createTrack({
                   id: `deezer-${dt.id}`,
-                  title: String(dt.title),
-                  artist: String(dt.artist.name),
-                  album: dt.album?.title || '',
+                  title: dTitle,
+                  artist: dArtist,
+                  album: dAlbum,
                   durationSeconds: Number(dt.duration) || 210,
-                  artworkUrl: dt.album?.cover_xl || dt.album?.cover_big || dt.album?.cover_medium || '',
+                  artworkUrl: safeRadArt,
+                  highResArtworkUrl: safeRadArt,
                   rank: Number(dt.rank) || undefined,
                   language: seedLang || 'english',
                   primarySource: 'deezer',
@@ -2002,33 +2129,35 @@ export async function handleApkStandaloneApi(
     if (q.length < 2 || /https?:\/\//i.test(q)) {
       return jsonResponse({ query: q, suggestions: [], quickPicks: [], corrected: null });
     }
-    const lookupQ = containsDevanagari(q) ? transliterateDevanagariToLatin(q) || q : q;
-    const [saavn, itunes] = await Promise.allSettled([
-      querySaavnSongs(lookupQ, 6, 1),
-      queryITunesSongs(lookupQ, 4),
+    const translitQ = containsDevanagari(q) ? transliterateDevanagariToLatin(q) || q : q;
+    const lookupQ = buildCoreCatalogLookupQuery(translitQ) || translitQ;
+    const [saavn, deezer] = await Promise.allSettled([
+      querySaavnSongs(lookupQ, 8, 1),
+      queryDeezerSongs(lookupQ, 6),
     ]);
     const isCleanSuggestTrack = (t: Track) =>
       Boolean(t?.title) &&
       !MatchingEngine.isJunkTrack(t.title, t.artist || '', lookupQ, t.album) &&
+      !hasUnrequestedSequelOrPartNumber(t.title || '', translitQ) &&
       !isPlaylistOrCompilationAlbum(t.album, t.artist, t.title, lookupQ) &&
       !isCompilationArtworkUrl(t.highResArtworkUrl || t.artworkUrl);
     const svList = (saavn.status === 'fulfilled' ? saavn.value : []).filter(isCleanSuggestTrack);
-    const itList = (itunes.status === 'fulfilled' ? itunes.value : []).filter(isCleanSuggestTrack);
+    const dzList = (deezer.status === 'fulfilled' ? deezer.value : []).filter(isCleanSuggestTrack);
     const merged = mergeSearchSuggestions({
       query: lookupQ,
-      saavnSongs: svList.slice(0, 4).map((t) => ({
+      saavnSongs: svList.slice(0, 5).map((t) => ({
         id: t.id,
         title: t.title,
         subtitle: t.artist,
         image: normalizeArtworkUrl(t.highResArtworkUrl || t.artworkUrl),
       })),
-      deezerTracks: itList.slice(0, 3).map((t) => ({
+      deezerTracks: dzList.slice(0, 4).map((t) => ({
         id: t.id,
         title: t.title,
         artist: t.artist,
         image: normalizeArtworkUrl(t.highResArtworkUrl || t.artworkUrl),
       })),
-      ytSuggestions: [...svList, ...itList].map((t) => `${t.title} ${t.artist.split(',')[0].trim()}`).slice(0, 8),
+      ytSuggestions: [...svList, ...dzList].map((t) => `${t.title} ${t.artist.split(',')[0].trim()}`).slice(0, 8),
     });
     return jsonResponse({ query: q, ...merged });
   }
@@ -2245,19 +2374,21 @@ export async function handleApkStandaloneApi(
 
     const classicAliasKey = canonicalClassicTitleKey(cleanedNl);
     const canonicalHint = CANONICAL_ORIGINAL_SEARCH_HINTS[classicAliasKey] || '';
+    const coreCatalogQ = buildCoreCatalogLookupQuery(cleanedNl) || stripFeaturedCredits(cleanedNl);
 
     const lookupQueries = Array.from(
       new Set(
         [
           semanticMatch ? `${semanticMatch.title} ${semanticMatch.artist}` : '',
           canonicalHint,
+          coreCatalogQ,
           !parsedUrl && workingQuery.split(/\s+/).filter(Boolean).length <= 6 ? workingQuery : '',
           cleanedNl,
           ...analyzed.spacedVariants,
           ...generateSpacedQueryVariants(cleanedNl),
         ].filter((q) => q && q.trim().length >= 2)
       )
-    ).slice(0, 3);
+    ).slice(0, 4);
 
     // 3. Multi-source catalog + LRCLIB search in parallel
     const wordCount = workingQuery.split(/\s+/).filter(Boolean).length;
@@ -2338,7 +2469,10 @@ export async function handleApkStandaloneApi(
     }
 
     const merged = MatchingEngine.deduplicateAndMerge(poolTracks, cleanedNl).filter(
-      (t) => !isEmojiOrStylizedSpamCandidate(t.title, t.artist) && !isTributeOrImpostorArtist(t.artist, rawQuery)
+      (t) =>
+        !isEmojiOrStylizedSpamCandidate(t.title, t.artist) &&
+        !isTributeOrImpostorArtist(t.artist, rawQuery) &&
+        !hasUnrequestedSequelOrPartNumber(t.title, cleanedNl || rawQuery)
     );
 
     // 5. Score candidates with era preservation, canonical classic authority, and anti-remake rules
@@ -2478,6 +2612,42 @@ export async function handleApkStandaloneApi(
       verifiedTrack,
       relatedTracks,
       provider: 'Standalone Grounded Catalog Engine',
+    });
+  }
+
+  if (pathname === '/api/artwork/resolve') {
+    const title = (params.get('title') || '').trim();
+    const artist = (params.get('artist') || '').trim();
+    const youtubeId = (params.get('youtubeId') || '').trim();
+    if (!title) {
+      return jsonResponse({ artworkUrl: '' }, 400);
+    }
+    const cleanQ = `${stripFeaturedCredits(title)} ${artist}`.trim();
+    const [svRes, dzRes, itRes] = await Promise.allSettled([
+      querySaavnSongs(cleanQ, 6, 1),
+      queryDeezerSongs(cleanQ, 6),
+      queryITunesSongs(cleanQ, 5),
+    ]);
+    const pool: Track[] = [
+      ...(svRes.status === 'fulfilled' ? svRes.value : []),
+      ...(dzRes.status === 'fulfilled' ? dzRes.value : []),
+      ...(itRes.status === 'fulfilled' ? itRes.value : []),
+    ].filter(
+      (t) =>
+        Boolean(normalizeArtworkUrl(t.highResArtworkUrl || t.artworkUrl)) &&
+        !hasUnrequestedSequelOrPartNumber(t.title || '', title) &&
+        !isPlaylistOrCompilationAlbum(t.album, t.artist, t.title, title) &&
+        !isCompilationArtworkUrl(t.highResArtworkUrl || t.artworkUrl)
+    );
+    const ranked = RankingEngine.rank(pool, SearchOrchestrator.parseIntent(cleanQ), cleanQ);
+    const winner = ranked[0] || pool[0];
+    const winnerArt = winner ? normalizeArtworkUrl(winner.highResArtworkUrl || winner.artworkUrl) : '';
+    const ytFallback = isValidYouTubeVideoId(youtubeId)
+      ? `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`
+      : '';
+    return jsonResponse({
+      artworkUrl: winnerArt || ytFallback,
+      youtubeVideoId: winner?.youtubeVideoId || (isValidYouTubeVideoId(youtubeId) ? youtubeId : undefined),
     });
   }
 

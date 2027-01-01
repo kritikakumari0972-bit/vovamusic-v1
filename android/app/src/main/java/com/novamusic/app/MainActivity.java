@@ -3,10 +3,12 @@ package com.novamusic.app;
 import android.Manifest;
 import android.app.Activity;
 import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
@@ -28,6 +30,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.widget.Toast;
 
+import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.BridgeActivity;
@@ -54,6 +57,7 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends BridgeActivity {
     private static final int REQ_VOICE_SEARCH = 7401;
+    private static final int REQ_POST_NOTIFICATIONS = 7402;
 
     private PowerManager.WakeLock playbackWakeLock;
     private AudioManager audioManager;
@@ -61,6 +65,28 @@ public class MainActivity extends BridgeActivity {
     private final Map<String, PendingSaveSession> pendingSaves = new ConcurrentHashMap<>();
     private final ExecutorService networkExecutor = Executors.newCachedThreadPool();
     private volatile WebView configuredWebView = null;
+    private boolean mediaControlReceiverRegistered = false;
+    private boolean requestedNotificationPerm = false;
+
+    private final BroadcastReceiver mediaControlReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || !MusicPlaybackService.ACTION_MEDIA_CONTROL_EVENT.equals(intent.getAction())) {
+                return;
+            }
+            String action = intent.getStringExtra(MusicPlaybackService.EXTRA_CONTROL_ACTION);
+            if (action == null || action.isEmpty()) return;
+            try {
+                JSONObject detail = new JSONObject();
+                detail.put("action", action);
+                if (intent.hasExtra(MusicPlaybackService.EXTRA_SEEK_POSITION_SEC)) {
+                    detail.put("positionSec", intent.getDoubleExtra(MusicPlaybackService.EXTRA_SEEK_POSITION_SEC, 0.0));
+                }
+                dispatchJsCustomEvent("novamusic:native-media-action", detail.toString());
+            } catch (Exception ignored) {
+            }
+        }
+    };
 
     private static final class PendingSaveSession {
         final String filename;
@@ -88,6 +114,8 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        registerMediaControlReceiver();
+        requestNotificationPermissionIfNeeded();
         if (this.bridge != null && this.bridge.getWebView() != null) {
             configureWebView(this.bridge.getWebView());
         }
@@ -98,6 +126,36 @@ public class MainActivity extends BridgeActivity {
         super.onStart();
         if (this.bridge != null && this.bridge.getWebView() != null) {
             configureWebView(this.bridge.getWebView());
+        }
+    }
+
+    private void registerMediaControlReceiver() {
+        if (mediaControlReceiverRegistered) return;
+        try {
+            IntentFilter filter = new IntentFilter(MusicPlaybackService.ACTION_MEDIA_CONTROL_EVENT);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(mediaControlReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(mediaControlReceiver, filter);
+            }
+            mediaControlReceiverRegistered = true;
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void requestNotificationPermissionIfNeeded() {
+        if (requestedNotificationPerm || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return;
+        requestedNotificationPerm = true;
+        try {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(
+                        this,
+                        new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                        REQ_POST_NOTIFICATIONS
+                );
+            }
+        } catch (Exception ignored) {
         }
     }
 
@@ -235,6 +293,41 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private void pushStateToPlaybackService(
+            boolean playing,
+            String title,
+            String artist,
+            String album,
+            String artworkUrl,
+            long durationMs,
+            long positionMs,
+            float playbackRate
+    ) {
+        try {
+            if (playing) {
+                requestNotificationPermissionIfNeeded();
+            }
+            Intent serviceIntent = new Intent(this, MusicPlaybackService.class);
+            serviceIntent.setAction(MusicPlaybackService.ACTION_UPDATE);
+            serviceIntent.putExtra(MusicPlaybackService.EXTRA_PLAYING, playing);
+            serviceIntent.putExtra(MusicPlaybackService.EXTRA_TITLE, title != null ? title : "");
+            serviceIntent.putExtra(MusicPlaybackService.EXTRA_ARTIST, artist != null ? artist : "");
+            serviceIntent.putExtra(MusicPlaybackService.EXTRA_ALBUM, album != null ? album : "");
+            serviceIntent.putExtra(MusicPlaybackService.EXTRA_ARTWORK_URL, artworkUrl != null ? artworkUrl : "");
+            serviceIntent.putExtra(MusicPlaybackService.EXTRA_DURATION_MS, Math.max(0L, durationMs));
+            serviceIntent.putExtra(MusicPlaybackService.EXTRA_POSITION_MS, Math.max(0L, positionMs));
+            serviceIntent.putExtra(MusicPlaybackService.EXTRA_RATE, playbackRate > 0f ? playbackRate : 1.0f);
+
+            if (playing && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent);
+            } else {
+                startService(serviceIntent);
+            }
+        } catch (Exception ignored) {
+        }
+        updatePlaybackWakeAndAudioFocus(playing);
+    }
+
     @Override
     public void onDestroy() {
         for (PendingSaveSession session : pendingSaves.values()) {
@@ -245,6 +338,17 @@ public class MainActivity extends BridgeActivity {
         }
         pendingSaves.clear();
         networkExecutor.shutdownNow();
+        if (mediaControlReceiverRegistered) {
+            try {
+                unregisterReceiver(mediaControlReceiver);
+            } catch (Exception ignored) {
+            }
+            mediaControlReceiverRegistered = false;
+        }
+        try {
+            stopService(new Intent(this, MusicPlaybackService.class));
+        } catch (Exception ignored) {
+        }
         updatePlaybackWakeAndAudioFocus(false);
         super.onDestroy();
     }
@@ -582,7 +686,34 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public void setPlaybackActive(boolean playing, String title, String artist) {
-            runOnUiThread(() -> updatePlaybackWakeAndAudioFocus(playing));
+            runOnUiThread(() ->
+                    pushStateToPlaybackService(playing, title, artist, "NovaMusic", "", 0L, 0L, 1.0f)
+            );
+        }
+
+        @JavascriptInterface
+        public void updateNativeMediaState(
+                boolean playing,
+                String title,
+                String artist,
+                String album,
+                String artworkUrl,
+                long durationMs,
+                long positionMs,
+                float playbackRate
+        ) {
+            runOnUiThread(() ->
+                    pushStateToPlaybackService(
+                            playing,
+                            title,
+                            artist,
+                            album,
+                            artworkUrl,
+                            durationMs,
+                            positionMs,
+                            playbackRate
+                    )
+            );
         }
     }
 }

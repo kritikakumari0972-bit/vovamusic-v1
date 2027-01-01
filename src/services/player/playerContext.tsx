@@ -1865,21 +1865,35 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         if (
           nowPerf - lastMediaSessionPosUpdateRef.current > 950 &&
-          typeof navigator !== 'undefined' &&
-          'mediaSession' in navigator &&
-          typeof navigator.mediaSession.setPositionState === 'function' &&
           audio.duration &&
           isFinite(audio.duration) &&
           audio.duration > 0
         ) {
           lastMediaSessionPosUpdateRef.current = nowPerf;
           try {
-            navigator.mediaSession.setPositionState({
-              duration: audio.duration,
-              playbackRate: audio.playbackRate || 1,
-              position: Math.min(audio.duration, Math.max(0, curPos)),
-            });
+            if (
+              typeof navigator !== 'undefined' &&
+              'mediaSession' in navigator &&
+              typeof navigator.mediaSession.setPositionState === 'function'
+            ) {
+              navigator.mediaSession.setPositionState({
+                duration: audio.duration,
+                playbackRate: audio.playbackRate || 1,
+                position: Math.min(audio.duration, Math.max(0, curPos)),
+              });
+            }
           } catch {}
+          if (currentTrackRef.current && nowPerf % 3000 < 1050) {
+            const ct = currentTrackRef.current;
+            const artUrl = ct.highResArtworkUrl || ct.artworkUrl || '';
+            notifyNativePlaybackState(isPlayingRef.current, ct.title, ct.artist, {
+              album: ct.album || 'NovaMusic',
+              artworkUrl: /^https?:\/\//i.test(artUrl) ? artUrl : '',
+              durationSeconds: audio.duration,
+              currentTimeSeconds: curPos,
+              playbackRate: audio.playbackRate || 1,
+            });
+          }
         }
 
         // Keep Auto Radio buffer topped up well before song ends so auto-next is instantaneous
@@ -2779,7 +2793,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const rawTrack: Track = {
       ...base,
       id: record.id,
-      artworkUrl: base.customArtworkUrl || base.artworkUrl || '/vovamusic-logo.png',
+      artworkUrl: base.customArtworkUrl || base.artworkUrl || '',
       customArtworkUrl: base.customArtworkUrl,
       primarySource: 'local',
       playbackType: 'local',
@@ -3108,6 +3122,17 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } catch {}
     setCurrentTime(clamped);
     flushPlaybackSessionNow(clamped);
+    const activeT = currentTrackRef.current;
+    if (activeT) {
+      const art = activeT.highResArtworkUrl || activeT.artworkUrl || '';
+      notifyNativePlaybackState(isPlayingRef.current, activeT.title, activeT.artist, {
+        album: activeT.album || 'NovaMusic',
+        artworkUrl: /^https?:\/\//i.test(art) ? art : '',
+        durationSeconds: maxDur,
+        currentTimeSeconds: clamped,
+        playbackRate: playbackSpeedRef.current || 1,
+      });
+    }
   };
 
   const seekBy = (deltaSeconds: number) => {
@@ -4256,16 +4281,42 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     if (!currentTrack || typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     try {
-      const art = currentTrack.highResArtworkUrl || currentTrack.artworkUrl;
+      const rawArt = currentTrack.customArtworkUrl || currentTrack.highResArtworkUrl || currentTrack.artworkUrl || '';
+      const resolvedArt =
+        rawArt && /^https?:\/\//i.test(rawArt)
+          ? rawArt
+          : typeof window !== 'undefined' && window.location?.origin
+          ? `${window.location.origin}/pwa-512x512.png`
+          : '';
+      const artworkEntries: MediaImage[] = resolvedArt
+        ? resolvedArt.endsWith('.png')
+          ? [
+              { src: resolvedArt.replace('512x512', '192x192'), sizes: '192x192', type: 'image/png' },
+              { src: resolvedArt, sizes: '512x512', type: 'image/png' },
+            ]
+          : [
+              { src: resolvedArt, sizes: '192x192', type: 'image/jpeg' },
+              { src: resolvedArt, sizes: '512x512', type: 'image/jpeg' },
+            ]
+        : [];
       navigator.mediaSession.metadata = new MediaMetadata({
         title: currentTrack.title,
         artist: currentTrack.artist,
         album: currentTrack.album || 'NovaMusic',
-        artwork: art && art.startsWith('http') ? [{ src: art, sizes: '512x512', type: 'image/jpeg' }] : [],
+        artwork: artworkEntries,
       });
       navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
-      navigator.mediaSession.setActionHandler('play', () => togglePlayPauseRef.current());
-      navigator.mediaSession.setActionHandler('pause', () => togglePlayPauseRef.current());
+      navigator.mediaSession.setActionHandler('play', () => {
+        if (!isPlayingRef.current) togglePlayPauseRef.current();
+      });
+      navigator.mediaSession.setActionHandler('pause', () => {
+        if (isPlayingRef.current) togglePlayPauseRef.current();
+      });
+      try {
+        navigator.mediaSession.setActionHandler('stop', () => {
+          if (isPlayingRef.current) togglePlayPauseRef.current();
+        });
+      } catch {}
       navigator.mediaSession.setActionHandler('previoustrack', () => previousTrackRef.current());
       navigator.mediaSession.setActionHandler('nexttrack', () => nextTrackRef.current());
       navigator.mediaSession.setActionHandler('seekbackward', (details) => {
@@ -4291,27 +4342,87 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
     } catch {}
-  }, [currentTrack?.id, isPlaying]);
+  }, [
+    currentTrack?.id,
+    currentTrack?.title,
+    currentTrack?.artist,
+    currentTrack?.album,
+    currentTrack?.artworkUrl,
+    currentTrack?.highResArtworkUrl,
+    currentTrack?.customArtworkUrl,
+    isPlaying,
+  ]);
 
-  // Keep Android native WakeLock & audio focus synchronized when playing in Capacitor APK
+  // Keep Android native ForegroundService, MediaSession notification, WakeLock & audio focus synchronized in Capacitor APK
   useEffect(() => {
-    notifyNativePlaybackState(isPlaying, currentTrack?.title || '', currentTrack?.artist || '');
-    return () => {
-      if (isPlaying) {
-        notifyNativePlaybackState(false, '', '');
+    if (!currentTrack) {
+      notifyNativePlaybackState(false, '', '');
+      return;
+    }
+    const dur =
+      durationRef.current > 0 && isFinite(durationRef.current)
+        ? durationRef.current
+        : currentTrack.durationSeconds || 0;
+    const rawArt = currentTrack.highResArtworkUrl || currentTrack.artworkUrl || '';
+    notifyNativePlaybackState(isPlaying, currentTrack.title, currentTrack.artist, {
+      album: currentTrack.album || 'NovaMusic',
+      artworkUrl: /^https?:\/\//i.test(rawArt) ? rawArt : '',
+      durationSeconds: dur,
+      currentTimeSeconds: currentTimeRef.current || 0,
+      playbackRate: playbackSpeedRef.current || 1,
+    });
+  }, [
+    isPlaying,
+    currentTrack?.id,
+    currentTrack?.title,
+    currentTrack?.artist,
+    currentTrack?.artworkUrl,
+    currentTrack?.highResArtworkUrl,
+    playbackSpeed,
+  ]);
+
+  // Handle native Android lockscreen / notification shade / headset / Bluetooth media control actions
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleNativeMediaAction = (ev: Event) => {
+      const detail = (ev as CustomEvent)?.detail || {};
+      const action = String(detail.action || '').toLowerCase();
+      if (action === 'play') {
+        if (!isPlayingRef.current) togglePlayPauseRef.current();
+      } else if (action === 'pause' || action === 'stop') {
+        if (isPlayingRef.current) togglePlayPauseRef.current();
+      } else if (action === 'toggle') {
+        togglePlayPauseRef.current();
+      } else if (action === 'next') {
+        nextTrackRef.current();
+      } else if (action === 'prev') {
+        previousTrackRef.current();
+      } else if (action === 'seekto' && typeof detail.positionSec === 'number') {
+        seekToRef.current(detail.positionSec);
       }
     };
-  }, [isPlaying, currentTrack?.id]);
+    window.addEventListener('novamusic:native-media-action', handleNativeMediaAction);
+    return () => window.removeEventListener('novamusic:native-media-action', handleNativeMediaAction);
+  }, []);
 
   // Global OS-safe desktop keyboard shortcuts (Windows, macOS, Linux, iPadOS hardware keyboard)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
       const target = e.target as HTMLElement | null;
-      const tag = target?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+      const activeEl = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+      const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      const isEditableEl = (el: EventTarget | null) => {
+        if (!el || typeof (el as HTMLElement).tagName !== 'string') return false;
+        const h = el as HTMLElement;
+        const t = h.tagName;
+        if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT' || h.isContentEditable) return true;
+        return Boolean(h.closest?.('input, textarea, select, [contenteditable="true"]'));
+      };
+      if (isEditableEl(target) || isEditableEl(activeEl) || path.some(isEditableEl)) return;
       if (!currentTrack) return;
 
+      const tag = target?.tagName;
       const lowerKey = e.key.toLowerCase();
       if (e.code === 'Space') {
         if (tag === 'BUTTON' || tag === 'A' || target?.getAttribute('role') === 'button') return;

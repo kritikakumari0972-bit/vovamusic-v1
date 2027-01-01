@@ -2,10 +2,16 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Track } from '../types/music';
 import {
   getTrackArtwork,
+  isCompilationArtworkUrl,
   isLiveConcertAlbum,
   isPlaylistOrCompilationAlbum,
   normalizeArtworkUrl,
 } from '../utils/artworkHelper';
+import {
+  isNativeMobileRuntime,
+  isRemoteBackendReachable,
+  resolveApiUrl,
+} from '../utils/apiBase';
 
 const remoteArtworkCache = new Map<string, string>();
 const remoteArtworkInFlight = new Map<string, Promise<string>>();
@@ -32,8 +38,12 @@ export function buildTrackArtworkCandidates(
     isPlaylistOrCompilationAlbum(track.album, track.artist, track.title) ||
     isLiveConcertAlbum(track.album);
   if (!rejectCompilationOrLive) {
-    pushUnique(track.highResArtworkUrl);
-    pushUnique(track.artworkUrl);
+    if (!isCompilationArtworkUrl(track.highResArtworkUrl)) {
+      pushUnique(track.highResArtworkUrl);
+    }
+    if (!isCompilationArtworkUrl(track.artworkUrl)) {
+      pushUnique(track.artworkUrl);
+    }
   }
 
   if (
@@ -201,12 +211,13 @@ export function useResilientArtwork(
     };
   }, [trackTitle, trackArtist, trackYtId, remoteScopeKey, candidates.length, activeState.failed]);
 
+  const canUseRemoteImageProxy = !isNativeMobileRuntime() || isRemoteBackendReachable();
   const currentCandidate = allCandidates[effectiveState.candidateIndex];
   const src =
     effectiveState.failed || !currentCandidate
       ? ''
-      : effectiveState.stage === 'proxy' && /^https:\/\//i.test(currentCandidate)
-      ? `/api/artwork/proxy?url=${encodeURIComponent(currentCandidate)}`
+      : effectiveState.stage === 'proxy' && canUseRemoteImageProxy && /^https:\/\//i.test(currentCandidate)
+      ? resolveApiUrl(`/api/artwork/proxy?url=${encodeURIComponent(currentCandidate)}`)
       : effectiveState.stage === 'retry'
       ? appendArtworkRetryParam(currentCandidate)
       : currentCandidate;
@@ -242,7 +253,7 @@ export function useResilientArtwork(
         };
       }
 
-      if (curUrl && base.stage === 'retry' && /^https:\/\//i.test(curUrl)) {
+      if (curUrl && base.stage === 'retry' && canUseRemoteImageProxy && /^https:\/\//i.test(curUrl)) {
         return {
           ...base,
           stage: 'proxy',
@@ -263,7 +274,7 @@ export function useResilientArtwork(
         failed: true,
       };
     });
-  }, [scopeKey, allCandidates, remoteIndex]);
+  }, [scopeKey, allCandidates, remoteIndex, canUseRemoteImageProxy]);
 
   return {
     src,

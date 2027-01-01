@@ -20,6 +20,7 @@ import { Playlist } from '../../types/music';
 import { dbService } from '../../services/storage/indexedDbService';
 import { normalizeArtworkUrl } from '../../utils/artworkHelper';
 import { NovaMusicLogo } from '../common/NovaMusicLogo';
+import { PWAInstallButton } from './PWAInstallButton';
 import { motion } from 'motion/react';
 
 export type ActiveNavTab =
@@ -268,8 +269,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {libraryNav.map(renderNavButton)}
             </div>
 
-            <div className="pt-3 border-t border-[var(--nm-border)] space-y-0.5">
+            <div className="pt-3 border-t border-[var(--nm-border)] space-y-1.5">
               {renderNavButton({ id: 'settings', label: 'Settings', icon: Settings })}
+              {!isCollapsed && (
+                <div className="pt-1">
+                  <PWAInstallButton variant="sidebar" showInstalledBadge={false} />
+                </div>
+              )}
             </div>
           </nav>
 

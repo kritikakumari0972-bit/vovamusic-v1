@@ -16,6 +16,16 @@ export interface NovaAndroidBridgeApi {
   shareText?: (title: string, text: string) => boolean;
   startVoiceSearch?: (lang?: string) => boolean;
   setPlaybackActive?: (playing: boolean, title?: string, artist?: string) => void;
+  updateNativeMediaState?: (
+    playing: boolean,
+    title: string,
+    artist: string,
+    album: string,
+    artworkUrl: string,
+    durationMs: number,
+    positionMs: number,
+    playbackRate: number
+  ) => void;
 }
 
 declare global {
@@ -236,8 +246,48 @@ export function startNativeVoiceRecognition(lang = 'en-IN'): Promise<string> {
   });
 }
 
-export function notifyNativePlaybackState(isPlaying: boolean, title = '', artist = ''): void {
+export interface NativePlaybackMetadata {
+  album?: string;
+  artworkUrl?: string;
+  durationSeconds?: number;
+  currentTimeSeconds?: number;
+  playbackRate?: number;
+}
+
+export function notifyNativePlaybackState(
+  isPlaying: boolean,
+  title = '',
+  artist = '',
+  meta?: NativePlaybackMetadata
+): void {
   try {
-    window.NovaAndroidBridge?.setPlaybackActive?.(isPlaying, title, artist);
+    const bridge = window.NovaAndroidBridge;
+    if (!bridge) return;
+    if (typeof bridge.updateNativeMediaState === 'function') {
+      const durationMs =
+        typeof meta?.durationSeconds === 'number' && isFinite(meta.durationSeconds) && meta.durationSeconds > 0
+          ? Math.round(meta.durationSeconds * 1000)
+          : 0;
+      const positionMs =
+        typeof meta?.currentTimeSeconds === 'number' && isFinite(meta.currentTimeSeconds) && meta.currentTimeSeconds >= 0
+          ? Math.round(meta.currentTimeSeconds * 1000)
+          : 0;
+      const rate =
+        typeof meta?.playbackRate === 'number' && isFinite(meta.playbackRate) && meta.playbackRate > 0
+          ? meta.playbackRate
+          : 1;
+      bridge.updateNativeMediaState(
+        isPlaying,
+        title || '',
+        artist || '',
+        meta?.album || 'NovaMusic',
+        meta?.artworkUrl || '',
+        durationMs,
+        positionMs,
+        rate
+      );
+      return;
+    }
+    bridge.setPlaybackActive?.(isPlaying, title, artist);
   } catch {}
 }

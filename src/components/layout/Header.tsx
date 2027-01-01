@@ -769,10 +769,18 @@ export const Header: React.FC<HeaderProps> = ({
           <input
             ref={inputRef}
             type="text"
+            inputMode="search"
+            enterKeyHint="search"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
             value={searchValue}
             onChange={handleChange}
             onKeyDown={(e) => {
-              if (e.key === 'ArrowDown' && showSuggestions && totalDropdownItems > 0) {
+              if (e.key === ' ' || e.code === 'Space') {
+                e.stopPropagation();
+              } else if (e.key === 'ArrowDown' && showSuggestions && totalDropdownItems > 0) {
                 e.preventDefault();
                 setActiveSuggestionIndex((prev) => (prev + 1) % totalDropdownItems);
               } else if (e.key === 'ArrowUp' && showSuggestions && totalDropdownItems > 0) {
@@ -805,7 +813,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ? 'Analyzing...'
                 : 'Search songs, artists, or lyrics...'
             }
-            className="w-full min-w-0 bg-transparent px-3 py-2 text-xs md:text-sm text-white placeholder-neutral-400 focus:outline-none"
+            className="w-full min-w-0 bg-transparent px-3 py-2 text-xs md:text-sm text-white placeholder-neutral-400 focus:outline-none select-text"
           />
 
           {searchValue && (

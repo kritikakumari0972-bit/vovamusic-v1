@@ -1,70 +1,65 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Download, Share2, X, Check } from 'lucide-react';
+import { usePWAInstall } from '../../hooks/usePWAInstall';
 
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+interface PWAInstallButtonProps {
+  variant?: 'default' | 'sidebar' | 'mobile';
+  showInstalledBadge?: boolean;
 }
 
-export const PWAInstallButton: React.FC = () => {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState(false);
-  const [isIOS, setIsIOS] = useState(false);
+export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
+  variant = 'default',
+  showInstalledBadge = true,
+}) => {
+  const { canInstall, isInstalled, isIOS, isNative, promptInstall } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
-  useEffect(() => {
-    const isStandalone =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-    setIsInstalled(isStandalone);
-
-    const userAgent = window.navigator.userAgent.toLowerCase();
-    const isIOSDevice = /iphone|ipad|ipod/.test(userAgent);
-    setIsIOS(isIOSDevice);
-
-    const handleBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-    };
-
-    const handleAppInstalled = () => {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
-    };
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-    window.addEventListener('appinstalled', handleAppInstalled);
-
-    return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-      window.removeEventListener('appinstalled', handleAppInstalled);
-    };
-  }, []);
-
-  const handleInstall = async () => {
-    if (!deferredPrompt) return;
-    await deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-    if (outcome === 'accepted') {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
-    }
-  };
+  if (isNative) return null;
 
   if (isInstalled) {
+    if (!showInstalledBadge) return null;
     return (
-      <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-xs font-medium text-emerald-400">
+      <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-xs font-medium text-emerald-400">
         <Check className="w-3.5 h-3.5" />
         <span>Installed</span>
       </div>
     );
   }
 
-  if (deferredPrompt) {
+  if (canInstall) {
+    if (variant === 'sidebar') {
+      return (
+        <button
+          type="button"
+          onClick={() => void promptInstall()}
+          className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-gradient-to-r from-violet-600/90 to-indigo-600/90 hover:from-violet-500 hover:to-indigo-500 text-white text-xs font-semibold shadow-md shadow-violet-950/30 transition-all cursor-pointer"
+          title="Install NovaMusic App"
+        >
+          <Download className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Install App</span>
+        </button>
+      );
+    }
+
+    if (variant === 'mobile') {
+      return (
+        <button
+          type="button"
+          onClick={() => void promptInstall()}
+          className="w-full min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white text-[13px] font-semibold shadow-md cursor-pointer"
+          title="Install NovaMusic App"
+        >
+          <Download className="w-4 h-4 shrink-0" />
+          <span>Install NovaMusic App</span>
+        </button>
+      );
+    }
+
     return (
       <button
-        onClick={handleInstall}
-        className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white text-xs font-semibold shadow-md shadow-violet-900/30 transition-all hover:scale-[1.02] active:scale-[0.98]"
+        type="button"
+        onClick={() => void promptInstall()}
+        className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white text-xs font-semibold shadow-md shadow-violet-900/30 transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
         title="Install NovaMusic App"
       >
         <Download className="w-3.5 h-3.5" />
@@ -77,19 +72,28 @@ export const PWAInstallButton: React.FC = () => {
     return (
       <>
         <button
+          type="button"
           onClick={() => setShowIOSGuide(true)}
-          className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-neutral-300 transition"
+          className={
+            variant === 'sidebar'
+              ? 'w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-neutral-200 transition cursor-pointer'
+              : variant === 'mobile'
+              ? 'w-full min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-white/[0.06] border border-white/10 text-[13px] font-semibold text-neutral-200 cursor-pointer'
+              : 'flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-neutral-300 transition cursor-pointer'
+          }
         >
           <Share2 className="w-3.5 h-3.5 text-violet-400" />
-          <span>Install iOS</span>
+          <span>Install App</span>
         </button>
 
         {showIOSGuide && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-4">
             <div className="w-full max-w-sm rounded-2xl bg-[#141522] border border-white/10 p-6 shadow-2xl relative">
               <button
+                type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="absolute top-4 right-4 text-neutral-400 hover:text-white"
+                aria-label="Close install instructions"
+                className="absolute top-4 right-4 text-neutral-400 hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -117,8 +121,9 @@ export const PWAInstallButton: React.FC = () => {
                 </li>
               </ol>
               <button
+                type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="mt-6 w-full py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-medium text-xs transition"
+                className="mt-6 w-full py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-medium text-xs transition cursor-pointer"
               >
                 Got it
               </button>

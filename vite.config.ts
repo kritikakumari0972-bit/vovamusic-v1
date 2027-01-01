@@ -12,7 +12,45 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         injectRegister: false,
-        manifest: false,
+        manifestFilename: 'manifest.webmanifest',
+        manifest: {
+          id: '/',
+          name: 'NovaMusic',
+          short_name: 'NovaMusic',
+          description:
+            'NovaMusic is an advanced music streaming and discovery platform featuring multi-source audio, official music video playback, synchronized lyrics, offline downloads, and personalized recommendations.',
+          theme_color: '#090a10',
+          background_color: '#090a10',
+          display: 'standalone',
+          start_url: '/',
+          scope: '/',
+          icons: [
+            {
+              src: '/pwa-192x192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-512x512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-maskable-512x512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+            {
+              src: '/icon.svg',
+              sizes: '512x512',
+              type: 'image/svg+xml',
+              purpose: 'any',
+            },
+          ],
+        },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           globIgnores: ['**/sw.js', 'assets/aistudio/**', 'assets/ui/**', 'assets/vendor-three-*.js'],
@@ -57,7 +95,9 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: false,
+          enabled: true,
+          type: 'module',
+          navigateFallback: '/index.html',
         },
       }),
     ],

@@ -23,7 +23,7 @@ if (typeof window !== 'undefined') {
 
   try {
     const isNative = isNativeMobileRuntime();
-    if (import.meta.env.PROD && !isNative) {
+    if (!isNative && 'serviceWorker' in navigator) {
       registerSW({
         immediate: true,
         onRegisteredSW() {
@@ -35,8 +35,8 @@ if (typeof window !== 'undefined') {
           // Silently ignore SW registration errors in restricted browsers/iframes
         },
       });
-    } else if ('serviceWorker' in navigator) {
-      // Keep native Capacitor APK (local bundled assets) and dev mode free of SW interception
+    } else if (isNative && 'serviceWorker' in navigator) {
+      // Keep native Capacitor APK free of SW interception
       navigator.serviceWorker
         .getRegistrations()
         .then((regs) => {
