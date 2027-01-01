@@ -257,14 +257,14 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ onNavigate, onOpen
             <h2 className="text-sm font-bold text-white">Discovery vs familiar</h2>
             <div className="h-2.5 rounded-full bg-white/10 overflow-hidden flex">
               <div
-                className="h-full transition-all"
+                className="h-full transition-[width] duration-300"
                 style={{
                   width: `${summary.discoveryRatioPercent}%`,
                   backgroundColor: 'var(--nm-accent-secondary)',
                 }}
               />
               <div
-                className="h-full transition-all"
+                className="h-full transition-[width] duration-300"
                 style={{
                   width: `${summary.familiarRatioPercent}%`,
                   backgroundColor: 'var(--nm-accent-primary)',
@@ -307,7 +307,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ onNavigate, onOpen
                     </div>
                     <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
                       <div
-                        className="h-full rounded-full transition-all"
+                        className="h-full rounded-full transition-[width] duration-300"
                         style={{
                           width: `${g.percent}%`,
                           backgroundColor: 'var(--nm-accent-primary)',
@@ -495,7 +495,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ onNavigate, onOpen
                 <div className="pl-6">
                   <div className="h-1.5 rounded-full bg-white/[0.07] overflow-hidden">
                     <div
-                      className="h-full rounded-full transition-all"
+                      className="h-full rounded-full transition-[width] duration-300"
                       style={{
                         width: `${pct}%`,
                         backgroundColor: m.achieved

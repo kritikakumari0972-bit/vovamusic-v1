@@ -934,7 +934,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     key={cat.label}
                     type="button"
                     onClick={() => selectQuery(cat.query)}
-                    className="nm-keep-dark group relative isolate overflow-hidden h-28 sm:h-32 rounded-2xl bg-[#0d0e1a] border border-white/10 hover:border-white/25 p-4 sm:p-5 text-left flex flex-col justify-between transition-all duration-200 hover:brightness-110 active:scale-[0.985] cursor-pointer"
+                    className="nm-keep-dark group relative isolate overflow-hidden h-28 sm:h-32 rounded-2xl bg-[#0d0e1a] border border-white/10 hover:border-white/25 p-4 sm:p-5 text-left flex flex-col justify-between transition-[transform,border-color,filter] duration-200 hover:brightness-110 active:scale-[0.985] cursor-pointer"
                   >
                     <div
                       aria-hidden="true"

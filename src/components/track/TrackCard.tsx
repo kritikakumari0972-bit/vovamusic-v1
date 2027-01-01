@@ -85,7 +85,7 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, onPlayQueue }) => {
   return (
     <div
       onClick={handlePlayClick}
-      className={`group relative p-3 rounded-2xl border transition-all duration-200 cursor-pointer flex flex-col justify-between hover:-translate-y-0.5 ${
+      className={`group relative p-3 rounded-2xl border transition-[transform,background-color,border-color] duration-200 cursor-pointer flex flex-col justify-between hover:-translate-y-0.5 ${
         isCurrent
           ? 'border-cyan-400/50 bg-[var(--nm-surface-card-active)] shadow-lg'
           : 'bg-[var(--nm-surface-card)] hover:bg-[var(--nm-surface-card-hover)] border-[var(--nm-border)] hover:border-[var(--nm-border-strong)]'
@@ -107,7 +107,7 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, onPlayQueue }) => {
           onClick={handleAddToQueue}
           aria-label={`Add ${track.title} to queue`}
           title={justQueued ? 'Added to queue' : 'Add to queue'}
-          className={`absolute top-2 right-11 w-8 h-8 rounded-full flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+          className={`absolute top-2 right-11 w-8 h-8 rounded-full flex items-center justify-center transition-[opacity,transform,background-color,color] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
             justQueued
               ? 'bg-black/80 text-cyan-300 opacity-100 scale-100'
               : 'bg-black/65 text-white/85 hover:text-cyan-300 hover:bg-black/80 opacity-90 sm:opacity-0 sm:group-hover:opacity-100'
@@ -121,7 +121,7 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, onPlayQueue }) => {
           onClick={handleToggleFavorite}
           aria-label={isFav ? `Remove ${track.title} from favorites` : `Save ${track.title} to favorites`}
           title={isFav ? 'Remove from Liked Songs' : 'Save to Liked Songs'}
-          className={`absolute top-2 right-2 w-8 h-8 rounded-full flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
+          className={`absolute top-2 right-2 w-8 h-8 rounded-full flex items-center justify-center transition-[opacity,transform,background-color,color] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
             isFav
               ? 'bg-black/75 text-rose-500 opacity-100 scale-100'
               : 'bg-black/65 text-white/85 hover:text-rose-400 hover:bg-black/80 opacity-90 sm:opacity-0 sm:group-hover:opacity-100'
@@ -144,7 +144,7 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, onPlayQueue }) => {
           type="button"
           onClick={handlePlayClick}
           aria-label={isThisBuffering ? `Loading ${track.title}` : isThisPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
-          className={`absolute bottom-2 right-2 w-10 h-10 rounded-full flex items-center justify-center shadow-xl transition-all duration-200 cursor-pointer ${
+          className={`absolute bottom-2 right-2 w-10 h-10 rounded-full flex items-center justify-center shadow-xl transition-[opacity,transform] duration-200 cursor-pointer ${
             isThisBuffering || isThisPlaying
               ? 'nm-btn-accent bg-cyan-400 text-black opacity-100 scale-100'
               : 'nm-btn-cta bg-white text-black opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0 hover:scale-105'

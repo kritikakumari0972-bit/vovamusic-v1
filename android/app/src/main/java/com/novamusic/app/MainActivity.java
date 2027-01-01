@@ -10,9 +10,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
-import android.media.AudioAttributes;
-import android.media.AudioFocusRequest;
-import android.media.AudioManager;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -60,8 +57,6 @@ public class MainActivity extends BridgeActivity {
     private static final int REQ_POST_NOTIFICATIONS = 7402;
 
     private PowerManager.WakeLock playbackWakeLock;
-    private AudioManager audioManager;
-    private AudioFocusRequest audioFocusRequest;
     private final Map<String, PendingSaveSession> pendingSaves = new ConcurrentHashMap<>();
     private final ExecutorService networkExecutor = Executors.newCachedThreadPool();
     private volatile WebView configuredWebView = null;
@@ -113,7 +108,6 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         registerMediaControlReceiver();
         requestNotificationPermissionIfNeeded();
         if (this.bridge != null && this.bridge.getWebView() != null) {
@@ -246,28 +240,6 @@ public class MainActivity extends BridgeActivity {
     private void updatePlaybackWakeAndAudioFocus(boolean active) {
         try {
             if (active) {
-                if (audioManager != null) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        if (audioFocusRequest == null) {
-                            AudioAttributes attrs = new AudioAttributes.Builder()
-                                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                                    .build();
-                            audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                                    .setAudioAttributes(attrs)
-                                    .setAcceptsDelayedFocusGain(true)
-                                    .setOnAudioFocusChangeListener(focusChange -> {})
-                                    .build();
-                        }
-                        audioManager.requestAudioFocus(audioFocusRequest);
-                    } else {
-                        audioManager.requestAudioFocus(
-                                null,
-                                AudioManager.STREAM_MUSIC,
-                                AudioManager.AUDIOFOCUS_GAIN
-                        );
-                    }
-                }
                 PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
                 if (pm != null) {
                     if (playbackWakeLock == null) {
@@ -284,9 +256,6 @@ public class MainActivity extends BridgeActivity {
             } else {
                 if (playbackWakeLock != null && playbackWakeLock.isHeld()) {
                     playbackWakeLock.release();
-                }
-                if (audioManager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest != null) {
-                    audioManager.abandonAudioFocusRequest(audioFocusRequest);
                 }
             }
         } catch (Exception ignored) {

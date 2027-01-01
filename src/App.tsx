@@ -308,95 +308,108 @@ function AppContent() {
             className="nm-scroll-region isolate flex-1 min-w-0 overflow-y-auto px-4 md:px-8 pt-5 pb-[calc(9.5rem+env(safe-area-inset-bottom))] md:pb-28"
           >
             <Suspense fallback={<ViewRouteFallback />}>
-              {selectedArtist ? (
-                <ArtistDetailView
-                  artistName={selectedArtist}
-                  onBack={() => setSelectedArtist(null)}
-                  onOpenAlbum={handleOpenAlbum}
-                />
-              ) : selectedAlbum ? (
-                <AlbumDetailView
-                  album={selectedAlbum}
-                  onBack={() => setSelectedAlbum(null)}
-                  onOpenArtist={handleOpenArtist}
-                />
-              ) : selectedPlaylist ? (
-                <PlaylistDetailView
-                  playlist={selectedPlaylist}
-                  onBack={() => setSelectedPlaylist(null)}
-                  onOpenArtist={handleOpenArtist}
-                />
-              ) : (
-                <>
-                  {activeTab === 'home' && (
-                    <HomeView
-                      onNavigate={handleNavigate}
-                      onOpenArtist={handleOpenArtist}
-                      onOpenAlbum={(albumTitle) => handleOpenSearchWithQuery(albumTitle)}
-                      onOpenPlaylist={handleOpenPlaylist}
-                    />
-                  )}
+              <div
+                key={
+                  selectedArtist
+                    ? `artist:${selectedArtist}`
+                    : selectedAlbum
+                    ? `album:${selectedAlbum.id}`
+                    : selectedPlaylist
+                    ? `playlist:${selectedPlaylist.id}`
+                    : activeTab
+                }
+                className="nm-view-enter"
+              >
+                {selectedArtist ? (
+                  <ArtistDetailView
+                    artistName={selectedArtist}
+                    onBack={() => setSelectedArtist(null)}
+                    onOpenAlbum={handleOpenAlbum}
+                  />
+                ) : selectedAlbum ? (
+                  <AlbumDetailView
+                    album={selectedAlbum}
+                    onBack={() => setSelectedAlbum(null)}
+                    onOpenArtist={handleOpenArtist}
+                  />
+                ) : selectedPlaylist ? (
+                  <PlaylistDetailView
+                    playlist={selectedPlaylist}
+                    onBack={() => setSelectedPlaylist(null)}
+                    onOpenArtist={handleOpenArtist}
+                  />
+                ) : (
+                  <>
+                    {activeTab === 'home' && (
+                      <HomeView
+                        onNavigate={handleNavigate}
+                        onOpenArtist={handleOpenArtist}
+                        onOpenAlbum={(albumTitle) => handleOpenSearchWithQuery(albumTitle)}
+                        onOpenPlaylist={handleOpenPlaylist}
+                      />
+                    )}
 
-                  {activeTab === 'search' && (
-                    <SearchView
-                      initialQuery={searchQuery}
-                      searchTrigger={searchTrigger}
-                      onAiSearchingChange={setIsAiSearching}
-                      onOpenArtist={handleOpenArtist}
-                      onOpenAlbum={handleOpenAlbum}
-                      onQueryChange={(q) => setSearchQuery(q)}
-                    />
-                  )}
+                    {activeTab === 'search' && (
+                      <SearchView
+                        initialQuery={searchQuery}
+                        searchTrigger={searchTrigger}
+                        onAiSearchingChange={setIsAiSearching}
+                        onOpenArtist={handleOpenArtist}
+                        onOpenAlbum={handleOpenAlbum}
+                        onQueryChange={(q) => setSearchQuery(q)}
+                      />
+                    )}
 
-                  {activeTab === 'discover' && (
-                    <DiscoverView
-                      onSelectCategory={(query) => handleOpenSearchWithQuery(query)}
-                    />
-                  )}
+                    {activeTab === 'discover' && (
+                      <DiscoverView
+                        onSelectCategory={(query) => handleOpenSearchWithQuery(query)}
+                      />
+                    )}
 
-                  {activeTab === 'library' && (
-                    <SmartLibraryView tabRequest={libraryTabRequest} />
-                  )}
+                    {activeTab === 'library' && (
+                      <SmartLibraryView tabRequest={libraryTabRequest} />
+                    )}
 
-                  {activeTab === 'playlists' && (
-                    <PlaylistsView
-                      onOpenPlaylist={handleOpenPlaylist}
-                    />
-                  )}
+                    {activeTab === 'playlists' && (
+                      <PlaylistsView
+                        onOpenPlaylist={handleOpenPlaylist}
+                      />
+                    )}
 
-                  {activeTab === 'downloads' && (
-                    <DownloadsView onNavigate={handleNavigate} />
-                  )}
+                    {activeTab === 'downloads' && (
+                      <DownloadsView onNavigate={handleNavigate} />
+                    )}
 
-                  {activeTab === 'favorites' && (
-                    <FavoritesView
-                      onOpenArtist={handleOpenArtist}
-                      onNavigate={handleNavigate}
-                    />
-                  )}
+                    {activeTab === 'favorites' && (
+                      <FavoritesView
+                        onOpenArtist={handleOpenArtist}
+                        onNavigate={handleNavigate}
+                      />
+                    )}
 
-                  {activeTab === 'history' && (
-                    <HistoryView
-                      onOpenArtist={handleOpenArtist}
-                      onNavigate={handleNavigate}
-                    />
-                  )}
+                    {activeTab === 'history' && (
+                      <HistoryView
+                        onOpenArtist={handleOpenArtist}
+                        onNavigate={handleNavigate}
+                      />
+                    )}
 
-                  {activeTab === 'analytics' && (
-                    <AnalyticsView
-                      onNavigate={handleNavigate}
-                      onOpenArtist={handleOpenArtist}
-                    />
-                  )}
+                    {activeTab === 'analytics' && (
+                      <AnalyticsView
+                        onNavigate={handleNavigate}
+                        onOpenArtist={handleOpenArtist}
+                      />
+                    )}
 
-                  {activeTab === 'settings' && (
-                    <SettingsView
-                      onNavigate={handleNavigate}
-                      onOpenLibraryTab={handleOpenLibraryTab}
-                    />
-                  )}
-                </>
-              )}
+                    {activeTab === 'settings' && (
+                      <SettingsView
+                        onNavigate={handleNavigate}
+                        onOpenLibraryTab={handleOpenLibraryTab}
+                      />
+                    )}
+                  </>
+                )}
+              </div>
             </Suspense>
           </main>
         </div>

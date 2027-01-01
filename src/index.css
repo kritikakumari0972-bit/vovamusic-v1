@@ -635,9 +635,9 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
 
 .lyrics-line-row {
   transition:
-    opacity 0.24s cubic-bezier(0.16, 1, 0.3, 1),
-    background-color 0.2s ease,
-    transform 0.26s cubic-bezier(0.16, 1, 0.3, 1);
+    opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  backface-visibility: hidden;
 }
 
 .lyrics-line-row:hover,
@@ -2367,49 +2367,103 @@ html[data-theme-mode="light"] .nm-keep-dark {
   }
 }
 
+@keyframes nmViewEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.nm-view-enter {
+  animation: nmViewEnter 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.nm-card-lift {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  backface-visibility: hidden;
+}
+
+@media (hover: hover) {
+  .nm-card-lift:hover {
+    transform: translate3d(0, -4px, 0);
+  }
+}
+
+.nm-card-lift:active {
+  transform: scale(0.985);
+}
+
+.nm-row-slide {
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.16s ease;
+  backface-visibility: hidden;
+}
+
+@media (hover: hover) {
+  .nm-row-slide:hover {
+    transform: translate3d(4px, 0, 0);
+  }
+}
+
 .nm-player-enter {
   animation: nmPlayerExpandIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
 }
 
 .nm-player-exit {
   pointer-events: none !important;
   animation: nmPlayerMinimizeOut 0.22s cubic-bezier(0.4, 0, 1, 1) both;
+  will-change: transform, opacity;
 }
 
 .nm-lyrics-enter {
   animation: nmLyricsStageIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
 }
 
 .nm-lyrics-exit {
   pointer-events: none !important;
   animation: nmLyricsStageOut 0.21s cubic-bezier(0.4, 0, 1, 1) both;
+  will-change: transform, opacity;
 }
 
 .nm-backdrop-enter {
   animation: nmBackdropFadeIn 0.22s ease-out both;
+  will-change: opacity;
 }
 
 .nm-backdrop-exit {
   pointer-events: none !important;
   animation: nmBackdropFadeOut 0.2s ease-in both;
+  will-change: opacity;
 }
 
 .nm-modal-enter {
   animation: nmDialogPopIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
 }
 
 .nm-modal-exit {
   pointer-events: none !important;
   animation: nmDialogPopOut 0.2s cubic-bezier(0.4, 0, 1, 1) both;
+  will-change: transform, opacity;
 }
 
 .nm-drawer-enter {
   animation: nmDrawerSlideIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
 }
 
 .nm-drawer-exit {
   pointer-events: none !important;
   animation: nmDrawerSlideOut 0.2s cubic-bezier(0.4, 0, 1, 1) both;
+  will-change: transform, opacity;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2423,6 +2477,7 @@ html[data-theme-mode="light"] .nm-keep-dark {
   .nm-sound-ripple-delay,
   .group:hover .nm-card-glint::after,
   .nm-spotlight-kenburns,
+  .nm-view-enter,
   .nm-player-enter,
   .nm-player-exit,
   .nm-lyrics-enter,

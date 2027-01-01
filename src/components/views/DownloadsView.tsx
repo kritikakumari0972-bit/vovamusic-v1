@@ -161,7 +161,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({ onNavigate }) => {
                   {prog.status === 'downloading' ? (
                     <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
                       <div
-                        className="h-full rounded-full transition-all"
+                        className="h-full rounded-full transition-[width] duration-200"
                         style={{
                           width: `${prog.progressPercent}%`,
                           backgroundColor: 'var(--nm-accent-primary)',

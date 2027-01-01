@@ -579,7 +579,7 @@ export const RealYouTubeVideoPlayer: React.FC<RealYouTubeVideoPlayerProps> = ({
           title={isPlaying ? 'Click to Pause' : 'Click to Play'}
         >
           <div
-            className={`p-4 rounded-full bg-black/65 text-white transition-all border border-white/15 ${
+            className={`p-4 rounded-full bg-black/65 text-white transition-[opacity,transform] duration-200 border border-white/15 ${
               isPlaying
                 ? 'opacity-0 group-hover/ytoverlay:opacity-90 scale-90 group-hover/ytoverlay:scale-100'
                 : 'opacity-95 scale-100'

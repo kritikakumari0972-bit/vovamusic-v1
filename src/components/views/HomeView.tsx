@@ -266,14 +266,14 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
       {/* Main content stage */}
       <div className="relative z-10 flex flex-col-reverse md:flex-row md:items-center justify-between gap-7 md:gap-8 px-6 pt-8 pb-6 sm:px-10 sm:pt-11 sm:pb-8 lg:px-12 lg:py-11 min-h-[340px] sm:min-h-[380px] lg:min-h-[420px]">
         {/* Left column: editorial title & animated actions */}
-        <div className="flex-1 min-w-0 max-w-xl flex flex-col justify-center">
-          <AnimatePresence mode="wait">
+        <div className="relative flex-1 min-w-0 max-w-xl flex flex-col justify-center">
+          <AnimatePresence mode="popLayout" initial={false}>
             <motion.div
               key={`hero-copy-${activeTrack.id}`}
-              initial={{ opacity: 0, y: 14 }}
+              initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.34, ease: EASE_OUT_EXPO }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.3, ease: EASE_OUT_EXPO }}
               className="space-y-3"
             >
               <div className="flex items-center gap-2 text-xs font-medium text-white/70">
@@ -464,13 +464,13 @@ const FeaturedShowcase: React.FC<FeaturedShowcaseProps> = ({ tracks, onOpenArtis
             </motion.div>
 
             {/* Floating Album Sleeve */}
-            <AnimatePresence mode="wait">
+            <AnimatePresence mode="popLayout" initial={false}>
               <motion.div
                 key={`hero-sleeve-${activeTrack.id}-${heroArt}`}
-                initial={{ opacity: 0, scale: 0.9, rotate: -4 }}
+                initial={{ opacity: 0, scale: 0.92, rotate: -3 }}
                 animate={{ opacity: 1, scale: 1, rotate: 0 }}
-                exit={{ opacity: 0, scale: 0.94, rotate: 3 }}
-                transition={{ duration: 0.45, ease: EASE_OUT_EXPO }}
+                exit={{ opacity: 0, scale: 0.94, rotate: 2 }}
+                transition={{ duration: 0.38, ease: EASE_OUT_EXPO }}
                 className="relative w-full h-full rounded-2xl overflow-hidden shadow-[0_28px_60px_-14px_rgba(0,0,0,0.8)] ring-1 ring-white/15 bg-neutral-900"
               >
                 {heroArt ? (
@@ -592,16 +592,7 @@ const ShelfCard: React.FC<ShelfCardProps> = React.memo(
     const isThisBuffering = isCurrent && isBuffering;
 
     return (
-      <motion.div
-        initial={isRail ? false : { opacity: 0, y: 16 }}
-        whileInView={isRail ? undefined : { opacity: 1, y: 0 }}
-        viewport={isRail ? undefined : { once: true, amount: 'some' }}
-        transition={{
-          duration: 0.4,
-          delay: Math.min(index * 0.035, 0.24),
-          ease: EASE_OUT_EXPO,
-        }}
-        whileHover={{ y: -5 }}
+      <div
         onClick={() => (isCurrent ? togglePlayPause() : playTrack(track, [track]))}
         role="button"
         tabIndex={0}
@@ -612,13 +603,13 @@ const ShelfCard: React.FC<ShelfCardProps> = React.memo(
             else playTrack(track, [track]);
           }
         }}
-        className={`group flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nm-accent-primary)] rounded-xl ${className}`}
+        className={`nm-card-lift group flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nm-accent-primary)] rounded-xl ${className}`}
       >
         <div className="relative aspect-square w-full mb-2.5">
           {/* Subtle peeking vinyl disc on hover */}
           <div
             aria-hidden="true"
-            className={`absolute inset-[8%] rounded-full nm-vinyl-grooves shadow-md transition-transform duration-500 ease-out pointer-events-none ${
+            className={`absolute inset-[8%] rounded-full nm-vinyl-grooves shadow-md transition-[transform,opacity] duration-500 ease-out pointer-events-none ${
               isThisPlaying
                 ? 'translate-x-[16%] -translate-y-[8%] nm-vinyl-spinning'
                 : 'translate-x-0 translate-y-0 opacity-0 group-hover:opacity-100 group-hover:translate-x-[11%] group-hover:-translate-y-[7%]'
@@ -626,7 +617,7 @@ const ShelfCard: React.FC<ShelfCardProps> = React.memo(
           />
 
           <div
-            className={`nm-keep-dark nm-card-glint relative w-full h-full rounded-xl overflow-hidden bg-neutral-900/90 shadow-[0_10px_28px_-14px_rgba(0,0,0,0.45)] group-hover:shadow-[0_24px_44px_-14px_rgba(0,0,0,0.65)] transition-shadow duration-300 ${
+            className={`nm-keep-dark nm-card-glint relative w-full h-full rounded-xl overflow-hidden bg-neutral-900/90 shadow-[0_12px_28px_-14px_rgba(0,0,0,0.52)] ${
               isCurrent ? 'ring-2 ring-[var(--nm-accent-secondary)] shadow-[0_18px_38px_-12px_var(--nm-secondary-glow)]' : ''
             }`}
           >
@@ -661,9 +652,8 @@ const ShelfCard: React.FC<ShelfCardProps> = React.memo(
             </div>
           )}
 
-          <motion.button
+          <button
             type="button"
-            whileTap={{ scale: 0.88 }}
             onClick={(e) => {
               e.stopPropagation();
               if (isCurrent) togglePlayPause();
@@ -676,7 +666,7 @@ const ShelfCard: React.FC<ShelfCardProps> = React.memo(
                 ? `Pause ${track.title}`
                 : `Play ${track.title}`
             }
-            className={`absolute bottom-2.5 right-2.5 w-11 h-11 rounded-full flex items-center justify-center bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] shadow-[0_10px_24px_rgba(0,0,0,0.38)] transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nm-accent-primary)] ${
+            className={`absolute bottom-2.5 right-2.5 w-11 h-11 rounded-full flex items-center justify-center bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] shadow-[0_10px_24px_rgba(0,0,0,0.38)] transition-[opacity,transform] duration-200 active:scale-90 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nm-accent-primary)] ${
               isCurrent
                 ? 'opacity-100 translate-y-0 scale-100'
                 : 'opacity-0 translate-y-2.5 scale-90 group-hover:opacity-100 group-hover:translate-y-0 group-hover:scale-100'
@@ -693,7 +683,7 @@ const ShelfCard: React.FC<ShelfCardProps> = React.memo(
             ) : (
               <Play className="w-4 h-4 fill-current translate-x-[0.5px]" />
             )}
-          </motion.button>
+          </button>
           </div>
         </div>
 
@@ -716,7 +706,7 @@ const ShelfCard: React.FC<ShelfCardProps> = React.memo(
         >
           {track.artist}
         </button>
-      </motion.div>
+      </div>
     );
   }
 );
@@ -775,12 +765,7 @@ const ChartRow: React.FC<ChartRowProps> = React.memo(({ track, rank, queue, onOp
   const durationLabel = formatDuration(track.durationSeconds);
 
   return (
-    <motion.div
-      initial={{ opacity: 0, x: 14 }}
-      whileInView={{ opacity: 1, x: 0 }}
-      viewport={{ once: true, amount: 'some' }}
-      transition={{ duration: 0.38, delay: Math.min((rank - 2) * 0.045, 0.25), ease: EASE_OUT_EXPO }}
-      whileHover={{ x: 4 }}
+    <div
       onClick={() => (isCurrent ? togglePlayPause() : playTrack(track, [track]))}
       role="button"
       tabIndex={0}
@@ -791,11 +776,11 @@ const ChartRow: React.FC<ChartRowProps> = React.memo(({ track, rank, queue, onOp
           else playTrack(track, [track]);
         }
       }}
-      className="group relative flex items-center gap-3.5 px-3 py-2.5 min-h-[64px] rounded-xl hover:bg-[var(--nm-surface-subtle)] border-b border-[var(--nm-border)] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nm-accent-primary)] overflow-hidden"
+      className="nm-row-slide group relative flex items-center gap-3.5 px-3 py-2.5 min-h-[64px] rounded-xl hover:bg-[var(--nm-surface-subtle)] border-b border-[var(--nm-border)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nm-accent-primary)] overflow-hidden"
     >
       <span
         aria-hidden="true"
-        className={`absolute left-0 top-2.5 bottom-2.5 w-[2.5px] rounded-full transition-all duration-200 ${
+        className={`absolute left-0 top-2.5 bottom-2.5 w-[2.5px] rounded-full transition-[opacity,transform] duration-200 ${
           isCurrent
             ? 'bg-[var(--nm-accent-secondary)] opacity-100 scale-y-100'
             : 'bg-[var(--nm-accent-primary)] opacity-0 scale-y-50 group-hover:opacity-100 group-hover:scale-y-100'
@@ -899,7 +884,7 @@ const ChartRow: React.FC<ChartRowProps> = React.memo(({ track, rank, queue, onOp
           {durationLabel}
         </span>
       )}
-    </motion.div>
+    </div>
   );
 });
 
@@ -919,11 +904,7 @@ const ChartSpotlightCard: React.FC<{
   const isThisBuffering = isCurrent && isBuffering;
 
   return (
-    <motion.div
-      initial={{ opacity: 0, scale: 0.96 }}
-      whileInView={{ opacity: 1, scale: 1 }}
-      viewport={{ once: true, amount: 'some' }}
-      transition={{ duration: 0.5, ease: EASE_OUT_EXPO }}
+    <div
       onClick={() => (isCurrent ? togglePlayPause() : playTrack(track, [track]))}
       role="button"
       tabIndex={0}
@@ -934,7 +915,7 @@ const ChartSpotlightCard: React.FC<{
           else playTrack(track, [track]);
         }
       }}
-      className="nm-keep-dark group relative overflow-hidden rounded-2xl aspect-[4/3] lg:aspect-auto lg:h-full lg:min-h-[380px] bg-neutral-900 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.6)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nm-accent-primary)]"
+      className="nm-card-lift nm-keep-dark group relative overflow-hidden rounded-2xl aspect-[4/3] lg:aspect-auto lg:h-full lg:min-h-[380px] bg-neutral-900 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.6)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nm-accent-primary)]"
     >
       {artworkSrc ? (
         <img
@@ -1001,7 +982,7 @@ const ChartSpotlightCard: React.FC<{
           )}
         </motion.button>
       </div>
-    </motion.div>
+    </div>
   );
 };
 
@@ -1019,20 +1000,14 @@ const MoodStrip: React.FC<{ moods: MoodCardData[] }> = ({ moods }) => {
         Moods
       </h2>
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
-        {activeMoods.map((mood, idx) => {
+        {activeMoods.map((mood) => {
           const lead = mood.tracks[0];
           return (
-            <motion.button
+            <button
               key={mood.id}
               type="button"
-              initial={{ opacity: 0, y: 16 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 'some' }}
-              transition={{ duration: 0.42, delay: idx * 0.05, ease: EASE_OUT_EXPO }}
-              whileHover={{ y: -5, scale: 1.015 }}
-              whileTap={{ scale: 0.97 }}
               onClick={() => playTrack(lead, mood.tracks)}
-              className="nm-keep-dark group relative overflow-hidden rounded-2xl aspect-[16/10] sm:aspect-[4/3] text-left shadow-[0_14px_34px_-14px_rgba(0,0,0,0.5)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nm-accent-primary)]"
+              className="nm-card-lift nm-keep-dark group relative overflow-hidden rounded-2xl aspect-[16/10] sm:aspect-[4/3] text-left shadow-[0_14px_34px_-14px_rgba(0,0,0,0.5)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nm-accent-primary)]"
             >
               <TrackArtworkImage
                 track={lead}
@@ -1062,7 +1037,7 @@ const MoodStrip: React.FC<{ moods: MoodCardData[] }> = ({ moods }) => {
                   <ArrowUpRight className="w-4 h-4" />
                 </span>
               </div>
-            </motion.button>
+            </button>
           );
         })}
       </div>

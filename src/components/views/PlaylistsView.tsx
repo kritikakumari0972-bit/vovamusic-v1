@@ -504,7 +504,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
                       type="button"
                       onClick={(e) => handleQuickPlay(pl, e)}
                       aria-label={`Play ${pl.title}`}
-                      className="nm-keep-white absolute right-2.5 bottom-2.5 w-11 h-11 rounded-full bg-white text-neutral-950 hover:scale-105 flex items-center justify-center shadow-xl opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 focus-visible:opacity-100 focus-visible:translate-y-0 transition-all duration-200 cursor-pointer"
+                      className="nm-keep-white absolute right-2.5 bottom-2.5 w-11 h-11 rounded-full bg-white text-neutral-950 hover:scale-105 flex items-center justify-center shadow-xl opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 focus-visible:opacity-100 focus-visible:translate-y-0 transition-[opacity,transform] duration-200 cursor-pointer"
                     >
                       <Play className="w-4 h-4 fill-current translate-x-0.5" />
                     </button>

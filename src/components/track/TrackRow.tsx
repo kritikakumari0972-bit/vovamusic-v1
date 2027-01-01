@@ -106,7 +106,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
     <>
       <div
         onClick={handleRowClick}
-        className={`group relative flex items-center justify-between gap-3 px-3 md:px-4 py-2.5 rounded-xl transition-all duration-200 cursor-pointer ${
+        className={`group relative flex items-center justify-between gap-3 px-3 md:px-4 py-2.5 rounded-xl transition-[background-color,border-color] duration-200 cursor-pointer ${
           isCurrent
             ? 'bg-violet-600/15 border border-violet-500/35 text-white shadow-sm'
             : 'hover:bg-white/[0.05] text-neutral-300 border border-transparent'

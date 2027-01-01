@@ -12,8 +12,6 @@ import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.media.AudioAttributes;
-import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
@@ -54,8 +52,6 @@ public class MusicPlaybackService extends Service {
     public static final String EXTRA_RATE = "playback_rate";
 
     private MediaSession mediaSession;
-    private AudioManager audioManager;
-    private AudioFocusRequest audioFocusRequest;
     private PowerManager.WakeLock wakeLock;
     private NotificationManager notificationManager;
     private final ExecutorService artworkExecutor = Executors.newSingleThreadExecutor();
@@ -72,14 +68,6 @@ public class MusicPlaybackService extends Service {
     private float playbackRate = 1.0f;
     private boolean noisyReceiverRegistered = false;
 
-    private final AudioManager.OnAudioFocusChangeListener audioFocusChangeListener = focusChange -> {
-        if (focusChange == AudioManager.AUDIOFOCUS_LOSS || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-            if (isPlaying) {
-                emitControlEvent("pause", -1.0);
-            }
-        }
-    };
-
     private final BroadcastReceiver noisyReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -94,7 +82,6 @@ public class MusicPlaybackService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         createNotificationChannel();
         initMediaSession();
@@ -308,28 +295,6 @@ public class MusicPlaybackService extends Service {
     private void updateAudioFocusAndWakeLock(boolean active) {
         try {
             if (active) {
-                if (audioManager != null) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        if (audioFocusRequest == null) {
-                            AudioAttributes attrs = new AudioAttributes.Builder()
-                                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                                    .build();
-                            audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                                    .setAudioAttributes(attrs)
-                                    .setAcceptsDelayedFocusGain(true)
-                                    .setOnAudioFocusChangeListener(audioFocusChangeListener)
-                                    .build();
-                        }
-                        audioManager.requestAudioFocus(audioFocusRequest);
-                    } else {
-                        audioManager.requestAudioFocus(
-                                audioFocusChangeListener,
-                                AudioManager.STREAM_MUSIC,
-                                AudioManager.AUDIOFOCUS_GAIN
-                        );
-                    }
-                }
                 PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
                 if (pm != null) {
                     if (wakeLock == null) {
@@ -479,12 +444,6 @@ public class MusicPlaybackService extends Service {
 
     private void stopPlaybackForeground(boolean stopSelfNow) {
         updateAudioFocusAndWakeLock(false);
-        try {
-            if (audioManager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest != null) {
-                audioManager.abandonAudioFocusRequest(audioFocusRequest);
-            }
-        } catch (Exception ignored) {
-        }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 stopForeground(Service.STOP_FOREGROUND_REMOVE);

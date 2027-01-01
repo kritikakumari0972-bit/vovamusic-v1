@@ -24,6 +24,254 @@ import { computeFlowOffsets } from '../../services/player/flowingBarMath';
 import { SmoothVolumeSlider } from './SmoothVolumeSlider';
 import { useResilientArtwork } from '../../hooks/useResilientArtwork';
 
+function formatMiniClock(seconds: number): string {
+  if (!isFinite(seconds) || isNaN(seconds) || seconds < 0) return '0:00';
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+const MiniPlayerTimeReadout: React.FC<{ trackDurationSeconds?: number }> = React.memo(
+  ({ trackDurationSeconds }) => {
+    const { currentTime, duration } = usePlayerTime();
+    const effectiveDuration =
+      duration > 0 && isFinite(duration)
+        ? duration
+        : trackDurationSeconds && trackDurationSeconds > 0
+        ? trackDurationSeconds
+        : 180;
+    return (
+      <div className="hidden md:flex items-center gap-1 text-[11px] font-mono tabular-nums text-neutral-400 mr-1">
+        <span className="text-neutral-200">{formatMiniClock(currentTime)}</span>
+        <span className="text-neutral-600">/</span>
+        <span>{formatMiniClock(effectiveDuration)}</span>
+      </div>
+    );
+  }
+);
+
+interface MiniPlayerSeekBarProps {
+  trackId: string;
+  trackDurationSeconds?: number;
+  isPlaying: boolean;
+  playbackSpeed: number;
+  occluded: boolean;
+  palettePrimary: string;
+  onSeek: (time: number) => void;
+}
+
+const MiniPlayerSeekBar: React.FC<MiniPlayerSeekBarProps> = React.memo(
+  ({
+    trackId,
+    trackDurationSeconds,
+    isPlaying,
+    playbackSpeed,
+    occluded,
+    palettePrimary,
+    onSeek,
+  }) => {
+    const { currentTime, duration } = usePlayerTime();
+    const [hoverTime, setHoverTime] = useState<number | null>(null);
+    const [hoverPercent, setHoverPercent] = useState<number>(0);
+    const [scrubTime, setScrubTime] = useState<number | null>(null);
+
+    const trackBoxRef = React.useRef<HTMLDivElement | null>(null);
+    const glowMaskRef = React.useRef<HTMLDivElement | null>(null);
+    const glowBarRef = React.useRef<HTMLDivElement | null>(null);
+    const trackMaskRef = React.useRef<HTMLDivElement | null>(null);
+    const trackBarRef = React.useRef<HTMLDivElement | null>(null);
+    const headRef = React.useRef<HTMLSpanElement | null>(null);
+
+    const effectiveDuration =
+      duration > 0 && isFinite(duration)
+        ? duration
+        : trackDurationSeconds && trackDurationSeconds > 0
+        ? trackDurationSeconds
+        : 180;
+
+    const displayedTime = scrubTime !== null ? scrubTime : currentTime;
+    const progressRatio = Math.min(1, Math.max(0, displayedTime / effectiveDuration));
+    const progressFlow = computeFlowOffsets(progressRatio);
+
+    const animRefs = React.useRef({
+      baseTime: currentTime,
+      basePerf: typeof performance !== 'undefined' ? performance.now() : Date.now(),
+      duration: effectiveDuration,
+      isPlaying,
+      playbackSpeed,
+      scrubbing: scrubTime !== null,
+      occluded,
+      trackWidth: 0,
+    });
+    animRefs.current = {
+      baseTime: displayedTime,
+      basePerf: typeof performance !== 'undefined' ? performance.now() : Date.now(),
+      duration: effectiveDuration,
+      isPlaying,
+      playbackSpeed,
+      scrubbing: scrubTime !== null,
+      occluded,
+      trackWidth: animRefs.current.trackWidth,
+    };
+
+    useEffect(() => {
+      setScrubTime(null);
+    }, [trackId]);
+
+    useEffect(() => {
+      const box = trackBoxRef.current;
+      if (!box) return;
+      const syncWidth = () => {
+        animRefs.current.trackWidth = box.getBoundingClientRect().width || 0;
+      };
+      syncWidth();
+      const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncWidth) : null;
+      ro?.observe(box);
+      return () => ro?.disconnect();
+    }, []);
+
+    useEffect(() => {
+      if (!isPlaying || occluded || scrubTime !== null) return;
+      let rafId = 0;
+      const step = () => {
+        const s = animRefs.current;
+        if (!s.isPlaying || s.occluded || s.scrubbing) return;
+        const elapsedSec = Math.min(
+          0.6,
+          Math.max(0, (performance.now() - s.basePerf) / 1000) * (s.playbackSpeed || 1)
+        );
+        const ratio = Math.min(1, Math.max(0, (s.baseTime + elapsedSec) / Math.max(1, s.duration)));
+        const flow = computeFlowOffsets(ratio);
+        if (glowMaskRef.current) glowMaskRef.current.style.transform = flow.maskTransform;
+        if (trackMaskRef.current) trackMaskRef.current.style.transform = flow.maskTransform;
+        if (glowBarRef.current) glowBarRef.current.style.transform = flow.barTransform;
+        if (trackBarRef.current) trackBarRef.current.style.transform = flow.barTransform;
+        if (headRef.current && s.trackWidth > 0) {
+          headRef.current.style.left = '0px';
+          headRef.current.style.transform = `translate3d(${(ratio * s.trackWidth).toFixed(2)}px, -50%, 0) translateX(-50%)`;
+        }
+        rafId = requestAnimationFrame(step);
+      };
+      rafId = requestAnimationFrame(step);
+      return () => {
+        if (rafId) cancelAnimationFrame(rafId);
+      };
+    }, [isPlaying, occluded, scrubTime !== null, trackId]);
+
+    const headTransformStyle: React.CSSProperties =
+      animRefs.current.trackWidth > 0
+        ? {
+            left: '0px',
+            transform: `translate3d(${(progressRatio * animRefs.current.trackWidth).toFixed(2)}px, -50%, 0) translateX(-50%)`,
+            boxShadow: `0 0 8px ${palettePrimary}, 0 0 3px rgba(255,255,255,0.95)`,
+          }
+        : {
+            left: `${progressRatio * 100}%`,
+            boxShadow: `0 0 8px ${palettePrimary}, 0 0 3px rgba(255,255,255,0.95)`,
+          };
+
+    return (
+      <div className="relative z-20 w-full px-3 sm:px-4 pb-1.5 pt-0.5">
+        <div
+          ref={trackBoxRef}
+          className="relative group w-full h-2.5 cursor-pointer flex items-center"
+          onMouseMove={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            if (rect.width <= 0) return;
+            const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+            setHoverPercent(pct * 100);
+            setHoverTime(pct * effectiveDuration);
+          }}
+          onMouseLeave={() => setHoverTime(null)}
+        >
+          {hoverTime !== null && (
+            <div
+              className="absolute -top-7 -translate-x-1/2 px-2 py-0.5 rounded-lg bg-[var(--nm-surface-elevated)] border border-[var(--nm-border-strong)] text-[10px] font-mono tabular-nums text-white pointer-events-none z-30 shadow-xl"
+              style={{ left: `clamp(26px, ${hoverPercent}%, calc(100% - 26px))` }}
+            >
+              {formatMiniClock(hoverTime)}
+            </div>
+          )}
+
+          {/* Scoped Neon Glow Bloom Behind Played Progress Only */}
+          <div
+            data-testid="mini-player-progress-glow"
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-[4px] group-hover:h-[6px] rounded-full overflow-hidden transition-[opacity,height] duration-250 ${
+              isPlaying ? 'opacity-65' : 'opacity-30'
+            }`}
+          >
+            <div
+              ref={glowMaskRef}
+              className="w-full h-full rounded-full overflow-hidden"
+              style={{ transform: progressFlow.maskTransform }}
+            >
+              <div
+                ref={glowBarRef}
+                className={`w-full h-full rounded-full nm-banner-flowing-bar ${
+                  isPlaying && !occluded ? 'nm-banner-flowing-bar-active' : ''
+                }`}
+                style={{ transform: progressFlow.barTransform }}
+              />
+            </div>
+          </div>
+
+          <div
+            data-testid="mini-player-progress-track"
+            className="relative w-full h-[3px] group-hover:h-1 bg-white/15 rounded-full overflow-hidden transition-[height] duration-200"
+          >
+            <div
+              ref={trackMaskRef}
+              className="absolute inset-0 rounded-full overflow-hidden"
+              style={{ transform: progressFlow.maskTransform }}
+            >
+              <div
+                ref={trackBarRef}
+                data-testid="mini-player-flowing-bar"
+                className={`w-full h-full rounded-full nm-banner-flowing-bar ${
+                  isPlaying && !occluded ? 'nm-banner-flowing-bar-active' : ''
+                }`}
+                style={{ transform: progressFlow.barTransform }}
+              />
+            </div>
+          </div>
+
+          <span
+            ref={headRef}
+            data-testid="mini-player-progress-head"
+            aria-hidden="true"
+            className={`pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-full bg-white transition-[opacity,transform] duration-150 ${
+              progressRatio > 0.004
+                ? 'w-2 h-2 opacity-95 group-hover:scale-125'
+                : 'w-2 h-2 opacity-0 group-hover:opacity-100'
+            }`}
+            style={headTransformStyle}
+          />
+
+          <input
+            type="range"
+            min={0}
+            max={effectiveDuration}
+            step={0.25}
+            value={Math.min(displayedTime, effectiveDuration)}
+            onChange={(e) => {
+              const val = parseFloat(e.target.value);
+              setScrubTime(val);
+              onSeek(val);
+            }}
+            onMouseUp={() => setScrubTime(null)}
+            onTouchEnd={() => setScrubTime(null)}
+            onBlur={() => setScrubTime(null)}
+            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-20"
+            aria-label="Seek track time"
+            aria-valuetext={`${formatMiniClock(displayedTime)} of ${formatMiniClock(effectiveDuration)}`}
+          />
+        </div>
+      </div>
+    );
+  }
+);
+
 export const MiniPlayer: React.FC = () => {
   const {
     currentTrack,
@@ -58,11 +306,6 @@ export const MiniPlayer: React.FC = () => {
     trackTransitionPhase,
     trackTransitionSeq,
   } = usePlayer();
-  const { currentTime, duration } = usePlayerTime();
-
-  const [hoverTime, setHoverTime] = useState<number | null>(null);
-  const [hoverPercent, setHoverPercent] = useState<number>(0);
-  const [scrubTime, setScrubTime] = useState<number | null>(null);
   const {
     src: artworkSrc,
     hasError: imgError,
@@ -71,10 +314,6 @@ export const MiniPlayer: React.FC = () => {
   const bannerPalette = useTrackBannerPalette(currentTrack, imgError);
   const prevTrackSnapshotRef = React.useRef<{ id: string; title: string; artwork: string } | null>(null);
   const [outgoingMiniCover, setOutgoingMiniCover] = useState<{ key: string; artwork: string; title: string } | null>(null);
-
-  useEffect(() => {
-    setScrubTime(null);
-  }, [currentTrack?.id]);
 
   useEffect(() => {
     if (!currentTrack) {
@@ -108,24 +347,7 @@ export const MiniPlayer: React.FC = () => {
 
   if (!currentTrack) return null;
 
-  const formatTime = (seconds: number) => {
-    if (!isFinite(seconds) || isNaN(seconds) || seconds < 0) return '0:00';
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
-  };
-
-  const effectiveDuration =
-    duration > 0 && isFinite(duration)
-      ? duration
-      : currentTrack.durationSeconds && currentTrack.durationSeconds > 0
-      ? currentTrack.durationSeconds
-      : 180;
-
-  const displayedTime = scrubTime !== null ? scrubTime : currentTime;
-  const progressRatio = Math.min(1, Math.max(0, displayedTime / effectiveDuration));
   const effectiveVolume = isMuted ? 0 : volume;
-  const progressFlow = computeFlowOffsets(progressRatio);
 
   const upcomingCount = Math.max(
     0,
@@ -238,7 +460,7 @@ export const MiniPlayer: React.FC = () => {
           title="Open Full Player"
         >
           <div
-            className={`nm-keep-dark relative w-11 h-11 sm:w-12 sm:h-12 rounded-xl overflow-hidden bg-neutral-900 border border-white/12 shrink-0 shadow-md transition-all duration-300 ${
+            className={`nm-keep-dark relative w-11 h-11 sm:w-12 sm:h-12 rounded-xl overflow-hidden bg-neutral-900 border border-white/12 shrink-0 shadow-md transition-transform duration-300 ${
               trackTransitionPhase === 'ending' ? 'nm-track-near-end' : ''
             }`}
           >
@@ -372,11 +594,7 @@ export const MiniPlayer: React.FC = () => {
 
         {/* Right: Timestamp, Default NovaMusic Volume Control & Smooth Expand Action */}
         <div className="hidden sm:flex items-center justify-end gap-2 text-neutral-400">
-          <div className="hidden md:flex items-center gap-1 text-[11px] font-mono tabular-nums text-neutral-400 mr-1">
-            <span className="text-neutral-200">{formatTime(displayedTime)}</span>
-            <span className="text-neutral-600">/</span>
-            <span>{formatTime(effectiveDuration)}</span>
-          </div>
+          <MiniPlayerTimeReadout trackDurationSeconds={currentTrack.durationSeconds} />
 
           <div className="hidden lg:flex items-center gap-2 pr-1">
             <button
@@ -470,100 +688,15 @@ export const MiniPlayer: React.FC = () => {
       </div>
 
       {/* Narrow GPU-Accelerated Flowing Song-Banner Neon Seek Progress Bar (Under Player) */}
-      <div className="relative z-20 w-full px-3 sm:px-4 pb-1.5 pt-0.5">
-        <div
-          className="relative group w-full h-2.5 cursor-pointer flex items-center"
-          onMouseMove={(e) => {
-            const rect = e.currentTarget.getBoundingClientRect();
-            if (rect.width <= 0) return;
-            const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-            setHoverPercent(pct * 100);
-            setHoverTime(pct * effectiveDuration);
-          }}
-          onMouseLeave={() => setHoverTime(null)}
-        >
-          {hoverTime !== null && (
-            <div
-              className="absolute -top-7 -translate-x-1/2 px-2 py-0.5 rounded-lg bg-[var(--nm-surface-elevated)] border border-[var(--nm-border-strong)] text-[10px] font-mono tabular-nums text-white pointer-events-none z-30 shadow-xl"
-              style={{ left: `clamp(26px, ${hoverPercent}%, calc(100% - 26px))` }}
-            >
-              {formatTime(hoverTime)}
-            </div>
-          )}
-
-          {/* Scoped Neon Glow Bloom Behind Played Progress Only */}
-          <div
-            data-testid="mini-player-progress-glow"
-            aria-hidden="true"
-            className={`pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-[4px] group-hover:h-[6px] rounded-full overflow-hidden transition-[opacity,height] duration-250 ${
-              isPlaying ? 'opacity-65' : 'opacity-30'
-            }`}
-          >
-            <div
-              className="w-full h-full rounded-full overflow-hidden transition-transform duration-150 ease-linear"
-              style={{ transform: progressFlow.maskTransform }}
-            >
-              <div
-                className={`w-full h-full rounded-full nm-banner-flowing-bar ${
-                  isPlaying && !showFullPlayer && !showLyricsModal ? 'nm-banner-flowing-bar-active' : ''
-                }`}
-                style={{ transform: progressFlow.barTransform }}
-              />
-            </div>
-          </div>
-
-          <div
-            data-testid="mini-player-progress-track"
-            className="relative w-full h-[3px] group-hover:h-1 bg-white/15 rounded-full overflow-hidden transition-[height] duration-200"
-          >
-            <div
-              className="absolute inset-0 rounded-full overflow-hidden transition-transform duration-150 ease-linear"
-              style={{ transform: progressFlow.maskTransform }}
-            >
-              <div
-                data-testid="mini-player-flowing-bar"
-                className={`w-full h-full rounded-full nm-banner-flowing-bar ${
-                  isPlaying && !showFullPlayer && !showLyricsModal ? 'nm-banner-flowing-bar-active' : ''
-                } transition-transform duration-150 ease-linear`}
-                style={{ transform: progressFlow.barTransform }}
-              />
-            </div>
-          </div>
-
-          <span
-            data-testid="mini-player-progress-head"
-            aria-hidden="true"
-            className={`pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-full bg-white transition-all duration-150 ${
-              progressRatio > 0.004
-                ? 'w-1.5 h-1.5 opacity-95 group-hover:w-2.5 group-hover:h-2.5 group-hover:scale-105'
-                : 'w-2 h-2 opacity-0 group-hover:opacity-100'
-            }`}
-            style={{
-              left: `${progressRatio * 100}%`,
-              boxShadow: `0 0 8px ${bannerPalette.primary}, 0 0 3px rgba(255,255,255,0.95)`,
-            }}
-          />
-
-          <input
-            type="range"
-            min={0}
-            max={effectiveDuration}
-            step={0.25}
-            value={Math.min(displayedTime, effectiveDuration)}
-            onChange={(e) => {
-              const val = parseFloat(e.target.value);
-              setScrubTime(val);
-              seekTo(val);
-            }}
-            onMouseUp={() => setScrubTime(null)}
-            onTouchEnd={() => setScrubTime(null)}
-            onBlur={() => setScrubTime(null)}
-            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-20"
-            aria-label="Seek track time"
-            aria-valuetext={`${formatTime(displayedTime)} of ${formatTime(effectiveDuration)}`}
-          />
-        </div>
-      </div>
+      <MiniPlayerSeekBar
+        trackId={currentTrack.id}
+        trackDurationSeconds={currentTrack.durationSeconds}
+        isPlaying={isPlaying}
+        playbackSpeed={playbackSpeed}
+        occluded={showFullPlayer || showLyricsModal}
+        palettePrimary={bannerPalette.primary}
+        onSeek={seekTo}
+      />
     </div>
   );
 };

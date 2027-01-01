@@ -160,7 +160,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({ onSelectCategory }) 
         key={cat.id}
         type="button"
         onClick={() => onSelectCategory(cat.query)}
-        className={`nm-keep-dark group relative isolate overflow-hidden rounded-2xl bg-[#0c0d18] border border-white/12 hover:border-white/30 text-left flex flex-col justify-between transition-all duration-200 hover:brightness-110 active:scale-[0.985] cursor-pointer ${
+        className={`nm-keep-dark group relative isolate overflow-hidden rounded-2xl bg-[#0c0d18] border border-white/12 hover:border-white/30 text-left flex flex-col justify-between transition-[transform,border-color,filter] duration-200 hover:brightness-110 active:scale-[0.985] cursor-pointer ${
           large ? 'h-44 sm:h-48 p-6' : 'h-36 sm:h-40 p-5'
         }`}
       >
@@ -183,7 +183,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({ onSelectCategory }) 
           <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/15 flex items-center justify-center text-white">
             <Icon className="w-5 h-5" />
           </div>
-          <ArrowUpRight className="w-4 h-4 text-white/60 opacity-0 -translate-x-1 translate-y-1 group-hover:opacity-100 group-hover:translate-x-0 group-hover:translate-y-0 transition-all duration-200" />
+          <ArrowUpRight className="w-4 h-4 text-white/60 opacity-0 -translate-x-1 translate-y-1 group-hover:opacity-100 group-hover:translate-x-0 group-hover:translate-y-0 transition-[opacity,transform] duration-200" />
         </div>
 
         <div className="relative z-10 pr-10">

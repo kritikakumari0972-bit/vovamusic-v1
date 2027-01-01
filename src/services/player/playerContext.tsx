@@ -86,6 +86,11 @@ import {
   saveAutoPlayPreferences,
   saveInterestProfile,
 } from './userInterestEngine';
+import {
+  shouldIgnoreMediaPauseEvent,
+  resolveTogglePlayPauseIntent,
+  shouldSkipDuplicateTrackTap,
+} from './playbackStabilityHelpers';
 
 export interface ExternalVideoController {
   play: () => void;
@@ -505,6 +510,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const endedHandledSessionRef = useRef<number>(-1);
   const activeAudioSessionIdRef = useRef<number>(-1);
   const isTrackLoadingRef = useRef<boolean>(false);
+  const suppressPauseUntilPerfRef = useRef<number>(0);
+  const manualPauseRequestedRef = useRef<boolean>(false);
+  const lastPlayClickTrackIdRef = useRef<string>('');
+  const lastPlayClickPerfRef = useRef<number>(0);
+  const lastNativeMediaSyncTsRef = useRef<number>(0);
   const lastRepeatRestartAtRef = useRef<number>(0);
   const advanceSeqRef = useRef<number>(0);
   const lastAutoAdvanceTsRef = useRef<number>(0);
@@ -904,6 +914,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const corsReadable = isBlobUrl || (isCorsCapable && allowCors);
         audio.crossOrigin = corsReadable && !isBlobUrl ? 'anonymous' : null;
         activeAudioSessionIdRef.current = hydrateSession;
+        manualPauseRequestedRef.current = false;
+        suppressPauseUntilPerfRef.current = performance.now() + 550;
         isTrackLoadingRef.current = false;
         audio.src = resolvedUrl;
         audio.playbackRate = playbackSpeedRef.current;
@@ -919,6 +931,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (autoPlay) {
           setPlaybackError(null);
           setIsBuffering(true);
+          setIsPlaying(true);
           audioEqualizerEngine.unlockFromUserGesture();
           try {
             await audio.play();
@@ -928,6 +941,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
           } catch (err: any) {
             if (err?.name !== 'AbortError') {
+              suppressPauseUntilPerfRef.current = 0;
               setIsPlaying(false);
               setIsBuffering(false);
               if (err?.name === 'NotAllowedError') {
@@ -1883,7 +1897,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               });
             }
           } catch {}
-          if (currentTrackRef.current && nowPerf % 3000 < 1050) {
+          if (currentTrackRef.current && nowPerf - lastNativeMediaSyncTsRef.current >= 8000) {
+            lastNativeMediaSyncTsRef.current = nowPerf;
             const ct = currentTrackRef.current;
             const artUrl = ct.highResArtworkUrl || ct.artworkUrl || '';
             notifyNativePlaybackState(isPlayingRef.current, ct.title, ct.artist, {
@@ -2011,8 +2026,6 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (errorRetryTimerRef.current || autoplaySkipTimerRef.current) return;
 
         stopIncomingCrossfade(true);
-        setIsBuffering(false);
-        setIsPlaying(false);
 
         const cur = currentTrackRef.current;
         const canAutoSkip =
@@ -2023,6 +2036,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const maxRetries = directFallbackUrl ? 2 : 1;
 
         if (errorRetryCountRef.current >= maxRetries || !cur) {
+          setIsBuffering(false);
+          setIsPlaying(false);
           if (errorHandledForSessionRef.current === failSessionId) return;
           errorHandledForSessionRef.current = failSessionId;
           if (canAutoSkip && endedHandledSessionRef.current !== failSessionId) {
@@ -2050,6 +2065,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const saavnId = saavnSource?.providerTrackId || '';
         const shouldUseDirectCdn =
           Boolean(directFallbackUrl) && (attempt === 2 || isNativeMobileRuntime());
+        const isFastCorsRecovery =
+          attempt === 1 && audio.crossOrigin === 'anonymous' && !audioEqualizerEngine.isGraphAttached();
         const savedPosBeforeRetry =
           Number.isFinite(audio.currentTime) && audio.currentTime > 1.5
             ? audio.currentTime
@@ -2065,7 +2082,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             ? savedPosBeforeRetry
             : 0;
 
-        setPlaybackError('Reconnecting audio...');
+        // Keep buffering state active during automatic reconnect so UI doesn't flash paused
+        setIsBuffering(true);
+        setPlaybackError(isFastCorsRecovery ? null : 'Reconnecting audio...');
 
         errorRetryTimerRef.current = setTimeout(async () => {
           errorRetryTimerRef.current = null;
@@ -2105,10 +2124,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             ) {
               return;
             }
-            // Drop CORS anonymous on fallback recovery and mount a fresh element if WebAudio was bound
-            // so streams play natively instead of going silent through a tainted MediaElementAudioSourceNode
+            // Drop CORS anonymous on fallback recovery and mount a fresh element ONLY if WebAudio was actually bound
+            // (reusing the same element preserves the user-gesture unlock across retries)
             let targetAudio = audio;
-            if (audio.crossOrigin === 'anonymous' || audioEqualizerEngine.isGraphAttached()) {
+            if (audioEqualizerEngine.isGraphAttached()) {
               audioEqualizerEngine.teardownForNativeFallback();
               targetAudio = mountNativeAudio();
             }
@@ -2116,6 +2135,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             if (resumeAtSec > 1.5) {
               pendingResumeSeekRef.current = { trackId: cur.id, positionSeconds: resumeAtSec };
             }
+            manualPauseRequestedRef.current = false;
+            suppressPauseUntilPerfRef.current = performance.now() + 550;
             targetAudio.crossOrigin = null;
             audioEqualizerEngine.setAttachedCorsReadable(false);
             activeAudioSessionIdRef.current = failSessionId;
@@ -2128,7 +2149,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               }
             });
           }
-        }, 550);
+        }, isFastCorsRecovery ? 40 : 480);
       };
 
       triggerPlaybackFailureRef.current = handleFailureForActiveAudio;
@@ -2154,6 +2175,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const handlePlay = () => {
         if (isStale() || audioSuspendedForVideoRef.current || isTrackLoadingRef.current) return;
+        manualPauseRequestedRef.current = false;
         if (endedSafeguardTimerRef.current) {
           clearTimeout(endedSafeguardTimerRef.current);
           endedSafeguardTimerRef.current = null;
@@ -2168,8 +2190,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
 
       const handlePause = () => {
-        if (isStale() || audioSuspendedForVideoRef.current || isTrackLoadingRef.current) return;
-        if (activeAudioSessionIdRef.current !== playbackSessionIdRef.current) return;
+        if (isStale() || audioSuspendedForVideoRef.current) return;
+        if (
+          shouldIgnoreMediaPauseEvent({
+            isTrackLoading: isTrackLoadingRef.current,
+            isManualPause: manualPauseRequestedRef.current,
+            nowPerfMs: performance.now(),
+            suppressPauseUntilPerfMs: suppressPauseUntilPerfRef.current,
+            activeAudioSessionId: activeAudioSessionIdRef.current,
+            playbackSessionId: playbackSessionIdRef.current,
+          })
+        ) {
+          return;
+        }
+        manualPauseRequestedRef.current = false;
         stopOutgoingCrossfade();
         stopIncomingCrossfade(true);
         setIsPlaying(false);
@@ -2199,6 +2233,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const handlePlaying = () => {
         if (isStale() || audioSuspendedForVideoRef.current) return;
+        isTrackLoadingRef.current = false;
+        suppressPauseUntilPerfRef.current = 0;
+        manualPauseRequestedRef.current = false;
         errorRetryCountRef.current = 0;
         errorHandledForSessionRef.current = -1;
         consecutiveAutoplayErrorsRef.current = 0;
@@ -2207,6 +2244,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         startIncomingFadeRampIfPending(audio);
         setIsBuffering(false);
         setIsPlaying(true);
+        setPlaybackError(null);
         setResumedSessionNotice(null);
       };
 
@@ -2408,6 +2446,23 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     options?: { crossfadeMs?: number; fromAutoAdvance?: boolean }
   ) => {
     if (!audioElementRef.current) return;
+    const nowTapPerf = performance.now();
+    if (
+      source !== 'autoplay' &&
+      !options?.fromAutoAdvance &&
+      shouldSkipDuplicateTrackTap({
+        nextTrackId: track.id,
+        currentTrackId: currentTrackRef.current?.id,
+        isTrackLoading: isTrackLoadingRef.current,
+        nowPerfMs: nowTapPerf,
+        lastActivationPerfMs: lastPlayClickPerfRef.current,
+      })
+    ) {
+      return;
+    }
+    lastPlayClickTrackIdRef.current = track.id;
+    lastPlayClickPerfRef.current = nowTapPerf;
+
     // Resume/unlock AudioContext synchronously during user gesture before any async stream resolution (critical for iOS/macOS WebKit & Android)
     if (source !== 'autoplay' && !options?.fromAutoAdvance) {
       audioEqualizerEngine.unlockFromUserGesture();
@@ -2483,6 +2538,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     isTrackLoadingRef.current = true;
+    manualPauseRequestedRef.current = false;
+    suppressPauseUntilPerfRef.current = performance.now() + 550;
     const sessionId = ++playbackSessionIdRef.current;
     currentTrackRef.current = track;
     audioSuspendedForVideoRef.current = false;
@@ -2491,6 +2548,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setIsOfflinePlayback(false);
     setInPlayerVideoMode(false); // start in standard artwork view
     setIsVideoResolving(false);
+    setIsBuffering(true);
+    setIsPlaying(true);
 
     // Pause outgoing audio immediately unless crossfading so ended/pause tail events from Track A never fire into Track B
     if (requestedCrossfadeMs <= 0) {
@@ -2691,6 +2750,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       audio.crossOrigin = isCorsCapable && !isBlobUrl ? 'anonymous' : null;
       activeAudioSessionIdRef.current = sessionId;
+      manualPauseRequestedRef.current = false;
+      suppressPauseUntilPerfRef.current = performance.now() + 550;
       isTrackLoadingRef.current = false;
       audio.src = playableStreamUrl;
       audio.playbackRate = playbackSpeedRef.current;
@@ -2711,6 +2772,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           return;
         }
         if (err?.name === 'NotAllowedError') {
+          suppressPauseUntilPerfRef.current = 0;
           setIsPlaying(false);
           setIsBuffering(false);
           setPlaybackError('Autoplay paused by browser policy. Click Play to start listening.');
@@ -2844,6 +2906,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!audio) return;
     audio.crossOrigin = null;
     activeAudioSessionIdRef.current = playbackSessionIdRef.current;
+    manualPauseRequestedRef.current = false;
+    suppressPauseUntilPerfRef.current = performance.now() + 450;
     isTrackLoadingRef.current = false;
     audio.src = blobUrl;
     audio.playbackRate = playbackSpeedRef.current;
@@ -2853,7 +2917,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     audioEqualizerEngine.resumeIfNeeded();
     audio.play().catch((err) => {
       stopIncomingCrossfade(true);
-      if (err?.name !== 'AbortError') console.warn('Local audio play error:', err);
+      if (err?.name !== 'AbortError') {
+        suppressPauseUntilPerfRef.current = 0;
+        setIsPlaying(false);
+        console.warn('Local audio play error:', err);
+      }
     });
     setIsPlaying(true);
     recordPlayedTrack(track);
@@ -2949,6 +3017,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!audio) return;
     audio.crossOrigin = null;
     activeAudioSessionIdRef.current = playbackSessionIdRef.current;
+    manualPauseRequestedRef.current = false;
+    suppressPauseUntilPerfRef.current = performance.now() + 450;
     isTrackLoadingRef.current = false;
     audio.src = blobUrl;
     audio.playbackRate = playbackSpeedRef.current;
@@ -2958,7 +3028,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     audioEqualizerEngine.resumeIfNeeded();
     audio.play().catch((err) => {
       stopIncomingCrossfade(true);
-      if (err?.name !== 'AbortError') console.warn('Audio play error:', err);
+      if (err?.name !== 'AbortError') {
+        suppressPauseUntilPerfRef.current = 0;
+        setIsPlaying(false);
+        console.warn('Audio play error:', err);
+      }
     });
     setIsPlaying(true);
     dbService.addHistory(pseudoTrack).catch(() => {});
@@ -3045,14 +3119,38 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     if (!audioElementRef.current) return;
     const audio = audioElementRef.current;
-    const isActuallyPlaying = !audio.paused && !audio.ended && audio.readyState > 0;
-    if (isPlayingRef.current && isActuallyPlaying) {
+    const toggleIntent = resolveTogglePlayPauseIntent({
+      isPlaying: isPlayingRef.current,
+      isTrackLoading: isTrackLoadingRef.current,
+      audioPaused: audio.paused,
+      audioEnded: audio.ended,
+      audioReadyState: audio.readyState,
+    });
+    if (toggleIntent === 'pause') {
+      manualPauseRequestedRef.current = true;
+      suppressPauseUntilPerfRef.current = 0;
       audio.pause();
+      return;
+    }
+    if (toggleIntent === 'cancel_loading') {
+      playbackSessionIdRef.current += 1;
+      hydrateSeqRef.current += 1;
+      isTrackLoadingRef.current = false;
+      manualPauseRequestedRef.current = true;
+      suppressPauseUntilPerfRef.current = 0;
+      try {
+        audio.pause();
+      } catch {}
+      setIsPlaying(false);
+      setIsBuffering(false);
+      flushPlaybackSessionNow();
       return;
     }
 
     // Clear any stale loading / video locks when user explicitly taps Play
     isTrackLoadingRef.current = false;
+    manualPauseRequestedRef.current = false;
+    suppressPauseUntilPerfRef.current = performance.now() + 450;
     audioSuspendedForVideoRef.current = false;
     activeAudioSessionIdRef.current = playbackSessionIdRef.current;
     setPlaybackError(null);
@@ -3083,9 +3181,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       tryApplyPendingResumeSeek(audio);
     }
 
+    setIsPlaying(true);
     audio.play().catch((err) => {
       if (err?.name === 'AbortError') return;
       if (err?.name === 'NotAllowedError') {
+        suppressPauseUntilPerfRef.current = 0;
+        setIsPlaying(false);
         setPlaybackError('Click Play to start listening.');
         return;
       }
@@ -4364,6 +4465,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ? durationRef.current
         : currentTrack.durationSeconds || 0;
     const rawArt = currentTrack.highResArtworkUrl || currentTrack.artworkUrl || '';
+    lastNativeMediaSyncTsRef.current = performance.now();
     notifyNativePlaybackState(isPlaying, currentTrack.title, currentTrack.artist, {
       album: currentTrack.album || 'NovaMusic',
       artworkUrl: /^https?:\/\//i.test(rawArt) ? rawArt : '',

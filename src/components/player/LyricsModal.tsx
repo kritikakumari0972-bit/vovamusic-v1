@@ -266,6 +266,85 @@ function getPlainLineSizeClass(size: LyricsTextSize): string {
   return 'text-lg sm:text-xl lg:text-[1.35rem] leading-[1.6]';
 }
 
+interface LyricsClockBridgeProps {
+  trackId: string;
+  trackDurationSeconds?: number;
+  isPlaying: boolean;
+  playbackSpeed: number;
+  clockAnchorRef: React.MutableRefObject<{ trackId: string; baseTimeMs: number; basePerfMs: number }>;
+  effectiveDurationMsRef: React.MutableRefObject<number>;
+  latestTimeRef: React.MutableRefObject<number>;
+  paintOnceRef: React.MutableRefObject<(() => void) | null>;
+}
+
+const LyricsClockBridge: React.FC<LyricsClockBridgeProps> = React.memo(
+  ({
+    trackId,
+    trackDurationSeconds,
+    isPlaying,
+    playbackSpeed,
+    clockAnchorRef,
+    effectiveDurationMsRef,
+    latestTimeRef,
+    paintOnceRef,
+  }) => {
+    const { currentTime, duration } = usePlayerTime();
+
+    latestTimeRef.current = currentTime;
+    const effectiveDuration =
+      duration > 0 && Number.isFinite(duration)
+        ? duration
+        : trackDurationSeconds && trackDurationSeconds > 0
+        ? trackDurationSeconds
+        : 180;
+    effectiveDurationMsRef.current = effectiveDuration * 1000;
+
+    useEffect(() => {
+      clockAnchorRef.current = {
+        trackId,
+        baseTimeMs: Math.max(0, currentTime * 1000),
+        basePerfMs: typeof performance !== 'undefined' ? performance.now() : Date.now(),
+      };
+      if (!isPlaying) {
+        paintOnceRef.current?.();
+      }
+    }, [currentTime, isPlaying, playbackSpeed, trackId, clockAnchorRef, paintOnceRef]);
+
+    return null;
+  }
+);
+
+interface LyricsProgressSectionProps {
+  trackDurationSeconds?: number;
+  isPlaying: boolean;
+  playbackSpeed: number;
+  palette: ArtworkNeonPalette;
+  onSeek: (seconds: number) => void;
+}
+
+const LyricsProgressSection: React.FC<LyricsProgressSectionProps> = React.memo(
+  ({ trackDurationSeconds, isPlaying, playbackSpeed, palette, onSeek }) => {
+    const { currentTime, duration } = usePlayerTime();
+    const effectiveDuration =
+      duration > 0 && Number.isFinite(duration)
+        ? duration
+        : trackDurationSeconds && trackDurationSeconds > 0
+        ? trackDurationSeconds
+        : 180;
+    return (
+      <WavyProgressBar
+        currentTime={currentTime}
+        duration={effectiveDuration}
+        isPlaying={isPlaying}
+        playbackSpeed={playbackSpeed}
+        palette={palette}
+        onSeek={onSeek}
+        formatTime={formatClockSeconds}
+      />
+    );
+  }
+);
+
 export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
   isClosing = false,
 }) => {
@@ -281,7 +360,6 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
     setShowLyricsModal,
     seekTo,
   } = usePlayer();
-  const { currentTime, duration } = usePlayerTime();
   const { customization } = usePlayerCustomization();
 
   const [lyricsData, setLyricsData] = useState<LyricsData | null>(null);
@@ -335,6 +413,9 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
   const plainAutoScrollRef = useRef(plainAutoScroll);
   const userScrolledAwayRef = useRef(userScrolledAway);
 
+  const latestTimeRef = useRef<number>(0);
+  const paintOnceRef = useRef<(() => void) | null>(null);
+
   const trackMetaRef = useRef({
     id: currentTrack?.id ?? '',
     title: currentTrack?.title ?? '',
@@ -359,23 +440,12 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
   plainAutoScrollRef.current = plainAutoScroll;
   userScrolledAwayRef.current = userScrolledAway;
 
-  const effectiveDuration =
-    duration > 0 && Number.isFinite(duration)
-      ? duration
-      : currentTrack && currentTrack.durationSeconds > 0
-      ? currentTrack.durationSeconds
-      : 180;
-  const effectiveDurationMsRef = useRef(effectiveDuration * 1000);
-  effectiveDurationMsRef.current = effectiveDuration * 1000;
-
-  // Keep high-precision playback clock anchored to real audio currentTime
-  useEffect(() => {
-    clockAnchorRef.current = {
-      trackId: currentTrack?.id ?? '',
-      baseTimeMs: Math.max(0, currentTime * 1000),
-      basePerfMs: typeof performance !== 'undefined' ? performance.now() : Date.now(),
-    };
-  }, [currentTime, isPlaying, playbackSpeed, currentTrack?.id]);
+  const fallbackDuration =
+    currentTrack && currentTrack.durationSeconds > 0 ? currentTrack.durationSeconds : 180;
+  const effectiveDurationMsRef = useRef(fallbackDuration * 1000);
+  if (effectiveDurationMsRef.current <= 0) {
+    effectiveDurationMsRef.current = fallbackDuration * 1000;
+  }
 
   // Observe prefers-reduced-motion
   useEffect(() => {
@@ -660,17 +730,18 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
       }
     };
 
+    paintOnceRef.current = paintFrame;
     paintFrame();
 
     return () => {
       cancelled = true;
+      paintOnceRef.current = null;
       if (rafId) cancelAnimationFrame(rafId);
     };
   }, [
     showLyricsModal,
     currentTrack?.id,
     isPlaying,
-    currentTime,
     lyricsData,
     offsetMs,
     activeWordSpans,
@@ -972,7 +1043,7 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
     offsetMs === 0 ? 'On beat' : `${Math.abs(offsetMs / 1000).toFixed(1)}s ${offsetMs > 0 ? 'earlier' : 'later'}`;
 
   const renderWordSweepLine = (text: string, useSweep: boolean, animScopeKey = 'w') => {
-    if (!useSweep || effectiveReducedMotion || activeWordSpans.length === 0 || (!isPlaying && currentTime <= 0.15)) {
+    if (!useSweep || effectiveReducedMotion || activeWordSpans.length === 0 || (!isPlaying && latestTimeRef.current <= 0.15)) {
       return text;
     }
     if (activeLyricAnim.wordMode) {
@@ -1021,6 +1092,16 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
         isClosing ? 'nm-lyrics-exit' : 'nm-lyrics-enter'
       }`}
     >
+      <LyricsClockBridge
+        trackId={currentTrack.id}
+        trackDurationSeconds={currentTrack.durationSeconds}
+        isPlaying={isPlaying}
+        playbackSpeed={playbackSpeed}
+        clockAnchorRef={clockAnchorRef}
+        effectiveDurationMsRef={effectiveDurationMsRef}
+        latestTimeRef={latestTimeRef}
+        paintOnceRef={paintOnceRef}
+      />
       {/* Deeply Diffused Liquid-Bokeh Backdrop (Never exposes raw artwork photos, zero desktop/smart-board flicker) */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
         <AmbientBlurredBackdrop
@@ -1501,7 +1582,7 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
                 aria-hidden="true"
                 className="absolute inset-0 bg-black/0 group-hover:bg-black/28 transition-colors flex items-center justify-center"
               >
-                <span className="w-14 h-14 rounded-full bg-black/78 text-white flex items-center justify-center opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100 transition-all">
+                <span className="w-14 h-14 rounded-full bg-black/78 text-white flex items-center justify-center opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100 transition-[opacity,transform] duration-200">
                   {isPlaying ? (
                     <Pause className="w-6 h-6 fill-white" />
                   ) : (
@@ -1537,14 +1618,12 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
             </div>
 
             <div className="w-full space-y-4">
-              <WavyProgressBar
-                currentTime={currentTime}
-                duration={effectiveDuration}
+              <LyricsProgressSection
+                trackDurationSeconds={currentTrack.durationSeconds}
                 isPlaying={isPlaying}
                 playbackSpeed={playbackSpeed}
                 palette={bannerPalette}
                 onSeek={handleSeek}
-                formatTime={formatClockSeconds}
               />
 
               <div className="flex items-center justify-center gap-6">
@@ -1889,14 +1968,12 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
         } px-4 sm:px-8 pt-1 pb-[calc(0.85rem+env(safe-area-inset-bottom))]`}
       >
         <div className="max-w-xl mx-auto flex flex-col gap-2">
-          <WavyProgressBar
-            currentTime={currentTime}
-            duration={effectiveDuration}
+          <LyricsProgressSection
+            trackDurationSeconds={currentTrack.durationSeconds}
             isPlaying={isPlaying}
             playbackSpeed={playbackSpeed}
             palette={bannerPalette}
             onSeek={handleSeek}
-            formatTime={formatClockSeconds}
           />
           <div className="flex items-center justify-between gap-3">
             <button

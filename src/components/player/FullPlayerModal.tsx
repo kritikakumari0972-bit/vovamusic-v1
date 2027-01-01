@@ -63,6 +63,54 @@ import { AmbientBlurredBackdrop } from './AmbientBlurredBackdrop';
 
 const SPEED_OPTIONS = [0.75, 1.0, 1.25, 1.5];
 
+function formatPlayerClock(seconds: number): string {
+  if (isNaN(seconds) || seconds < 0) return '0:00';
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+const FullPlayerTimeBridge: React.FC<{ currentTimeRef: React.MutableRefObject<number> }> = React.memo(
+  ({ currentTimeRef }) => {
+    const { currentTime } = usePlayerTime();
+    currentTimeRef.current = currentTime;
+    return null;
+  }
+);
+
+interface FullPlayerProgressSectionProps {
+  trackDurationSeconds?: number;
+  isPlaying: boolean;
+  playbackSpeed: number;
+  palette: ReturnType<typeof useTrackBannerPalette>;
+  styleMode: ReturnType<typeof usePlayerCustomization>['customization']['seekBarStyle'];
+  onSeek: (seconds: number) => void;
+}
+
+const FullPlayerProgressSection: React.FC<FullPlayerProgressSectionProps> = React.memo(
+  ({ trackDurationSeconds, isPlaying, playbackSpeed, palette, styleMode, onSeek }) => {
+    const { currentTime, duration } = usePlayerTime();
+    const effectiveDuration =
+      duration > 0 && isFinite(duration)
+        ? duration
+        : trackDurationSeconds && trackDurationSeconds > 0
+        ? trackDurationSeconds
+        : 180;
+    return (
+      <WavyProgressBar
+        currentTime={currentTime}
+        duration={effectiveDuration}
+        isPlaying={isPlaying}
+        playbackSpeed={playbackSpeed}
+        palette={palette}
+        styleMode={styleMode}
+        onSeek={onSeek}
+        formatTime={formatPlayerClock}
+      />
+    );
+  }
+);
+
 export const FullPlayerModal: React.FC<{ isClosing?: boolean; isOccluded?: boolean }> = ({
   isClosing = false,
   isOccluded = false,
@@ -124,7 +172,6 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean; isOccluded?: boole
     trackTransitionPhase,
     trackTransitionSeq,
   } = usePlayer();
-  const { currentTime, duration } = usePlayerTime();
   const { customization, visualizerConfig, updateVisualizerConfig } =
     usePlayerCustomization();
 
@@ -150,7 +197,6 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean; isOccluded?: boole
   } | null>(null);
   const [brightnessPct, setBrightnessPct] = useState<number>(100);
   const [gestureHud, setGestureHud] = useState<string | null>(null);
-  const [tiltDeg, setTiltDeg] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [copiedShare, setCopiedShare] = useState(false);
   const [isCinemaMode, setIsCinemaMode] = useState(false);
   const [dismissedVideoNoticeFor, setDismissedVideoNoticeFor] = useState<string | null>(null);
@@ -166,16 +212,23 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean; isOccluded?: boole
   const bannerPalette = useTrackBannerPalette(currentTrack, artworkFailed);
 
   const nativeVideoRef = useRef<HTMLVideoElement | null>(null);
-  const currentTimeRef = useRef<number>(currentTime);
+  const currentTimeRef = useRef<number>(0);
   const isPlayingRef = useRef<boolean>(isPlaying);
   const playbackSpeedRef = useRef<number>(playbackSpeed);
   const gestureStartRef = useRef<{ x: number; y: number; ts: number; width: number } | null>(null);
   const lastArtworkTapRef = useRef<number>(0);
   const gestureHudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const artworkFrameRef = useRef<HTMLDivElement | null>(null);
+  const tiltRafRef = useRef<number>(0);
 
-  currentTimeRef.current = currentTime;
   isPlayingRef.current = isPlaying;
   playbackSpeedRef.current = playbackSpeed;
+
+  useEffect(() => {
+    return () => {
+      if (tiltRafRef.current) cancelAnimationFrame(tiltRafRef.current);
+    };
+  }, []);
 
   const flashGestureHud = (label: string) => {
     setGestureHud(label);
@@ -406,21 +459,7 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean; isOccluded?: boole
     }
   };
 
-  const formatTime = (seconds: number) => {
-    if (isNaN(seconds) || seconds < 0) return '0:00';
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
-  };
-
   if ((!showFullPlayer && !isClosing) || !currentTrack) return null;
-
-  const effectiveDuration =
-    duration > 0 && isFinite(duration)
-      ? duration
-      : currentTrack.durationSeconds && currentTrack.durationSeconds > 0
-      ? currentTrack.durationSeconds
-      : 180;
 
   const effectiveVolume = isMuted ? 0 : volume;
   const downloadState = downloadProgressMap[currentTrack.id];
@@ -515,6 +554,7 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean; isOccluded?: boole
         isAmoled ? 'bg-black' : 'bg-[#05060d]'
       } ${isOccluded ? 'nm-app-occluded pointer-events-none' : ''} select-none overflow-hidden ${isClosing ? 'nm-player-exit' : 'nm-player-enter'}`}
     >
+      <FullPlayerTimeBridge currentTimeRef={currentTimeRef} />
       {/* Deeply Diffused Liquid-Bokeh Backdrop (Never exposes raw cover image pixels, zero desktop flicker) */}
       {!isAmoled && (
         <AmbientBlurredBackdrop
@@ -679,7 +719,7 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean; isOccluded?: boole
         <div
           className={`flex flex-col items-center justify-center w-full ${
             isCinemaMode ? 'max-w-5xl' : 'max-w-2xl'
-          } mx-auto transition-all duration-300`}
+          } mx-auto transition-[max-width] duration-300`}
         >
           {inPlayerVideoMode ? (
             <div
@@ -693,7 +733,7 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean; isOccluded?: boole
                 isPlaying ? 'nm-banner-neon-border-active' : 'nm-banner-neon-border-paused'
               } w-full aspect-[16/9] ${
                 isCinemaMode ? 'max-h-[62vh]' : 'max-h-[46vh] sm:max-h-[52vh]'
-              } rounded-2xl overflow-hidden bg-black relative flex items-center justify-center transition-shadow duration-500`}
+              } rounded-2xl overflow-hidden bg-black relative flex items-center justify-center transition-[max-height] duration-300`}
             >
               <div className="absolute top-3 right-3 z-30 flex items-center gap-2">
                 {videoDownloadState?.status === 'completed' && isSafeMediaOrLinkUrl(videoDownloadState.blobUrl || videoDownloadState.downloadUrl) ? (
@@ -800,7 +840,7 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean; isOccluded?: boole
                     title={isPlaying ? 'Click to Pause' : 'Click to Play'}
                   >
                     <div
-                      className={`p-4 rounded-full bg-black/65 text-white transition-all ${
+                      className={`p-4 rounded-full bg-black/65 text-white transition-[opacity,transform] duration-200 ${
                         isPlaying
                           ? 'opacity-0 group-hover/overlay:opacity-90 scale-90 group-hover/overlay:scale-100'
                           : 'opacity-95 scale-100'
@@ -924,9 +964,25 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean; isOccluded?: boole
                 const rect = e.currentTarget.getBoundingClientRect();
                 const nx = ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2;
                 const ny = ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2;
-                setTiltDeg({ x: -ny * 9, y: nx * 9 });
+                const rx = (-ny * 9).toFixed(2);
+                const ry = (nx * 9).toFixed(2);
+                if (tiltRafRef.current) cancelAnimationFrame(tiltRafRef.current);
+                tiltRafRef.current = requestAnimationFrame(() => {
+                  tiltRafRef.current = 0;
+                  if (artworkFrameRef.current) {
+                    artworkFrameRef.current.style.transform = `perspective(900px) rotateX(${rx}deg) rotateY(${ry}deg)`;
+                  }
+                });
               }}
-              onMouseLeave={() => setTiltDeg({ x: 0, y: 0 })}
+              onMouseLeave={() => {
+                if (tiltRafRef.current) {
+                  cancelAnimationFrame(tiltRafRef.current);
+                  tiltRafRef.current = 0;
+                }
+                if (artworkFrameRef.current) {
+                  artworkFrameRef.current.style.transform = '';
+                }
+              }}
               onClick={() => {
                 const now = performance.now();
                 if (now - lastArtworkTapRef.current < 320) {
@@ -989,13 +1045,10 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean; isOccluded?: boole
               )}
               <div
                 key={`art-${currentTrack.id}-${trackTransitionSeq}`}
+                ref={artworkFrameRef}
                 data-testid="full-player-artwork-frame"
                 style={{
                   '--nm-neon-border-width': customization.dynamicBannerNeon ? '2.5px' : '1px',
-                  transform:
-                    customization.parallax3dEnabled && effectiveArtworkStyle !== 'vinyl'
-                      ? `perspective(900px) rotateX(${tiltDeg.x.toFixed(2)}deg) rotateY(${tiltDeg.y.toFixed(2)}deg)`
-                      : undefined,
                   boxShadow: isPlaying
                     ? `0 24px 60px rgba(0, 0, 0, 0.72), 0 0 42px ${bannerPalette.glowStrong}, 0 0 18px ${bannerPalette.glowSoft}`
                     : `0 18px 46px rgba(0, 0, 0, 0.58), 0 0 16px ${bannerPalette.glowSoft}`,
@@ -1020,7 +1073,7 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean; isOccluded?: boole
                     : 'rounded-3xl'
                 } ${
                   trackTransitionPhase === 'starting' ? 'nm-song-enter-art' : ''
-                } overflow-hidden bg-neutral-900 transition-[box-shadow,transform] duration-300`}
+                } overflow-hidden bg-neutral-900 transition-transform duration-150 ease-out`}
               >
                 {activeArtwork ? (
                   <img
@@ -1119,15 +1172,13 @@ export const FullPlayerModal: React.FC<{ isClosing?: boolean; isOccluded?: boole
           </div>
 
           {/* Butter-Smooth Progress / Seek Bar */}
-          <WavyProgressBar
-            currentTime={currentTime}
-            duration={effectiveDuration}
+          <FullPlayerProgressSection
+            trackDurationSeconds={currentTrack.durationSeconds}
             isPlaying={isPlaying && !isOccluded}
             playbackSpeed={playbackSpeed}
             palette={bannerPalette}
             styleMode={customization.seekBarStyle}
             onSeek={handleSeek}
-            formatTime={formatTime}
           />
 
           {/* Main Transport Bar with Configurable Seek Step */}

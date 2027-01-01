@@ -121,6 +121,27 @@ function buildGlowStamps(rgbList: [string, string, string, string]): HTMLCanvasE
   });
 }
 
+function buildPetalStamps(rgbList: [string, string, string, string]): HTMLCanvasElement[] {
+  const half = 16;
+  const r = 13;
+  return rgbList.map((rgb) => {
+    const c = document.createElement('canvas');
+    c.width = half * 2;
+    c.height = half * 2;
+    const pctx = c.getContext('2d');
+    if (pctx) {
+      pctx.translate(half, half);
+      pctx.fillStyle = `rgb(${rgb})`;
+      pctx.beginPath();
+      pctx.moveTo(0, -r);
+      pctx.bezierCurveTo(r * 0.95, -r * 0.35, r * 0.75, r * 0.75, 0, r);
+      pctx.bezierCurveTo(-r * 0.75, r * 0.75, -r * 0.95, -r * 0.35, 0, -r);
+      pctx.fill();
+    }
+    return c;
+  });
+}
+
 export const ParticleRainBackground: React.FC<{ paused?: boolean }> = ({ paused = false }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [activePlate, setActivePlate] = useState<ColorPlate>(() =>
@@ -153,6 +174,7 @@ export const ParticleRainBackground: React.FC<{ paused?: boolean }> = ({ paused 
     if (!ctx) return;
 
     let stamps = buildGlowStamps(plateRef.current.particles.rgb);
+    let petalStamps = buildPetalStamps(plateRef.current.particles.rgb);
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     let reducedMotion = motionQuery.matches;
 
@@ -235,40 +257,27 @@ export const ParticleRainBackground: React.FC<{ paused?: boolean }> = ({ paused 
             : 1;
         const alpha = p.alpha * pulse * edgeFade * palette.opacityMultiplier;
         const stamp = stamps[p.slot];
-        const rgb = palette.rgb[p.slot];
 
         if (p.kind === 'bokeh') {
           ctx.globalAlpha = Math.min(1, alpha * 1.1);
           ctx.drawImage(stamp, p.x - p.size, p.y - p.size, p.size * 2, p.size * 2);
         } else if (p.kind === 'petal') {
-          ctx.save();
-          ctx.translate(p.x, p.y);
-          ctx.rotate(p.rotation);
+          const cos = Math.cos(p.rotation) * dpr;
+          const sin = Math.sin(p.rotation) * dpr;
+          ctx.setTransform(cos, sin, -sin, cos, p.x * dpr, p.y * dpr);
           ctx.globalAlpha = Math.min(1, alpha * 0.48);
           ctx.drawImage(stamp, -p.size * 2, -p.size * 2, p.size * 4, p.size * 4);
 
+          const petalDrawRadius = (p.size * 16) / 13;
           ctx.globalAlpha = Math.min(1, alpha);
-          ctx.fillStyle = `rgb(${rgb})`;
-          ctx.beginPath();
-          ctx.moveTo(0, -p.size);
-          ctx.bezierCurveTo(
-            p.size * 0.95,
-            -p.size * 0.35,
-            p.size * 0.75,
-            p.size * 0.75,
-            0,
-            p.size
+          ctx.drawImage(
+            petalStamps[p.slot],
+            -petalDrawRadius,
+            -petalDrawRadius,
+            petalDrawRadius * 2,
+            petalDrawRadius * 2
           );
-          ctx.bezierCurveTo(
-            -p.size * 0.75,
-            p.size * 0.75,
-            -p.size * 0.95,
-            -p.size * 0.35,
-            0,
-            -p.size
-          );
-          ctx.fill();
-          ctx.restore();
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         } else {
           const glowR = p.size * 3.4;
           ctx.globalAlpha = Math.min(1, alpha * 0.85);
@@ -334,6 +343,7 @@ export const ParticleRainBackground: React.FC<{ paused?: boolean }> = ({ paused 
       plateRef.current = nextPlate;
       setActivePlate(nextPlate);
       stamps = buildGlowStamps(nextPlate.particles.rgb);
+      petalStamps = buildPetalStamps(nextPlate.particles.rgb);
       drawFrame(performance.now(), false);
     };
 

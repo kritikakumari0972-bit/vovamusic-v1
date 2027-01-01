@@ -87,7 +87,7 @@ define(['./workbox-cd5fc262'], (function (workbox) { 'use strict';
     "revision": "d1772d355e541dac57ce50821554909f"
   }, {
     "url": "index.html",
-    "revision": "813b95971690748664662db291be9c6f"
+    "revision": "1c2573afa10487f30123a14cc09ef860"
   }, {
     "url": "icon.svg",
     "revision": "cd989b13061b8765804a90b4d8640d91"
@@ -101,7 +101,7 @@ define(['./workbox-cd5fc262'], (function (workbox) { 'use strict';
     "url": "assets/workbox-window.prod.es5-Bd17z0YL.js",
     "revision": null
   }, {
-    "url": "assets/web-CjxPNNAg.js",
+    "url": "assets/web-nYFF8UuM.js",
     "revision": null
   }, {
     "url": "assets/vendor-react-CtfQ24xT.js",
@@ -116,7 +116,7 @@ define(['./workbox-cd5fc262'], (function (workbox) { 'use strict';
     "url": "assets/smartPlaylists-CtLGblV_.js",
     "revision": null
   }, {
-    "url": "assets/searchEngine-uYFNaKjj.js",
+    "url": "assets/searchEngine-yC4IJ-k5.js",
     "revision": null
   }, {
     "url": "assets/rolldown-runtime-DUjHZjTj.js",
@@ -125,64 +125,64 @@ define(['./workbox-cd5fc262'], (function (workbox) { 'use strict';
     "url": "assets/nativeSaveFile-DwqX9Ejt.js",
     "revision": null
   }, {
-    "url": "assets/index-QPwhBsQK.js",
+    "url": "assets/index-CxTrnaYC.css",
     "revision": null
   }, {
-    "url": "assets/index-JfSz5Fvx.css",
+    "url": "assets/index-BEuBkX0U.js",
     "revision": null
   }, {
-    "url": "assets/TrackRow-o0aYBaGI.js",
+    "url": "assets/TrackRow-DI2N_fpE.js",
     "revision": null
   }, {
-    "url": "assets/ThreeVisualizerStage-CaKR1oTh.js",
+    "url": "assets/ThreeVisualizerStage-CpJaz4sN.js",
     "revision": null
   }, {
-    "url": "assets/SmartLibraryView-DsmbJS_b.js",
+    "url": "assets/SmartLibraryView-DEZ8YO1l.js",
     "revision": null
   }, {
-    "url": "assets/SettingsView-D7vfop3D.js",
+    "url": "assets/SettingsView-DRLvlMm9.js",
     "revision": null
   }, {
-    "url": "assets/SearchView-BBoTIXn8.js",
+    "url": "assets/SearchView-DuwePay3.js",
     "revision": null
   }, {
-    "url": "assets/QueueDrawer-vFyYVdCc.js",
+    "url": "assets/QueueDrawer-3cpbBXUk.js",
     "revision": null
   }, {
-    "url": "assets/PlaylistsView-BuqNv2qk.js",
+    "url": "assets/PlaylistsView-CFpK4qwp.js",
     "revision": null
   }, {
-    "url": "assets/PlaylistDetailView-ByPf2-Fd.js",
+    "url": "assets/PlaylistDetailView-CikPgpQc.js",
     "revision": null
   }, {
-    "url": "assets/HistoryView-DE8gzV2V.js",
+    "url": "assets/HistoryView-LIU_r9W3.js",
     "revision": null
   }, {
-    "url": "assets/FullPlayerModal-CnqkcZam.js",
+    "url": "assets/FullPlayerModal-C2tjHVmp.js",
     "revision": null
   }, {
-    "url": "assets/FavoritesView-BOZHyGKp.js",
+    "url": "assets/FavoritesView-C3e_jWL-.js",
     "revision": null
   }, {
-    "url": "assets/EqualizerModal-CoII4AlD.js",
+    "url": "assets/EqualizerModal-DfpdiEfX.js",
     "revision": null
   }, {
-    "url": "assets/DownloadsView-BW63AEi_.js",
+    "url": "assets/DownloadsView-Dv8AdOqz.js",
     "revision": null
   }, {
-    "url": "assets/DiscoverView-B6tqXHcD.js",
+    "url": "assets/DiscoverView-giwJ3c4-.js",
     "revision": null
   }, {
-    "url": "assets/ArtistDetailView-BaGjVONP.js",
+    "url": "assets/ArtistDetailView-ymeftcBV.js",
     "revision": null
   }, {
-    "url": "assets/AnalyticsView-BjqsD8uO.js",
+    "url": "assets/AnalyticsView-WTQJPUno.js",
     "revision": null
   }, {
-    "url": "assets/AlbumDetailView-8Aj9gEFQ.js",
+    "url": "assets/AlbumDetailView-CNtJrVTF.js",
     "revision": null
   }, {
-    "url": "assets/AddToPlaylistModal-DZ-mVySj.js",
+    "url": "assets/AddToPlaylistModal-BowOcd9M.js",
     "revision": null
   }, {
     "url": "icon.svg",
