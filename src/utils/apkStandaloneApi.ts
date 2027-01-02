@@ -11,6 +11,12 @@ import {
   normalizeArtworkUrl,
 } from './artworkHelper';
 import {
+  extractCleanTitleAndArtists,
+  sanitizeLyricsText,
+  sanitizeSyncedLrc,
+  selectBestLyricsCandidate,
+} from './lyricsMatcher';
+import {
   extractPrimaryArtistForQuery,
   findVerifiedOfficialVideo,
   isDisallowedVideoTitle,
@@ -1404,51 +1410,128 @@ async function handleAlbumTracks(albumIdRaw: string): Promise<any> {
 }
 
 async function handleLyrics(params: URLSearchParams): Promise<Response> {
-  const title = cleanQueryText(params.get('title') || '');
-  const artist = cleanQueryText(params.get('artist') || '');
-  const duration = params.get('duration') || '';
+  const rawTitle = String(params.get('title') || '').trim();
+  const rawArtist = String(params.get('artist') || '').trim();
+  const durationSec = parseInt(params.get('duration') || '0', 10) || 0;
 
-  if (!title) return jsonResponse({ error: 'Title required' }, 400);
+  if (!rawTitle) return jsonResponse({ error: 'Title required' }, 400);
 
-  // 1. Exact synced/plain lookup via LRCLIB
-  try {
-    const getUrl = `https://lrclib.net/api/get?track_name=${encodeURIComponent(
-      title
-    )}&artist_name=${encodeURIComponent(artist)}${
-      duration ? `&duration=${encodeURIComponent(duration)}` : ''
-    }`;
-    const exact = await nativeHttpJson<any>(getUrl, { timeoutMs: 7000 });
-    if (exact && (exact.syncedLyrics || exact.plainLyrics)) {
-      return jsonResponse(exact);
-    }
-  } catch {}
+  const { cleanTitle, baseTitleNoVariants, primaryArtist, artistSearchQueries } =
+    extractCleanTitleAndArtists(rawTitle, rawArtist);
+  const lookupTitle = cleanTitle || rawTitle;
+  const durParam = durationSec > 0 ? `&duration=${durationSec}` : '';
 
-  // 2. Search LRCLIB
-  try {
-    const searchUrl = `https://lrclib.net/api/search?q=${encodeURIComponent(
-      `${title} ${artist}`.trim()
-    )}`;
-    const list = await nativeHttpJson<any[]>(searchUrl, { timeoutMs: 7000 });
-    if (Array.isArray(list) && list.length > 0) {
-      const hit =
-        list.find((d) => !d.instrumental && d.syncedLyrics) ||
-        list.find((d) => !d.instrumental && d.plainLyrics) ||
-        list[0];
-      if (hit && (hit.syncedLyrics || hit.plainLyrics)) {
-        return jsonResponse(hit);
+  const candidates: any[] = [];
+  const collect = (val: any) => {
+    if (!val) return;
+    if (Array.isArray(val)) {
+      for (const item of val) {
+        if (item && !item.instrumental && (item.syncedLyrics || item.plainLyrics)) {
+          candidates.push(item);
+        }
       }
+    } else if (!val.instrumental && (val.syncedLyrics || val.plainLyrics)) {
+      candidates.push(val);
     }
+  };
+
+  try {
+    const queries: Promise<any>[] = [
+      primaryArtist
+        ? nativeHttpJson<any>(
+            `https://lrclib.net/api/get?track_name=${encodeURIComponent(lookupTitle)}&artist_name=${encodeURIComponent(primaryArtist)}${durParam}`,
+            { timeoutMs: 5500 }
+          ).catch(() => null)
+        : Promise.resolve(null),
+      nativeHttpJson<any[]>(
+        `https://lrclib.net/api/search?q=${encodeURIComponent(`${lookupTitle} ${primaryArtist}`.trim())}`,
+        { timeoutMs: 5500 }
+      ).catch(() => null),
+    ];
+
+    if (artistSearchQueries[1]) {
+      queries.push(
+        nativeHttpJson<any[]>(
+          `https://lrclib.net/api/search?q=${encodeURIComponent(`${baseTitleNoVariants} ${artistSearchQueries[1]}`.trim())}`,
+          { timeoutMs: 5500 }
+        ).catch(() => null)
+      );
+    } else if (baseTitleNoVariants !== lookupTitle) {
+      queries.push(
+        nativeHttpJson<any[]>(
+          `https://lrclib.net/api/search?q=${encodeURIComponent(`${baseTitleNoVariants} ${primaryArtist}`.trim())}`,
+          { timeoutMs: 5500 }
+        ).catch(() => null)
+      );
+    }
+
+    const settled = await Promise.all(queries);
+    settled.forEach(collect);
   } catch {}
 
-  // 3. Fallback lyrics.ovh
-  if (artist) {
+  let picked = selectBestLyricsCandidate(candidates, rawTitle, rawArtist, durationSec);
+
+  if (!picked.synced && !picked.plain && baseTitleNoVariants) {
+    try {
+      const titleOnly = await nativeHttpJson<any[]>(
+        `https://lrclib.net/api/search?q=${encodeURIComponent(baseTitleNoVariants)}`,
+        { timeoutMs: 5000 }
+      );
+      collect(titleOnly);
+      picked = selectBestLyricsCandidate(candidates, rawTitle, rawArtist, durationSec);
+    } catch {}
+  }
+
+  if (picked.synced) {
+    const c = picked.synced.candidate;
+    const cleanSynced = sanitizeSyncedLrc(c.syncedLyrics || '', true);
+    const cleanPlain = c.plainLyrics ? sanitizeLyricsText(c.plainLyrics) : '';
+    if (cleanSynced) {
+      return jsonResponse({
+        trackName: String(c.trackName || lookupTitle),
+        artistName: String(c.artistName || primaryArtist),
+        duration: typeof c.duration === 'number' ? c.duration : undefined,
+        syncedLyrics: cleanSynced,
+        plainLyrics: cleanPlain || undefined,
+        hasWordSync: /<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>/.test(cleanSynced),
+        provider: '',
+      });
+    }
+  }
+
+  if (picked.plain) {
+    const c = picked.plain.candidate;
+    const cleanedPlain = sanitizeLyricsText(c.plainLyrics || '');
+    if (cleanedPlain.length >= 25) {
+      return jsonResponse({
+        trackName: String(c.trackName || lookupTitle),
+        artistName: String(c.artistName || primaryArtist),
+        duration: typeof c.duration === 'number' ? c.duration : undefined,
+        plainLyrics: cleanedPlain,
+        syncedLyrics: null,
+        provider: '',
+      });
+    }
+  }
+
+  // Fallback lyrics.ovh
+  for (const candidateArtist of artistSearchQueries.slice(0, 2)) {
     try {
       const ovh = await nativeHttpJson<any>(
-        `https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`,
-        { timeoutMs: 7000 }
+        `https://api.lyrics.ovh/v1/${encodeURIComponent(candidateArtist)}/${encodeURIComponent(baseTitleNoVariants || lookupTitle)}`,
+        { timeoutMs: 4500 }
       );
       if (ovh?.lyrics) {
-        return jsonResponse({ plainLyrics: ovh.lyrics });
+        const cleaned = sanitizeLyricsText(ovh.lyrics);
+        if (cleaned.length > 35 && !/^(?:error|not found|instrumental)\b/i.test(cleaned)) {
+          return jsonResponse({
+            trackName: lookupTitle,
+            artistName: candidateArtist,
+            plainLyrics: cleaned,
+            syncedLyrics: null,
+            provider: '',
+          });
+        }
       }
     } catch {}
   }

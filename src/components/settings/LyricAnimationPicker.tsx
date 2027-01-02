@@ -91,7 +91,7 @@ export const LyricAnimationPicker: React.FC<LyricAnimationPickerProps> = ({
             className="pointer-events-none absolute inset-0 opacity-70"
             style={{
               background:
-                'radial-gradient(ellipse 65% 60% at 50% 48%, color-mix(in srgb, var(--nm-accent-primary, #8b5cf6) 28%, transparent), transparent 72%)',
+                'radial-gradient(ellipse 65% 60% at 50% 48%, rgba(var(--nm-accent-primary-rgb, 139, 92, 246), 0.28), transparent 72%)',
             }}
           />
           <div className="relative z-10 flex flex-col items-center justify-center gap-2 min-h-[116px] sm:min-h-[128px]">

@@ -115,6 +115,52 @@ function AppContent() {
   const isBackgroundOccluded = showFullPlayer || showLyricsModal;
 
   useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const isCoarsePointer = window.matchMedia?.('(pointer: coarse)').matches;
+    if (!isCoarsePointer) return;
+
+    const root = document.documentElement;
+    let baselineHeight = Math.max(window.innerHeight, window.visualViewport?.height || window.innerHeight);
+
+    const isEditableFocused = () => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el) return false;
+      const tag = el.tagName;
+      if (tag === 'TEXTAREA' || el.isContentEditable) return true;
+      if (tag === 'INPUT') {
+        const type = (el as HTMLInputElement).type;
+        return !['range', 'checkbox', 'radio', 'button', 'submit', 'file'].includes(type);
+      }
+      return false;
+    };
+
+    const syncKeyboardState = () => {
+      const curH = window.visualViewport?.height ?? window.innerHeight;
+      if (!isEditableFocused() && curH > baselineHeight) {
+        baselineHeight = curH;
+      }
+      const shrunkEnough = baselineHeight - curH > 135;
+      root.classList.toggle('nm-keyboard-open', isEditableFocused() && shrunkEnough);
+    };
+
+    const onFocusIn = () => window.setTimeout(syncKeyboardState, 60);
+    const onFocusOut = () => window.setTimeout(syncKeyboardState, 80);
+
+    window.visualViewport?.addEventListener('resize', syncKeyboardState);
+    window.addEventListener('resize', syncKeyboardState);
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
+
+    return () => {
+      root.classList.remove('nm-keyboard-open');
+      window.visualViewport?.removeEventListener('resize', syncKeyboardState);
+      window.removeEventListener('resize', syncKeyboardState);
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+    };
+  }, []);
+
+  useEffect(() => {
     applyCustomizationToDom(loadPlayerCustomization());
     // Preload interactive player overlay chunks gently during browser idle time so opening/maximizing never stutters on desktop
     const preload = () => {
@@ -262,9 +308,7 @@ function AppContent() {
 
   return (
     <div
-      className={`nm-app-shell relative flex h-screen h-[100dvh] w-full overflow-hidden bg-[var(--nm-bg-base)] text-[var(--nm-text-primary)] font-['Plus_Jakarta_Sans'] select-none transition-colors duration-200 pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] ${
-        isBackgroundOccluded ? 'nm-app-occluded' : ''
-      }`}
+      className="nm-app-shell relative flex h-screen h-[100dvh] w-full overflow-hidden bg-[var(--nm-bg-base)] text-[var(--nm-text-primary)] font-['Plus_Jakarta_Sans'] select-none transition-colors duration-200 pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
     >
       {/* Ambient Animated Background (pauses canvas loop while fullscreen modals cover it) */}
       <ParticleRainBackground paused={isBackgroundOccluded} />
@@ -272,177 +316,184 @@ function AppContent() {
       {/* Animated Futuristic Intro Loading Screen */}
       <LoadingScreen />
 
-      {/* Desktop Left Sidebar */}
-      <div className="relative z-10 flex shrink-0">
-        <Sidebar
-          activeTab={activeTab}
-          onSelectTab={handleNavigate}
-          onOpenPlaylist={handleOpenPlaylist}
-        />
-      </div>
-
-      {/* Main Viewport Container */}
-      <div className="relative z-10 flex-1 flex flex-col h-full min-w-0 overflow-hidden">
-        <OfflineBanner />
-
-        <Header
-          activeTab={activeTab}
-          searchQuery={searchQuery}
-          onSearchQueryChange={(q) => {
-            setSearchQuery(q);
-            if (activeTab !== 'search') setActiveTab('search');
-          }}
-          onOpenSearch={() => handleNavigate('search')}
-          onNavigateHome={() => handleNavigate('home')}
-          onSearchSubmit={(q, banner) => handleAiSearchWithQuery(q, banner)}
-          onAiSearch={(q, banner) => handleAiSearchWithQuery(q, banner)}
-          onOpenArtist={handleOpenArtist}
-          isAiSearching={isAiSearching}
-        />
-
-        {/* Center Main Content Layout */}
-        <div className="flex-1 flex min-h-0 overflow-hidden">
-          {/* Scrollable Page Body */}
-          <main
-            ref={mainRef}
-            className="nm-scroll-region isolate flex-1 min-w-0 overflow-y-auto px-4 md:px-8 pt-5 pb-[calc(9.5rem+env(safe-area-inset-bottom))] md:pb-28"
-          >
-            <Suspense fallback={<ViewRouteFallback />}>
-              <div
-                key={
-                  selectedArtist
-                    ? `artist:${selectedArtist}`
-                    : selectedAlbum
-                    ? `album:${selectedAlbum.id}`
-                    : selectedPlaylist
-                    ? `playlist:${selectedPlaylist.id}`
-                    : activeTab
-                }
-                className="nm-view-enter"
-              >
-                {selectedArtist ? (
-                  <ArtistDetailView
-                    artistName={selectedArtist}
-                    onBack={() => setSelectedArtist(null)}
-                    onOpenAlbum={handleOpenAlbum}
-                  />
-                ) : selectedAlbum ? (
-                  <AlbumDetailView
-                    album={selectedAlbum}
-                    onBack={() => setSelectedAlbum(null)}
-                    onOpenArtist={handleOpenArtist}
-                  />
-                ) : selectedPlaylist ? (
-                  <PlaylistDetailView
-                    playlist={selectedPlaylist}
-                    onBack={() => setSelectedPlaylist(null)}
-                    onOpenArtist={handleOpenArtist}
-                  />
-                ) : (
-                  <>
-                    {activeTab === 'home' && (
-                      <HomeView
-                        onNavigate={handleNavigate}
-                        onOpenArtist={handleOpenArtist}
-                        onOpenAlbum={(albumTitle) => handleOpenSearchWithQuery(albumTitle)}
-                        onOpenPlaylist={handleOpenPlaylist}
-                      />
-                    )}
-
-                    {activeTab === 'search' && (
-                      <SearchView
-                        initialQuery={searchQuery}
-                        searchTrigger={searchTrigger}
-                        onAiSearchingChange={setIsAiSearching}
-                        onOpenArtist={handleOpenArtist}
-                        onOpenAlbum={handleOpenAlbum}
-                        onQueryChange={(q) => setSearchQuery(q)}
-                      />
-                    )}
-
-                    {activeTab === 'discover' && (
-                      <DiscoverView
-                        onSelectCategory={(query) => handleOpenSearchWithQuery(query)}
-                      />
-                    )}
-
-                    {activeTab === 'library' && (
-                      <SmartLibraryView tabRequest={libraryTabRequest} />
-                    )}
-
-                    {activeTab === 'playlists' && (
-                      <PlaylistsView
-                        onOpenPlaylist={handleOpenPlaylist}
-                      />
-                    )}
-
-                    {activeTab === 'downloads' && (
-                      <DownloadsView onNavigate={handleNavigate} />
-                    )}
-
-                    {activeTab === 'favorites' && (
-                      <FavoritesView
-                        onOpenArtist={handleOpenArtist}
-                        onNavigate={handleNavigate}
-                      />
-                    )}
-
-                    {activeTab === 'history' && (
-                      <HistoryView
-                        onOpenArtist={handleOpenArtist}
-                        onNavigate={handleNavigate}
-                      />
-                    )}
-
-                    {activeTab === 'analytics' && (
-                      <AnalyticsView
-                        onNavigate={handleNavigate}
-                        onOpenArtist={handleOpenArtist}
-                      />
-                    )}
-
-                    {activeTab === 'settings' && (
-                      <SettingsView
-                        onNavigate={handleNavigate}
-                        onOpenLibraryTab={handleOpenLibraryTab}
-                      />
-                    )}
-                  </>
-                )}
-              </div>
-            </Suspense>
-          </main>
+      {/* Background App Chrome (paused when covered by FullPlayer or Lyrics modals) */}
+      <div
+        className={`relative flex flex-1 min-w-0 h-full overflow-hidden ${
+          isBackgroundOccluded ? 'nm-app-occluded pointer-events-none' : ''
+        }`}
+      >
+        {/* Desktop Left Sidebar */}
+        <div className="relative z-10 flex shrink-0">
+          <Sidebar
+            activeTab={activeTab}
+            onSelectTab={handleNavigate}
+            onOpenPlaylist={handleOpenPlaylist}
+          />
         </div>
 
-        {/* Persistent Mini Player at bottom */}
-        <MiniPlayer />
+        {/* Main Viewport Container */}
+        <div className="relative z-10 flex-1 flex flex-col h-full min-w-0 overflow-hidden">
+          <OfflineBanner />
 
-        {/* Mobile Navigation bar */}
-        <MobileNav
-          activeTab={activeTab}
-          onSelectTab={handleNavigate}
-        />
+          <Header
+            activeTab={activeTab}
+            searchQuery={searchQuery}
+            onSearchQueryChange={(q) => {
+              setSearchQuery(q);
+              if (activeTab !== 'search') setActiveTab('search');
+            }}
+            onOpenSearch={() => handleNavigate('search')}
+            onNavigateHome={() => handleNavigate('home')}
+            onSearchSubmit={(q, banner) => handleAiSearchWithQuery(q, banner)}
+            onAiSearch={(q, banner) => handleAiSearchWithQuery(q, banner)}
+            onOpenArtist={handleOpenArtist}
+            isAiSearching={isAiSearching}
+          />
 
-        {/* Global Modals: Full Player, Lyrics, Equalizer, and Queue */}
-        {fullPlayerPresence.mounted && (
-          <Suspense fallback={<div className="fixed inset-0 z-50 bg-[#05060d]" aria-hidden="true" />}>
-            <FullPlayerModal isClosing={fullPlayerPresence.exiting} isOccluded={showLyricsModal} />
-          </Suspense>
-        )}
-        {lyricsPresence.mounted && (
-          <LyricsModal isClosing={lyricsPresence.exiting} />
-        )}
-        {equalizerPresence.mounted && (
-          <Suspense fallback={null}>
-            <EqualizerModal isClosing={equalizerPresence.exiting} />
-          </Suspense>
-        )}
-        {queuePresence.mounted && (
-          <Suspense fallback={null}>
-            <QueueDrawer isClosing={queuePresence.exiting} />
-          </Suspense>
-        )}
+          {/* Center Main Content Layout */}
+          <div className="flex-1 flex min-h-0 overflow-hidden">
+            {/* Scrollable Page Body */}
+            <main
+              ref={mainRef}
+              className="nm-scroll-region isolate flex-1 min-w-0 overflow-y-auto px-4 md:px-8 pt-5 pb-[calc(9.5rem+env(safe-area-inset-bottom))] md:pb-28"
+            >
+              <Suspense fallback={<ViewRouteFallback />}>
+                <div
+                  key={
+                    selectedArtist
+                      ? `artist:${selectedArtist}`
+                      : selectedAlbum
+                      ? `album:${selectedAlbum.id}`
+                      : selectedPlaylist
+                      ? `playlist:${selectedPlaylist.id}`
+                      : activeTab
+                  }
+                  className="nm-view-enter"
+                >
+                  {selectedArtist ? (
+                    <ArtistDetailView
+                      artistName={selectedArtist}
+                      onBack={() => setSelectedArtist(null)}
+                      onOpenAlbum={handleOpenAlbum}
+                    />
+                  ) : selectedAlbum ? (
+                    <AlbumDetailView
+                      album={selectedAlbum}
+                      onBack={() => setSelectedAlbum(null)}
+                      onOpenArtist={handleOpenArtist}
+                    />
+                  ) : selectedPlaylist ? (
+                    <PlaylistDetailView
+                      playlist={selectedPlaylist}
+                      onBack={() => setSelectedPlaylist(null)}
+                      onOpenArtist={handleOpenArtist}
+                    />
+                  ) : (
+                    <>
+                      {activeTab === 'home' && (
+                        <HomeView
+                          onNavigate={handleNavigate}
+                          onOpenArtist={handleOpenArtist}
+                          onOpenAlbum={(albumTitle) => handleOpenSearchWithQuery(albumTitle)}
+                          onOpenPlaylist={handleOpenPlaylist}
+                        />
+                      )}
+
+                      {activeTab === 'search' && (
+                        <SearchView
+                          initialQuery={searchQuery}
+                          searchTrigger={searchTrigger}
+                          onAiSearchingChange={setIsAiSearching}
+                          onOpenArtist={handleOpenArtist}
+                          onOpenAlbum={handleOpenAlbum}
+                          onQueryChange={(q) => setSearchQuery(q)}
+                        />
+                      )}
+
+                      {activeTab === 'discover' && (
+                        <DiscoverView
+                          onSelectCategory={(query) => handleOpenSearchWithQuery(query)}
+                        />
+                      )}
+
+                      {activeTab === 'library' && (
+                        <SmartLibraryView tabRequest={libraryTabRequest} />
+                      )}
+
+                      {activeTab === 'playlists' && (
+                        <PlaylistsView
+                          onOpenPlaylist={handleOpenPlaylist}
+                        />
+                      )}
+
+                      {activeTab === 'downloads' && (
+                        <DownloadsView onNavigate={handleNavigate} />
+                      )}
+
+                      {activeTab === 'favorites' && (
+                        <FavoritesView
+                          onOpenArtist={handleOpenArtist}
+                          onNavigate={handleNavigate}
+                        />
+                      )}
+
+                      {activeTab === 'history' && (
+                        <HistoryView
+                          onOpenArtist={handleOpenArtist}
+                          onNavigate={handleNavigate}
+                        />
+                      )}
+
+                      {activeTab === 'analytics' && (
+                        <AnalyticsView
+                          onNavigate={handleNavigate}
+                          onOpenArtist={handleOpenArtist}
+                        />
+                      )}
+
+                      {activeTab === 'settings' && (
+                        <SettingsView
+                          onNavigate={handleNavigate}
+                          onOpenLibraryTab={handleOpenLibraryTab}
+                        />
+                      )}
+                    </>
+                  )}
+                </div>
+              </Suspense>
+            </main>
+          </div>
+
+          {/* Persistent Mini Player at bottom */}
+          <MiniPlayer />
+
+          {/* Mobile Navigation bar */}
+          <MobileNav
+            activeTab={activeTab}
+            onSelectTab={handleNavigate}
+          />
+        </div>
       </div>
+
+      {/* Global Modals rendered outside .nm-app-occluded so player & lyrics animations always run freely */}
+      {fullPlayerPresence.mounted && (
+        <Suspense fallback={<div className="fixed inset-0 z-50 bg-[#05060d]" aria-hidden="true" />}>
+          <FullPlayerModal isClosing={fullPlayerPresence.exiting} isOccluded={showLyricsModal} />
+        </Suspense>
+      )}
+      {lyricsPresence.mounted && (
+        <LyricsModal isClosing={lyricsPresence.exiting} />
+      )}
+      {equalizerPresence.mounted && (
+        <Suspense fallback={null}>
+          <EqualizerModal isClosing={equalizerPresence.exiting} />
+        </Suspense>
+      )}
+      {queuePresence.mounted && (
+        <Suspense fallback={null}>
+          <QueueDrawer isClosing={queuePresence.exiting} />
+        </Suspense>
+      )}
     </div>
   );
 }

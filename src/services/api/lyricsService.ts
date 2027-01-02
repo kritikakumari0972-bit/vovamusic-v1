@@ -1,6 +1,11 @@
 import { LyricsData, LyricLine } from '../../types/music';
 import { dbService } from '../storage/indexedDbService';
 import { parseEnhancedLrcWords } from '../../utils/lyricsEngine';
+import {
+  extractCleanTitleAndArtists,
+  sanitizeLyricsText,
+  selectBestLyricsCandidate,
+} from '../../utils/lyricsMatcher';
 
 const WATERMARK_LINE_REGEX = /(?:lyrics?\s*(?:powered|provided|licensed)\s*by|musixmatch|lrclib|genius\.com|azlyrics|lyricsmint|all\s*rights\s*reserved|www\.[a-z0-9.-]+\.[a-z]{2,})/i;
 
@@ -20,16 +25,16 @@ export class LyricsService {
   }
 
   private static cleanText(raw: string): string {
-    if (!raw) return '';
-    return raw
-      .replace(/\r\n/g, '\n')
-      .replace(/<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>/g, '')
-      .replace(/^paroles de la chanson\b[^\n]*\n+/i, '')
-      .replace(/^.*(?:lyrics?\s*(?:powered|provided|licensed)\s*by|copyright\s*©|all\s*rights\s*reserved|www\.[a-z0-9.-]+\.[a-z]{2,}|azlyrics|genius\.com|musixmatch|lyricsmint).*$/gim, '')
-      .replace(/\byou might also like\b/gi, '')
-      .replace(/\d*Embed$/gim, '')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
+    return sanitizeLyricsText(raw);
+  }
+
+  private static isCachedTimelineValid(cached: LyricsData, durationSeconds?: number): boolean {
+    if (!durationSeconds || durationSeconds < 30 || !cached.synced || cached.lines.length === 0) {
+      return true;
+    }
+    const lastLineMs = cached.lines[cached.lines.length - 1]?.timeMs ?? 0;
+    // Reject stale cached lyrics that belong to an extended mix or much longer version
+    return lastLineMs <= (durationSeconds + 40) * 1000;
   }
 
   private static parseLrc(lrcText: string): LyricLine[] {
@@ -83,7 +88,6 @@ export class LyricsService {
     }
 
     const sorted = result.sort((a, b) => a.timeMs - b.timeMs);
-    // Deduplicate identical-timestamp lines & repeated consecutive empty spacers
     const deduped: LyricLine[] = [];
     for (const item of sorted) {
       const prev = deduped[deduped.length - 1];
@@ -110,12 +114,11 @@ export class LyricsService {
   ): Promise<LyricsData | null> {
     if (!options?.forceRefresh) {
       const memCached = memoryLyricsCache.get(trackId);
-      if (memCached) return memCached;
+      if (memCached && this.isCachedTimelineValid(memCached, durationSeconds)) return memCached;
 
       const cached = await dbService.getCachedLyrics(trackId);
-      // Skip legacy pseudo-synced Lyrics.ovh cache entries so real synced LRC can load
       const isLegacyPseudoSync = Boolean(cached?.provider && /lyrics\.ovh/i.test(cached.provider));
-      if (cached && !isLegacyPseudoSync) {
+      if (cached && !isLegacyPseudoSync && this.isCachedTimelineValid(cached, durationSeconds)) {
         const sanitized: LyricsData = {
           ...cached,
           lines: cached.lines
@@ -132,40 +135,44 @@ export class LyricsService {
       }
     }
 
-    const cleanTitle = (
-      trackTitle
-        .replace(/\s*\([^)]*\)/g, '')
-        .replace(/\s*\[[^\]]*\]/g, '')
-        .replace(/\s*-\s*from\s+["']?[^"']+["']?/gi, '')
-        .trim() || trackTitle.trim()
-    );
-    const cleanArtist = artistName.split(',')[0].split('&')[0].trim();
+    const { cleanTitle, baseTitleNoVariants, primaryArtist, artistSearchQueries } =
+      extractCleanTitleAndArtists(trackTitle, artistName);
+    const lookupTitle = cleanTitle || trackTitle.trim();
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 7000);
+    const timeoutId = setTimeout(() => controller.abort(), 7500);
     const onExternalAbort = () => controller.abort();
     options?.signal?.addEventListener('abort', onExternalAbort, { once: true });
 
     try {
-      const durParam = durationSeconds ? `&duration=${Math.round(durationSeconds)}` : '';
-      const backendUrl = `/api/lyrics?title=${encodeURIComponent(cleanTitle)}&artist=${encodeURIComponent(cleanArtist)}${durParam}`;
+      const durParam = durationSeconds && durationSeconds > 0 ? `&duration=${Math.round(durationSeconds)}` : '';
+      // Pass full artist credits so backend/APK can match primary vocalist or featured singers
+      const backendUrl = `/api/lyrics?title=${encodeURIComponent(lookupTitle)}&artist=${encodeURIComponent(artistName || primaryArtist)}${durParam}`;
       const res = await fetch(backendUrl, { signal: controller.signal });
 
       let data: any = null;
       if (res.ok) {
         data = await res.json();
       } else {
-        const searchUrl = `https://lrclib.net/api/search?q=${encodeURIComponent(`${cleanTitle} ${cleanArtist}`.trim())}`;
-        const searchRes = await fetch(searchUrl, { signal: controller.signal });
-        if (searchRes.ok) {
-          const searchData = await searchRes.json();
-          if (Array.isArray(searchData) && searchData.length > 0) {
-            data =
-              searchData.find((d: any) => !d.instrumental && d.syncedLyrics) ||
-              searchData.find((d: any) => !d.instrumental && d.plainLyrics) ||
-              searchData[0];
+        const candidates: any[] = [];
+        const queries = [
+          `https://lrclib.net/api/search?q=${encodeURIComponent(`${lookupTitle} ${primaryArtist}`.trim())}`,
+        ];
+        if (artistSearchQueries[1]) {
+          queries.push(
+            `https://lrclib.net/api/search?q=${encodeURIComponent(`${baseTitleNoVariants} ${artistSearchQueries[1]}`.trim())}`
+          );
+        }
+        const results = await Promise.allSettled(
+          queries.map((u) => fetch(u, { signal: controller.signal }).then((r) => (r.ok ? r.json() : null)))
+        );
+        for (const r of results) {
+          if (r.status === 'fulfilled' && Array.isArray(r.value)) {
+            candidates.push(...r.value);
           }
         }
+        const picked = selectBestLyricsCandidate(candidates, trackTitle, artistName, durationSeconds);
+        data = (picked.synced ?? picked.plain)?.candidate ?? null;
       }
 
       if (!data) return null;
@@ -200,3 +207,4 @@ export class LyricsService {
     }
   }
 }
+

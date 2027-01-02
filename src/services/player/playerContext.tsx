@@ -200,6 +200,7 @@ interface PlayerContextType {
   setIsBuffering: (buffering: boolean) => void;
   setCurrentTime: (time: number) => void;
   setDuration: (duration: number) => void;
+  getPreciseTimeSeconds: () => number;
   seekTo: (seconds: number) => void;
   setVolumeLevel: (volume: number) => void;
   setVolumeImmediate: (volume: number) => void;
@@ -308,6 +309,18 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     () => ({ currentTime: currentTimeRef.current, duration: durationRef.current }),
     []
   );
+
+  const getPreciseTimeSeconds = useCallback(() => {
+    if (externalVideoControllerRef.current) {
+      const vt = externalVideoControllerRef.current.getCurrentTime();
+      if (Number.isFinite(vt) && vt >= 0) return vt;
+    }
+    const audio = audioElementRef.current;
+    if (audio && Number.isFinite(audio.currentTime) && audio.currentTime >= 0) {
+      return audio.currentTime;
+    }
+    return currentTimeRef.current || 0;
+  }, []);
 
   const setCurrentTime = useCallback(
     (time: number) => {
@@ -4640,6 +4653,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setIsBuffering,
         setCurrentTime,
         setDuration,
+        getPreciseTimeSeconds,
         seekTo,
         setVolumeLevel,
         setVolumeImmediate,

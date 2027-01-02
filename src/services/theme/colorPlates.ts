@@ -1828,16 +1828,34 @@ export function applyColorPlate(
     s.setProperty('--nm-cta-hover', plate.surfaces.ctaHover);
     s.setProperty('--nm-loader-bg', plate.surfaces.loaderGradient);
 
-    // Accent & Glow Tokens
+    // Accent & Glow Tokens (plus raw RGB triples for Chrome/Android WebView compatibility without color-mix)
+    const hexToRgbTuple = (hex: string, fallback: string): string => {
+      const m = String(hex || '').trim().match(/^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i);
+      if (!m) return fallback;
+      return `${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}`;
+    };
     s.setProperty('--nm-accent-primary', plate.accents.primary[500]);
     s.setProperty('--nm-accent-primary-strong', plate.accents.primary[600]);
+    s.setProperty('--nm-accent-primary-rgb', hexToRgbTuple(plate.accents.primary[500], '139, 92, 246'));
     s.setProperty('--nm-accent-secondary', plate.accents.secondary[400]);
+    s.setProperty('--nm-accent-secondary-rgb', hexToRgbTuple(plate.accents.secondary[400], '34, 211, 238'));
     s.setProperty('--nm-accent-glow', plate.accents.accentGlow);
     s.setProperty('--nm-secondary-glow', plate.accents.secondaryGlow);
     s.setProperty('--nm-thumb-glow', plate.accents.thumbGlow);
     s.setProperty('--nm-scrollbar-thumb', plate.accents.scrollbarThumb);
     s.setProperty('--nm-scrollbar-hover', plate.accents.scrollbarHover);
     s.setProperty('--nm-active-shadow', plate.accents.activeShadow);
+
+    if (typeof document.querySelector === 'function') {
+      const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
+      if (colorSchemeMeta) {
+        colorSchemeMeta.setAttribute('content', plate.mode === 'light' ? 'light' : 'dark');
+      }
+      const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+      if (themeColorMeta) {
+        themeColorMeta.setAttribute('content', plate.surfaces.bgBase);
+      }
+    }
 
     // Tailwind v4 Color Scale Dynamic Overrides (transforms all accent classes across every view)
     for (const family of PRIMARY_FAMILY_TOKENS) {

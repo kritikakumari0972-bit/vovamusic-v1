@@ -358,6 +358,7 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
     previousTrack,
     showLyricsModal,
     setShowLyricsModal,
+    getPreciseTimeSeconds,
     seekTo,
   } = usePlayer();
   const { customization } = usePlayerCustomization();
@@ -387,13 +388,16 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
   const bannerPalette = useTrackBannerPalette(currentTrack, imgError);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const activeAnchorRef = useRef<HTMLElement | null>(null);
   const auraRef = useRef<HTMLDivElement | null>(null);
+  const focusAuraRef = useRef<HTMLDivElement | null>(null);
   const artRef = useRef<HTMLDivElement | null>(null);
   const styleMenuRef = useRef<HTMLDivElement | null>(null);
   const styleBtnRef = useRef<HTMLButtonElement | null>(null);
   const wordSpanRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const activeDotRefs = useRef<(HTMLSpanElement | null)[]>([]);
+  const specBarRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const spectrumBufRef = useRef<Float32Array>(new Float32Array(16));
   const resumeAutoScrollTimeoutRef = useRef<number | null>(null);
   const offsetToastTimerRef = useRef<number | null>(null);
@@ -415,6 +419,8 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
 
   const latestTimeRef = useRef<number>(0);
   const paintOnceRef = useRef<(() => void) | null>(null);
+  const getPreciseTimeRef = useRef(getPreciseTimeSeconds);
+  getPreciseTimeRef.current = getPreciseTimeSeconds;
 
   const trackMetaRef = useRef({
     id: currentTrack?.id ?? '',
@@ -547,7 +553,12 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
     }
     setUserScrolledAway(false);
 
-    LyricsService.getLyrics(meta.id, meta.title, meta.artist, meta.durationSeconds, {
+    const resolvedDurSec =
+      meta.durationSeconds && meta.durationSeconds > 20
+        ? meta.durationSeconds
+        : Math.round(effectiveDurationMsRef.current / 1000) || undefined;
+
+    LyricsService.getLyrics(meta.id, meta.title, meta.artist, resolvedDurSec, {
       forceRefresh,
       signal,
     })
@@ -602,32 +613,80 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
   const activeWordSpansRef = useRef(activeWordSpans);
   activeWordSpansRef.current = activeWordSpans;
 
-  // Reset word span refs whenever the active line changes
+  // Immediately paint newly mounted word spans on line/mode/seek switches (without tearing down the rAF loop)
   useEffect(() => {
-    wordSpanRefs.current = [];
-  }, [activeState.activeIndex, prefs.viewMode, selectMode]);
+    paintOnceRef.current?.();
+  }, [activeState.activeIndex, activeWordSpans, prefs.viewMode, selectMode]);
 
-  // Single 60fps loop driving active line detection, word-by-word sweep, interlude dots, and genuine beat aura
+  // Single 60fps loop driving zero-drift active line tracking, word-by-word luminance, interlude dots, and live audio spectrum aura
   useEffect(() => {
     if (!showLyricsModal || !currentTrack) return;
 
     let rafId = 0;
     let cancelled = false;
     let lastAuraPerf = 0;
+    let smoothMs = Math.max(0, (getPreciseTimeRef.current() || 0) * 1000);
+    let lastPerf = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    let prevRawMs = smoothMs;
 
-    const getInterpolatedMs = (): number => {
-      const anchor = clockAnchorRef.current;
-      if (!isPlayingRef.current) return anchor.baseTimeMs;
+    const getLockedNowMs = (): number => {
+      const liveAudioMs = Math.max(0, (getPreciseTimeRef.current() || 0) * 1000);
       const nowPerf = typeof performance !== 'undefined' ? performance.now() : Date.now();
-      const elapsed = Math.max(0, nowPerf - anchor.basePerfMs);
-      // Cap forward drift at 550ms so buffering pauses never run lyrics away from audio
-      const bounded = Math.min(550, elapsed * playbackSpeedRef.current);
-      return anchor.baseTimeMs + bounded;
+      const dt = Math.max(0, Math.min(80, nowPerf - lastPerf));
+      lastPerf = nowPerf;
+
+      if (!isPlayingRef.current) {
+        smoothMs = liveAudioMs;
+        prevRawMs = liveAudioMs;
+        return liveAudioMs;
+      }
+
+      // Snap immediately on manual seek or track rewind/jump (> 450ms delta)
+      if (Math.abs(liveAudioMs - smoothMs) > 450) {
+        smoothMs = liveAudioMs;
+        prevRawMs = liveAudioMs;
+        return liveAudioMs;
+      }
+
+      // If <audio>.currentTime ticked forward normally, lock softly toward hardware position
+      if (Math.abs(liveAudioMs - prevRawMs) > 1) {
+        smoothMs = smoothMs * 0.35 + liveAudioMs * 0.65;
+        prevRawMs = liveAudioMs;
+      } else {
+        // Between hardware timeupdate ticks, advance smoothly without capping at a stale freeze
+        smoothMs = Math.min(liveAudioMs + 220, smoothMs + dt * playbackSpeedRef.current);
+      }
+      return smoothMs;
+    };
+
+    const resetVisualReactiveState = () => {
+      if (auraRef.current) {
+        auraRef.current.style.opacity = '0.62';
+        auraRef.current.style.transform = '';
+      }
+      if (focusAuraRef.current) {
+        focusAuraRef.current.style.opacity = '0.45';
+        focusAuraRef.current.style.transform = '';
+      }
+      if (artRef.current) {
+        artRef.current.style.transform = '';
+      }
+      if (stageRef.current) {
+        stageRef.current.style.setProperty('--ly-beat', '0');
+        stageRef.current.style.setProperty('--ly-bass', '0');
+      }
+      for (let i = 0; i < specBarRefs.current.length; i++) {
+        const bar = specBarRefs.current[i];
+        if (!bar) continue;
+        bar.style.transform = 'scaleY(0.16)';
+        bar.style.opacity = '0.28';
+      }
     };
 
     const paintFrame = () => {
       if (cancelled) return;
-      const nowMs = getInterpolatedMs();
+      const nowMs = getLockedNowMs();
+      latestTimeRef.current = nowMs / 1000;
       const data = lyricsDataRef.current;
       const reduced = reducedMotionRef.current;
       const curOffset = offsetMsRef.current;
@@ -646,24 +705,25 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
           setActiveState(next);
         }
 
-        // Paint word-by-word luminous fill directly onto DOM (zero React re-renders)
+        // Paint word-by-word luminous fill directly onto DOM (zero React re-renders, compositor transform only)
         if (!selectModeRef.current && next.activeIndex >= 0 && !next.isInstrumentalBreak) {
           const effectiveMs = nowMs + curOffset + 70;
           const spans = activeWordSpansRef.current;
           for (let i = 0; i < spans.length; i++) {
             const el = wordSpanRefs.current[i];
             if (!el) continue;
-            if (reduced) {
-              el.style.setProperty('--ly-p', '104%');
-              el.style.transform = 'none';
-              continue;
-            }
             const span = spans[i];
-            const wp = clamp01((effectiveMs - span.startMs) / Math.max(80, span.endMs - span.startMs));
-            const pct = wp <= 0 ? -20 : wp >= 1 ? 104 : wp * 116 - 16;
+            const wp = clamp01((effectiveMs - span.startMs) / Math.max(70, span.endMs - span.startMs));
+            const pct = wp <= 0 ? -18 : wp >= 1 ? 105 : wp * 118 - 14;
             el.style.setProperty('--ly-p', `${pct.toFixed(1)}%`);
-            const lift = wp > 0 && wp < 1 ? Math.sin(wp * Math.PI) * -2.1 : wp >= 1 ? -0.6 : 0;
-            el.style.transform = `translate3d(0, ${lift.toFixed(2)}px, 0)`;
+            if (reduced) {
+              el.style.transform = 'none';
+            } else {
+              const arc = wp > 0 && wp < 1 ? Math.sin(wp * Math.PI) : 0;
+              const lift = arc > 0 ? arc * -2.6 : wp >= 1 ? -0.5 : 0;
+              const wordScale = arc > 0 ? 1 + arc * 0.045 : 1;
+              el.style.transform = `translate3d(0, ${lift.toFixed(2)}px, 0) scale(${wordScale.toFixed(3)})`;
+            }
           }
         }
 
@@ -693,34 +753,47 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
         }
       }
 
-      // Genuine beat-reactive ambient halo & subtle artwork pulse (throttled ~24fps only during active audio playback)
-      if (!reduced && (auraRef.current || artRef.current)) {
+      // Genuine beat-reactive ambient halo, Focus glow crown, and 16-band audio spectrum bars (live signal only)
+      if (reduced || !isPlayingRef.current || inPlayerVideoModeRef.current) {
+        resetVisualReactiveState();
+      } else {
         const nowPerf = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        if (!isPlayingRef.current || inPlayerVideoModeRef.current) {
-          if (auraRef.current) {
-            auraRef.current.style.opacity = '0.6';
-            auraRef.current.style.transform = '';
-          }
-          if (artRef.current) {
-            artRef.current.style.transform = '';
-          }
-        } else if (nowPerf - lastAuraPerf >= 40) {
+        if (nowPerf - lastAuraPerf >= 32) {
           lastAuraPerf = nowPerf;
-          const snap = audioEqualizerEngine.sampleSpectrum(
-            spectrumBufRef.current,
-            16,
-            true,
-            false
-          );
-          if (auraRef.current) {
-            const opacity = snap.hasLiveSignal ? 0.6 + snap.bass * 0.26 + snap.beatPulse * 0.14 : 0.6;
-            const scale = snap.hasLiveSignal ? 1 + snap.beatPulse * 0.04 : 1;
-            auraRef.current.style.opacity = opacity.toFixed(3);
-            auraRef.current.style.transform = snap.hasLiveSignal ? `scale(${scale.toFixed(3)})` : '';
-          }
-          if (artRef.current) {
-            const scale = snap.hasLiveSignal ? 1 + snap.beatPulse * 0.016 : 1;
-            artRef.current.style.transform = snap.hasLiveSignal ? `scale(${scale.toFixed(4)})` : '';
+          const buf = spectrumBufRef.current;
+          const snap = audioEqualizerEngine.sampleSpectrum(buf, 16, true, false);
+          if (snap.hasLiveSignal) {
+            if (stageRef.current) {
+              stageRef.current.style.setProperty('--ly-beat', snap.beatPulse.toFixed(3));
+              stageRef.current.style.setProperty('--ly-bass', snap.bass.toFixed(3));
+            }
+            if (auraRef.current) {
+              const opacity = 0.62 + snap.bass * 0.26 + snap.beatPulse * 0.14;
+              const scale = 1 + snap.beatPulse * 0.048;
+              auraRef.current.style.opacity = opacity.toFixed(3);
+              auraRef.current.style.transform = `scale(${scale.toFixed(3)})`;
+            }
+            if (focusAuraRef.current) {
+              const fOp = 0.42 + snap.overall * 0.32 + snap.beatPulse * 0.22;
+              const fScale = 0.96 + snap.bass * 0.12 + snap.beatPulse * 0.08;
+              focusAuraRef.current.style.opacity = Math.min(0.95, fOp).toFixed(3);
+              focusAuraRef.current.style.transform = `scale(${fScale.toFixed(3)})`;
+            }
+            if (artRef.current) {
+              const scale = 1 + snap.beatPulse * 0.018;
+              artRef.current.style.transform = `scale(${scale.toFixed(4)})`;
+            }
+            for (let i = 0; i < 16; i++) {
+              const bar = specBarRefs.current[i];
+              if (!bar) continue;
+              const raw = buf[i] || 0;
+              const sy = Math.max(0.16, Math.min(1.0, 0.16 + raw * 0.88));
+              const op = Math.max(0.28, Math.min(1.0, 0.34 + raw * 0.66));
+              bar.style.transform = `scaleY(${sy.toFixed(3)})`;
+              bar.style.opacity = op.toFixed(3);
+            }
+          } else {
+            resetVisualReactiveState();
           }
         }
       }
@@ -744,7 +817,6 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
     isPlaying,
     lyricsData,
     offsetMs,
-    activeWordSpans,
     selectMode,
     prefs.viewMode,
     prefersReducedMotion,
@@ -1033,6 +1105,7 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
     '--nm-ly-secondary': bannerPalette.secondary,
     '--nm-ly-tint': bannerPalette.primary,
     '--nm-ly-rgb': bannerPalette.rgbPrimary,
+    '--nm-ly-rgb-sec': bannerPalette.rgbSecondary,
     '--nm-song-primary': bannerPalette.primary,
     '--nm-song-secondary': bannerPalette.secondary,
     '--nm-song-tertiary': bannerPalette.tertiary,
@@ -1043,15 +1116,26 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
     offsetMs === 0 ? 'On beat' : `${Math.abs(offsetMs / 1000).toFixed(1)}s ${offsetMs > 0 ? 'earlier' : 'later'}`;
 
   const renderWordSweepLine = (text: string, useSweep: boolean, animScopeKey = 'w') => {
-    if (!useSweep || effectiveReducedMotion || activeWordSpans.length === 0 || (!isPlaying && latestTimeRef.current <= 0.15)) {
+    if (!useSweep || customization.reduceAnimations || activeWordSpans.length === 0 || (!isPlaying && latestTimeRef.current <= 0.15)) {
       return text;
     }
+    // Trim extra refs from any longer previous line BEFORE React assigns current line ref callbacks
+    if (wordSpanRefs.current.length > activeWordSpans.length) {
+      wordSpanRefs.current.length = activeWordSpans.length;
+    }
+    const seedEffectiveMs = (latestTimeRef.current || 0) * 1000 + offsetMs + 70;
+    const computeInitialSweepPct = (startMs: number, endMs: number): string => {
+      const wp = clamp01((seedEffectiveMs - startMs) / Math.max(70, endMs - startMs));
+      const pct = wp <= 0 ? -18 : wp >= 1 ? 105 : wp * 118 - 14;
+      return `${pct.toFixed(1)}%`;
+    };
+
     if (activeLyricAnim.wordMode) {
       const staggerMs = 'staggerMs' in activeLyricAnim ? activeLyricAnim.staggerMs : 42;
       return activeWordSpans.map((span, wIdx) => (
         <React.Fragment key={`${animScopeKey}-${wIdx}-${span.text}`}>
           <span
-            className={`lyric-word-wrap ${activeLyricAnim.activeClass}`}
+            className={!effectiveReducedMotion ? `lyric-word-wrap ${activeLyricAnim.activeClass}` : 'inline-block'}
             style={{ '--ly-wi': wIdx, '--ly-stagger': `${staggerMs}ms` } as React.CSSProperties}
           >
             <span
@@ -1059,6 +1143,7 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
                 wordSpanRefs.current[wIdx] = el;
               }}
               className="lyrics-word-sweep"
+              style={{ '--ly-p': computeInitialSweepPct(span.startMs, span.endMs) } as React.CSSProperties}
             >
               {span.text}
             </span>
@@ -1068,12 +1153,13 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
       ));
     }
     return activeWordSpans.map((span, wIdx) => (
-      <React.Fragment key={`${wIdx}-${span.text}`}>
+      <React.Fragment key={`${animScopeKey}-${wIdx}-${span.text}`}>
         <span
           ref={(el) => {
             wordSpanRefs.current[wIdx] = el;
           }}
           className="lyrics-word-sweep"
+          style={{ '--ly-p': computeInitialSweepPct(span.startMs, span.endMs) } as React.CSSProperties}
         >
           {span.text}
         </span>
@@ -1084,6 +1170,7 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
 
   return (
     <div
+      ref={stageRef}
       role="dialog"
       aria-modal="true"
       aria-label={`Lyrics for ${currentTrack.title}`}
@@ -1480,7 +1567,7 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
 
       {/* Main Stage */}
       {isFocusMode && lyricsData?.synced ? (
-        /* FOCUS CINEMA MODE: Full-width centered single-moment typography */
+        /* FOCUS CINEMA MODE: Full-width centered single-moment typography with beat-reactive spotlight halo */
         <div className="relative z-10 flex-1 min-h-0 w-full max-w-5xl mx-auto px-6 sm:px-12 flex flex-col items-center justify-center text-center gap-6 sm:gap-9">
           {focusLines.prevIdx >= 0 ? (
             <button
@@ -1489,7 +1576,7 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
                 handleSeek(Math.max(0, (lyricsData.lines[focusLines.prevIdx].timeMs - offsetMs) / 1000));
               }}
               dir="auto"
-              className={`max-w-3xl text-lg sm:text-2xl lg:text-[1.65rem] text-white/30 hover:text-white/70 transition-colors cursor-pointer text-balance ${
+              className={`max-w-3xl text-lg sm:text-2xl lg:text-[1.65rem] text-white/35 hover:text-white/75 transition-colors cursor-pointer text-balance ${
                 prefs.fontStyle === 'serif' ? 'font-editorial-serif font-medium' : 'font-semibold'
               }`}
             >
@@ -1499,7 +1586,16 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
             <div className="h-7 sm:h-9" aria-hidden="true" />
           )}
 
-          <div className={`${activeLyricAnim.category === '3d' ? 'lyric-stage-3d ' : ''}w-full min-h-[120px] sm:min-h-[170px] flex items-center justify-center`}>
+          <div className={`${activeLyricAnim.category === '3d' ? 'lyric-stage-3d ' : ''}relative w-full min-h-[128px] sm:min-h-[180px] flex items-center justify-center`}>
+            {/* Beat-reactive spotlight halo behind Focus line (pure GPU transform/opacity) */}
+            <div
+              ref={focusAuraRef}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-[10%] inset-y-[-28%] rounded-full opacity-45 transition-opacity duration-200"
+              style={{
+                background: `radial-gradient(ellipse 68% 60% at 50% 50%, rgba(${bannerPalette.rgbPrimary}, 0.28), rgba(${bannerPalette.rgbSecondary}, 0.12) 48%, transparent 74%)`,
+              }}
+            />
             {activeState.isInstrumentalBreak || focusLines.curIdx < 0 ? (
               <InstrumentalDots
                 active
@@ -1511,11 +1607,11 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
               <p
                 key={`focus-${focusLines.curIdx}-${currentTrack.id}-${activeLyricAnim.id}`}
                 dir="auto"
-                className={`${
+                className={`relative z-10 ${
                   !effectiveReducedMotion && !activeLyricAnim.wordMode
                     ? `lyric-anim-base ${activeLyricAnim.activeClass}`
                     : ''
-                } max-w-4xl text-white text-balance drop-shadow-[0_4px_24px_rgba(0,0,0,0.45)] ${fontClass} ${getFocusLineSizeClass(prefs.textSize)}`}
+                } max-w-4xl text-white text-balance ${fontClass} ${getFocusLineSizeClass(prefs.textSize)}`}
               >
                 {renderWordSweepLine(
                   lyricsData.lines[focusLines.curIdx].text,
@@ -1526,6 +1622,29 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
             )}
           </div>
 
+          {/* 16-band real-time audio spectrum ribbon in Focus Cinema mode */}
+          {!effectiveReducedMotion && (
+            <div className="flex items-end justify-center gap-1 sm:gap-1.5 h-6 px-4" aria-hidden="true">
+              {Array.from({ length: 16 }).map((_, bIdx) => (
+                <span
+                  key={bIdx}
+                  ref={(el) => {
+                    specBarRefs.current[bIdx] = el;
+                  }}
+                  className="w-1 sm:w-1.5 h-full rounded-full origin-bottom"
+                  style={{
+                    transform: 'scaleY(0.16)',
+                    opacity: 0.28,
+                    background:
+                      bIdx % 2 === 0
+                        ? `linear-gradient(to top, ${bannerPalette.primary}, #ffffff)`
+                        : `linear-gradient(to top, ${bannerPalette.secondary}, ${bannerPalette.primary})`,
+                  }}
+                />
+              ))}
+            </div>
+          )}
+
           {focusLines.nextIdx >= 0 ? (
             <button
               type="button"
@@ -1533,7 +1652,7 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
                 handleSeek(Math.max(0, (lyricsData.lines[focusLines.nextIdx].timeMs - offsetMs) / 1000));
               }}
               dir="auto"
-              className={`max-w-3xl text-lg sm:text-2xl lg:text-[1.65rem] text-white/44 hover:text-white/85 transition-colors cursor-pointer text-balance ${
+              className={`max-w-3xl text-lg sm:text-2xl lg:text-[1.65rem] text-white/48 hover:text-white/85 transition-colors cursor-pointer text-balance ${
                 prefs.fontStyle === 'serif' ? 'font-editorial-serif font-medium' : 'font-semibold'
               }`}
             >
@@ -1616,6 +1735,29 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
                 />
               </button>
             </div>
+
+            {/* Live 16-band audio spectrum rail under pinned artwork in Flow desktop mode */}
+            {!effectiveReducedMotion && !isFocusMode && (
+              <div className="flex items-end gap-1.5 h-5 px-1" aria-hidden="true">
+                {Array.from({ length: 16 }).map((_, bIdx) => (
+                  <span
+                    key={bIdx}
+                    ref={(el) => {
+                      specBarRefs.current[bIdx] = el;
+                    }}
+                    className="flex-1 h-full rounded-full origin-bottom"
+                    style={{
+                      transform: 'scaleY(0.16)',
+                      opacity: 0.28,
+                      background:
+                        bIdx % 2 === 0
+                          ? `linear-gradient(to top, ${bannerPalette.primary}, #ffffff)`
+                          : `linear-gradient(to top, ${bannerPalette.secondary}, ${bannerPalette.primary})`,
+                    }}
+                  />
+                ))}
+              </div>
+            )}
 
             <div className="w-full space-y-4">
               <LyricsProgressSection
@@ -1742,11 +1884,13 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
                       (isActive && isBreakAfterThis);
                     const dist =
                       activeState.activeIndex < 0 ? idx : Math.abs(idx - activeState.activeIndex);
+                    const isNextUp =
+                      !isActivelySinging && !isPast && activeState.activeIndex >= 0 && dist === 1;
 
                     const isSelected = selectMode && selectedIndices.includes(idx);
                     const selectionFull = selectMode && !isSelected && selectedIndices.length >= MAX_QUOTE_LINES;
 
-                    // Subtle scale & opacity hierarchy without forcing per-line GPU layers
+                    // Expressive depth hierarchy without per-line software blur/drop-shadow flickering
                     let opacity = 1;
                     let scale = 1;
 
@@ -1755,24 +1899,24 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
                       scale = 1;
                     } else if (isActivelySinging) {
                       opacity = 1;
-                      scale = 1.015;
+                      scale = 1.02;
                     } else if (dist === 1) {
-                      opacity = isPast ? 0.42 : 0.6;
-                      scale = 0.975;
+                      opacity = isPast ? 0.44 : 0.66;
+                      scale = isNextUp ? 0.985 : 0.97;
                     } else if (dist === 2) {
-                      opacity = isPast ? 0.3 : 0.44;
+                      opacity = isPast ? 0.32 : 0.48;
                       scale = 0.96;
                     } else if (dist === 3) {
-                      opacity = isPast ? 0.22 : 0.32;
+                      opacity = isPast ? 0.23 : 0.35;
                       scale = 1;
                     } else {
-                      opacity = isPast ? 0.18 : 0.26;
+                      opacity = isPast ? 0.18 : 0.28;
                       scale = 1;
                     }
 
                     // Keep the first couple of lines easy to read during an intro before singing begins
                     if (!selectMode && activeState.activeIndex < 0 && idx <= 2) {
-                      opacity = idx === 0 ? 0.78 : idx === 1 ? 0.56 : 0.4;
+                      opacity = idx === 0 ? 0.82 : idx === 1 ? 0.6 : 0.42;
                     }
 
                     return (
@@ -1810,11 +1954,21 @@ export const LyricsModal: React.FC<{ isClosing?: boolean }> = ({
                                     ? 'cursor-not-allowed text-white'
                                     : 'hover:bg-white/[0.06] cursor-pointer text-white'
                                 }`
+                              : isActivelySinging
+                              ? 'lyrics-line-stage-active px-3.5 py-2 -mx-3.5 cursor-pointer text-white'
                               : 'py-0.5 cursor-pointer text-white'
-                          } ${fontClass} ${getFlowLineSizeClass(prefs.textSize, prefs.fontStyle)} ${
-                            isActivelySinging && !selectMode ? 'drop-shadow-[0_2px_18px_rgba(0,0,0,0.45)]' : ''
-                          }`}
+                          } ${fontClass} ${getFlowLineSizeClass(prefs.textSize, prefs.fontStyle)}`}
                         >
+                          {isActivelySinging && !selectMode && (
+                            <span
+                              aria-hidden="true"
+                              className="w-[3px] self-stretch my-1.5 rounded-full shrink-0 lyrics-active-rail"
+                              style={{
+                                background: `linear-gradient(180deg, #ffffff 0%, ${bannerPalette.primary} 55%, ${bannerPalette.secondary} 100%)`,
+                                boxShadow: `0 0 14px rgba(${bannerPalette.rgbPrimary}, 0.7)`,
+                              }}
+                            />
+                          )}
                           <span
                             dir="auto"
                             className={`${
